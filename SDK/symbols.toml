@@ -1,0 +1,35 @@
+# symbols.toml — CerezaPC (Bayonetta Origins) Static Symbol Map
+# Gerado automaticamente via tools/qa/extract_symbols.py
+
+[metadata]
+sha256 = "d373c2d65c1e9d8312b38f5b02c6c18fe812eed9f593d8d99346f5838a185309"
+build_id = "a1ce2940d813acaba84073fdcc103d09caf93ded"
+main_base = 0x7100000000
+text_range = "0x0-0x1583f70"
+rodata_range = "0x1584000-0x1bd7ef0"
+data_range = "0x1bd8000-0x1d66810"
+
+[sdk.camera]
+camera_offset_str = 0x19c0418
+camera_xrefs = ['0x1afcd0', '0x240944']
+
+[sdk.time]
+draw_fps_type_str = 0x19d5572
+motion_fps_type_str = 0x19c59ff
+fps_config_fn = 0x13f3810
+
+[sdk.gameplay]
+cereza_controller_str = 0x19bb832
+cereza_init_fn = 0xad2894
+cheshire_behavior_str = 0x19bb9e9
+pause_manager_str = 0x19d509c
+challenge_battle_str = 0x19ecbaa
+
+[sdk.graphics]
+graphic_mode_str = 0x19e651f
+graphic_config_fn = 0x13f37d4
+
+[sdk.storage]
+save_gamedata_str = 0x19bdedf
+save_slotdata_str = 0x19e4c4e
+save_xrefs = ['0x1541084', '0x15410f4', '0x15411b8', '0x15412a8']

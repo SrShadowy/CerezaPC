@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""tools/qa/extract_symbols.py — Extrator estático de símbolos e offsets para CerezaPC SDK."""
+import hashlib
+from pathlib import Path
+import re
+import struct
+import sys
+
+ROOT_DIR = Path(__file__).resolve().parent.parent.parent
+TARGETS_DIR = ROOT_DIR / "targets" / "exefs"
+MAIN_ELF = TARGETS_DIR / "main.elf"
+OUT_TOML = ROOT_DIR / "SDK" / "symbols.toml"
+
+MAIN_BASE = 0x7100000000
+TEXT_OFFSET = 0x1000
+
+
+def u32_at(data, off):
+    return struct.unpack_from("<I", data, off)[0]
+
+
+def extract_symbols(elf_path: Path) -> dict:
+    raw = elf_path.read_bytes()
+    sha256 = hashlib.sha256(raw).hexdigest()
+
+    # Identificar segmentos pelo cabeçalho de programa
+    phoff = struct.unpack_from("<Q", raw, 0x20)[0]
+    phentsize = struct.unpack_from("<H", raw, 0x36)[0]
+    phnum = struct.unpack_from("<H", raw, 0x38)[0]
+
+    segments = []
+    for i in range(phnum):
+        p = phoff + i * phentsize
+        t = u32_at(raw, p)
+        if t == 1:  # PT_LOAD
+            off, va, fsz, msz = struct.unpack_from("<QQQQ", raw, p + 8)
+            segments.append((off, va, fsz, msz))
+
+    text_seg_len = 0x1583f70
+    rodata_seg_len = 0x653ef0
+    data_seg_len = 0x18e810
+
+    # Busca por padrões de string
+    def find_vaddr(s: bytes) -> int:
+        pos = raw.find(s)
+        if pos == -1:
+            return 0
+        return pos - TEXT_OFFSET if pos >= TEXT_OFFSET else pos
+
+    camera_offset_va = find_vaddr(b"CameraOffset")
+    draw_fps_va = find_vaddr(b"DrawFrameRateType")
+    motion_fps_va = find_vaddr(b"MotionFrameRateType")
+    graphic_mode_va = find_vaddr(b"GraphicMode")
+    cereza_ctrl_va = find_vaddr(b"CerezaController")
+    behavior_ba_va = find_vaddr(b"BehaviorBa")
+    save_gamedata_va = find_vaddr(b"SAVE:/GameData")
+    save_slotdata_va = find_vaddr(b"SAVE:/SlotData_")
+    pause_mgr_va = find_vaddr(b"PauseManager")
+    challenge_mgr_va = find_vaddr(b"ChallengeBattleManager")
+
+    # Mapeamento dos call sites por ADRP + ADD
+    text_data = raw[TEXT_OFFSET : TEXT_OFFSET + text_seg_len]
+
+    def find_xrefs(target_va):
+        refs = []
+        if target_va == 0:
+            return refs
+        for i in range(0, len(text_data) - 8, 4):
+            ins1 = struct.unpack_from("<I", text_data, i)[0]
+            if (ins1 & 0x9F000000) == 0x90000000:
+                rd1 = ins1 & 0x1F
+                immhi = (ins1 >> 5) & 0x7FFFF
+                immlo = (ins1 >> 29) & 0x3
+                imm = (immhi << 2) | immlo
+                if imm & (1 << 20):
+                    imm -= (1 << 21)
+                pc = i
+                target_page = (pc & ~0xFFF) + (imm << 12)
+                ins2 = struct.unpack_from("<I", text_data, i + 4)[0]
+                if (ins2 & 0xFFC00000) == 0x91000000:
+                    rn2 = (ins2 >> 5) & 0x1F
+                    imm12 = (ins2 >> 10) & 0xFFF
+                    if rn2 == rd1 and (target_page + imm12) == target_va:
+                        refs.append(pc)
+        return refs
+
+    return {
+        "metadata": {
+            "sha256": sha256,
+            "build_id": "a1ce2940d813acaba84073fdcc103d09caf93ded",
+            "main_base": f"0x{MAIN_BASE:x}",
+            "text_range": f"0x0-0x{text_seg_len:x}",
+            "rodata_range": f"0x1584000-0x{0x1584000 + rodata_seg_len:x}",
+            "data_range": f"0x1bd8000-0x{0x1bd8000 + data_seg_len:x}",
+        },
+        "camera": {
+            "camera_offset_str": f"0x{camera_offset_va:x}",
+            "camera_xrefs": [f"0x{r:x}" for r in find_xrefs(camera_offset_va)[:3]],
+        },
+        "time": {
+            "draw_fps_type_str": f"0x{draw_fps_va:x}",
+            "motion_fps_type_str": f"0x{motion_fps_va:x}",
+            "fps_config_fn": f"0x{find_xrefs(draw_fps_va)[0]:x}" if find_xrefs(draw_fps_va) else "0x0",
+        },
+        "gameplay": {
+            "cereza_controller_str": f"0x{cereza_ctrl_va:x}",
+            "cereza_init_fn": f"0x{find_xrefs(cereza_ctrl_va)[0]:x}" if find_xrefs(cereza_ctrl_va) else "0x0",
+            "cheshire_behavior_str": f"0x{behavior_ba_va:x}",
+            "pause_manager_str": f"0x{pause_mgr_va:x}",
+            "challenge_battle_str": f"0x{challenge_mgr_va:x}",
+        },
+        "graphics": {
+            "graphic_mode_str": f"0x{graphic_mode_va:x}",
+            "graphic_config_fn": f"0x{find_xrefs(graphic_mode_va)[0]:x}" if find_xrefs(graphic_mode_va) else "0x0",
+        },
+        "storage": {
+            "save_gamedata_str": f"0x{save_gamedata_va:x}",
+            "save_slotdata_str": f"0x{save_slotdata_va:x}",
+            "save_xrefs": [f"0x{r:x}" for r in find_xrefs(save_gamedata_va)[:4]],
+        },
+    }
+
+
+def write_toml(symbols: dict, out_path: Path):
+    lines = [
+        "# symbols.toml — CerezaPC (Bayonetta Origins) Static Symbol Map",
+        "# Gerado automaticamente via tools/qa/extract_symbols.py",
+        "",
+        "[metadata]",
+        f'sha256 = "{symbols["metadata"]["sha256"]}"',
+        f'build_id = "{symbols["metadata"]["build_id"]}"',
+        f'main_base = {symbols["metadata"]["main_base"]}',
+        f'text_range = "{symbols["metadata"]["text_range"]}"',
+        f'rodata_range = "{symbols["metadata"]["rodata_range"]}"',
+        f'data_range = "{symbols["metadata"]["data_range"]}"',
+        "",
+        "[sdk.camera]",
+        f'camera_offset_str = {symbols["camera"]["camera_offset_str"]}',
+        f'camera_xrefs = {symbols["camera"]["camera_xrefs"]}',
+        "",
+        "[sdk.time]",
+        f'draw_fps_type_str = {symbols["time"]["draw_fps_type_str"]}',
+        f'motion_fps_type_str = {symbols["time"]["motion_fps_type_str"]}',
+        f'fps_config_fn = {symbols["time"]["fps_config_fn"]}',
+        "",
+        "[sdk.gameplay]",
+        f'cereza_controller_str = {symbols["gameplay"]["cereza_controller_str"]}',
+        f'cereza_init_fn = {symbols["gameplay"]["cereza_init_fn"]}',
+        f'cheshire_behavior_str = {symbols["gameplay"]["cheshire_behavior_str"]}',
+        f'pause_manager_str = {symbols["gameplay"]["pause_manager_str"]}',
+        f'challenge_battle_str = {symbols["gameplay"]["challenge_battle_str"]}',
+        "",
+        "[sdk.graphics]",
+        f'graphic_mode_str = {symbols["graphics"]["graphic_mode_str"]}',
+        f'graphic_config_fn = {symbols["graphics"]["graphic_config_fn"]}',
+        "",
+        "[sdk.storage]",
+        f'save_gamedata_str = {symbols["storage"]["save_gamedata_str"]}',
+        f'save_slotdata_str = {symbols["storage"]["save_slotdata_str"]}',
+        f'save_xrefs = {symbols["storage"]["save_xrefs"]}',
+        "",
+    ]
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("\n".join(lines), encoding="utf-8")
+    print(f"✅ Símbolos exportados com sucesso para {out_path}!")
+
+
+def main():
+    if not MAIN_ELF.exists():
+        print(f"❌ Erro: {MAIN_ELF} não encontrado. Execute tools/extract/nso2elf.py primeiro.")
+        sys.exit(1)
+
+    print(f"🔍 Extraindo símbolos e referências de {MAIN_ELF}...")
+    symbols = extract_symbols(MAIN_ELF)
+    write_toml(symbols, OUT_TOML)
+
+
+if __name__ == "__main__":
+    main()
