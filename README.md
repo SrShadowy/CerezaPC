@@ -68,7 +68,25 @@ Consulte o documento completo em **[ROADMAP.md](ROADMAP.md)** para o detalhament
 
 ---
 
-## 4. Requisitos do Sistema (Estimados)
+## 4. Como Executar o Launcher
+
+O projeto conta com um **Launcher gráfico moderno em Python/PyQt6** com tema escuro integrado, suporte a perfis gráficos, mapeamento de controles bimanual e atalhos para ferramentas de QA:
+
+* **No Linux**:
+  ```bash
+  ./launcher.sh
+  ```
+  *(Cria automaticamente o `.venv`, instala dependências se necessário e abre a interface gráfica).*
+
+* **No Windows**:
+  Dê um duplo clique em `launcher.bat` (ou execute via Prompt de Comando):
+  ```cmd
+  launcher.bat
+  ```
+
+---
+
+## 5. Requisitos do Sistema (Estimados)
 
 * **Sistema Operacional**:
   * Linux (x86_64 moderno com glibc 2.35+, SteamOS / Arch / Ubuntu / Fedora).
@@ -79,7 +97,7 @@ Consulte o documento completo em **[ROADMAP.md](ROADMAP.md)** para o detalhament
 
 ---
 
-## 5. Licença e Reconhecimentos
+## 6. Licença e Reconhecimentos
 
 Este projeto é disponibilizado sob a licença **GPLv3** (ver `LICENSE`).
 

@@ -61,6 +61,8 @@ userdata/
 saves/
 *.sav
 *.save
+config/*.ini
+!config/*.ini.example
 
 # IDEs e Editores
 .vscode/*
