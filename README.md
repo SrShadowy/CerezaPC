@@ -59,8 +59,8 @@ Consulte o documento completo em **[ROADMAP.md](ROADMAP.md)** para o detalhament
 | Fase | Descrição | Status |
 |:---:|---|:---:|
 | **0** | Infraestrutura, Governança e Sala Limpa | 🟢 Concluído |
-| **1** | Inspeção Estática, NSO2ELF e Mapeamento de Símbolos | 🟡 Em andamento |
-| **2** | Pipeline de Elevação (AArch64 → C) | ⚪ Não iniciado |
+| **1** | Inspeção Estática, NSO2ELF e Mapeamento de Símbolos | 🟢 Concluído |
+| **2** | Pipeline de Elevação (AArch64 → C) | 🟡 Em andamento |
 | **3** | Runtime Horizon OS HLE (Linux First / SDL3) | ⚪ Não iniciado |
 | **4** | Camada Gráfica NVN sobre Vulkan 1.3 & Perfil Low-VRAM | ⚪ Não iniciado |
 | **5** | Entrada Bimanual (Cereza & Cheshire) | ⚪ Não iniciado |

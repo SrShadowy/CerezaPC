@@ -31,14 +31,21 @@ Planejamento arquitetural e técnico para a implementação do port nativo de **
 ### Fase 1: Análise Estática do Dump e Mapeamento de Interfaces
 *Objetivo: Inspecionar o executável legítimo extraído pelo usuário, mapear bibliotecas embutidas e catalogar dependências.*
 
-- [ ] **Extração e Descompressão de NSOs**:
-  - Implementar conversor NSO → ELF descompactado (suporte a LZ4 e verificação de hashes SHA-256 dos segmentos `.text`, `.rodata` e `.data`).
-- [ ] **Identificação da Versão do Nintendo SDK**:
-  - Inspecionar strings de compilação em `sdk` e `subsdk0` para determinar a versão exata do SDK (esperado: Nintendo SDK 15.x ou 16.x).
-- [ ] **Mapeamento de Middleware**:
-  - Confirmar versões dos motores integrados: Wwise Sound Engine, Oodle Kraken, Havok Physics e formato de archives de dados (`.pkz` / `.dat`).
-- [ ] **Tabela de Símbolos e Exceções C++**:
-  - Mapear a presença de tabelas FDEs (*Frame Description Entries*), LSDAs e landing pads de C++ Exception Handling para definir a necessidade do shim com suporte a `__cxa_throw` / DWARF.
+- [x] **Extração e Descompressão de NSOs**:
+  - Conversor limpo implementado em `tools/extract/nso2elf.py` (suporte a LZ4 e validação SHA-256).
+  - Conversão validada: `main.elf` (30.8 MB), `sdk.elf` (13.5 MB) e `rtld.elf` (17.8 KB).
+- [x] **Identificação da Versão do Nintendo SDK**:
+  - **Descoberta Crítica**: O binário `sdk` possui Build ID `357efc19...` e o `rtld` possui Build ID `567cdd4c...`, sendo **100% idênticos aos de Bayonetta 3** (`nnSdk 13.3.2`, `NVN 13.3.2`, `libz 13.3.2`).
+  - Total reuso das tabelas de símbolos, HLE handlers e wrappers NVN já mapeados no `Witch-Time`.
+- [x] **Mapeamento de Middleware e Formato RomFS**:
+  - RomFS super leve: apenas 2.7 GB no total.
+  - Formato de pacotes: PlatinumGames `.pkz` com compressão Oodle Kraken (idêntico ao B3).
+  - Áudio: Audiokinetic Wwise (bancos `sound_000.pkz` a `sound_017.pkz`).
+  - Vídeo: Bink Video 2 (`.bk2`), decodificado estaticamente dentro de `main`.
+- [x] **Tabela de Símbolos e Exceções C++**:
+  - `DT_NEEDED`: Apenas `nnSdk.nss` (não necessita de `multimedia.nss`).
+  - 314 símbolos dinâmicos (295 imports do SDK, 18 exports).
+  - Tabela `.eh_frame` presente (tamanho `0x5550c`, compatível com o runtime de exceções DWARF).
 
 ---
 
