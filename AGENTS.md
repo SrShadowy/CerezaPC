@@ -36,7 +36,17 @@ O projeto é um port nativo para PC de *Bayonetta Origins: Cereza and the Lost D
 
 ---
 
-## 3. Critérios de Conclusão (Definition of Done)
+## 3. Agente de Otimização e QA (`cereza-opt`)
+
+O repositório possui um agente especializado configurado em [`.agents/skills/cereza-opt/SKILL.md`](.agents/skills/cereza-opt/SKILL.md). Suas atribuições incluem:
+- **Profiling e Diagnóstico de Hardware**: Execução de benchmarks automatizados via `tools/qa/perf_monitor.sh`.
+- **Prevenção de Engasgos (Zero Stutter)**: Verificação de pré-compilação antecipada (*AOT Warm-up*) de shaders via `tools/qa/shader_warmup_check.sh`.
+- **Sentinela de Memória e Leaks**: Auditoria de crescimento contínuo de VRAM e RAM via `tools/qa/leak_check.sh` (orçamento rígido de VRAM < 1 GB para compatibilidade com GTX 1050 2GB).
+- **mini-SDK Limpo (`cereza_sdk`)**: Engenharia reversa "de fora para dentro" documentada em [`docs/roadmap-cereza-sdk.md`](docs/roadmap-cereza-sdk.md).
+
+---
+
+## 4. Critérios de Conclusão (Definition of Done)
 
 Uma tarefa ou módulo é considerado concluído somente quando:
 - [ ] O comportamento solicitado foi implementado de forma limpa, estável e eficiente.

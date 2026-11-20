@@ -43,8 +43,10 @@ flowchart TD
 * **Perfil Low-VRAM (Suporte a GPUs de 2 GB como GTX 1050)**:
   * Transcodificação em tempo real de texturas compactadas **ASTC** para formatos nativos de desktop (**BC7 / BC1 / BC3**).
   * Redução da pegada de VRAM de ~2.2 GB para apenas **450 MB a 650 MB**, garantindo 60 FPS cravados sem travamentos por estouro de memória física.
-* **Pipeline State Sem Stutter**: Cache pré-compilado de shaders SPIR-V e suporte à extensão `VK_EXT_graphics_pipeline_library` para eliminar engasgos de compilação durante o gameplay.
-* **Controle Bimanual Ergonômico**: Suporte total para a mecânica de controle independente de **Cereza** (lado esquerdo) e **Cheshire** (lado direito), tanto para Gamepads modernos (DualSense, Xbox, Switch Pro) quanto para esquemas personalizáveis em Teclado e Mouse.
+* **Pipeline State Sem Stutter & Warm-up AOT**: Cache pré-compilado de shaders SPIR-V gerado antes de entrar no jogo para eliminar completamente engasgos de compilação em tempo real.
+* **Vigilância Contínua de Memória e Leaks**: Scripts sentinelas em `tools/qa/leak_check.sh` e `tools/qa/perf_monitor.sh` monitoram a integridade da alocação de VRAM e RAM.
+* **mini-SDK Nativo (`cereza_sdk`)**: Engenharia reversa estruturada "de fora para dentro" ([docs/roadmap-cereza-sdk.md](docs/roadmap-cereza-sdk.md)) para permitir manipulação limpa de entidades, câmera e time-step dinâmico.
+* **Controle Bimanual Ergonômico**: Suporte total para a mecânica de controle independente de **Cereza** (lado esquerdo) e **Cheshire** (lado direito), tanto para Gamepads modernos quanto para Teclado e Mouse.
 
 ---
 
