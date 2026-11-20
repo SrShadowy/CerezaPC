@@ -1,0 +1,25 @@
+# CerezaPC — Configuração de Controles (Padrão)
+
+[gamepad]
+# Suporte a controles padrão (DualSense, Xbox, Switch Pro) via SDL3 Gamepad API
+enabled = true
+
+[keyboard_mouse]
+# Esquema bimanual para Teclado + Mouse
+enabled = true
+
+# Controles da Cereza (Mão Esquerda)
+cereza_up = W
+cereza_left = A
+cereza_down = S
+cereza_right = D
+cereza_action = Space
+cereza_magic = LeftShift
+
+# Controles do Cheshire (Mão Direita)
+cheshire_up = I
+cheshire_left = J
+cheshire_down = K
+cheshire_right = L
+cheshire_attack = LeftMouse
+cheshire_transform = RightMouse

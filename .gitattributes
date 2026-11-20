@@ -1,0 +1,22 @@
+# ==========================================
+# CerezaPC — .gitattributes
+# ==========================================
+
+* text=auto eol=lf
+
+*.c text diff=cpp
+*.h text diff=cpp
+*.cpp text diff=cpp
+*.hpp text diff=cpp
+*.rs text diff=rust
+*.py text diff=python
+*.sh text eol=lf
+*.md text
+*.toml text
+*.json text
+*.ini text
+
+*.svg text
+*.png binary
+*.jpg binary
+*.ico binary

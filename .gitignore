@@ -1,0 +1,91 @@
+# ==========================================
+# CerezaPC — .gitignore
+# Cleanroom & Build Artifacts Isolation
+# ==========================================
+
+# Compilação e Artefatos Gerados
+build/
+bin/
+obj/
+targets/
+cache/
+debug/
+dist/
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+*.elf
+
+# Código C gerado pelo Lifter (Gerado localmente na máquina do usuário)
+runtime/gen/
+src/runtime/gen/
+src/generated/
+*.generated.c
+*.generated.h
+
+# Caches de Shaders e Pipelines
+*.spv
+*.spirv
+pipeline_cache/
+shader_cache/
+
+# Arquivos Proprietários do Nintendo Switch (TERMINANTEMENTE PROIBIDOS)
+# Dumps, ROMs, Chaves e Executáveis
+*.nsp
+*.xci
+*.nca
+*.nro
+*.nso
+*.npdm
+*.keys
+*.key
+prod.keys
+title.keys
+dev.keys
+romfs/
+exefs/
+romfs.bin
+*.pkz
+*.cpk
+*.dat
+*.wmb
+*.wtb
+*.webm
+*.bk2
+
+# Saves e Dados do Usuário
+userdata/
+saves/
+*.sav
+*.save
+
+# IDEs e Editores
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs e Relatórios
+*.log
+crash_dump/
+traces/
+vgcore.*
+core.*
+
+# Python Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Rust Cargo
+Cargo.lock
+target/
