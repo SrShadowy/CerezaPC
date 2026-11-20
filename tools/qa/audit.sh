@@ -24,7 +24,7 @@ for ext in "${FORBIDDEN_EXTS[@]}"; do
 done
 
 echo "=== [2/4] Verificando Limites Modulares de Linhas (≤ ${MAX_IDEAL_LINES} ideal, ≤ ${MAX_HARD_LINES} máx) ==="
-CHECK_DIRS=("src" "tools/qa")
+CHECK_DIRS=("src/hooks" "src/additions" "launcher" "tools/qa")
 for dir in "${CHECK_DIRS[@]}"; do
     TARGET_PATH="${ROOT_DIR}/${dir}"
     if [[ -d "${TARGET_PATH}" ]]; then
@@ -40,7 +40,7 @@ for dir in "${CHECK_DIRS[@]}"; do
                 echo "⚠️  AVISO: ${REL_FILE} possui ${LINES} linhas (acima da meta ideal de ${MAX_IDEAL_LINES})"
                 WARNINGS=$((WARNINGS + 1))
             fi
-        done < <(find "${TARGET_PATH}" -type f \( -name "*.c" -o -name "*.h" -o -name "*.cpp" -o -name "*.hpp" -o -name "*.sh" \) -not -path "*/gen/*")
+        done < <(find "${TARGET_PATH}" -type f \( -name "*.c" -o -name "*.h" -o -name "*.cpp" -o -name "*.hpp" -o -name "*.sh" -o -name "*.py" \) -not -path "*/gen/*")
     fi
 done
 
@@ -59,7 +59,7 @@ for dir in "${CHECK_DIRS[@]}"; do
                 echo "${BAD_LINES}"
                 WARNINGS=$((WARNINGS + 1))
             fi
-        done < <(find "${TARGET_PATH}" -type f \( -name "*.c" -o -name "*.cpp" \) -not -path "*/gen/*")
+        done < <(find "${TARGET_PATH}" -type f \( -name "*.c" -o -name "*.cpp" -o -name "*.h" -o -name "*.hpp" \) -not -path "*/gen/*")
     fi
 done
 

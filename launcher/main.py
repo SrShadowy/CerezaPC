@@ -281,7 +281,7 @@ class CerezaLauncher(QMainWindow):
 
     def _refresh_game_status(self):
         main_elf = self.root_dir / "targets" / "exefs" / "main.elf"
-        trace_bin = self.root_dir / "build" / "game" / "round-00" / "trace"
+        cereza_bin = self.root_dir / "build" / "cereza-game"
 
         if main_elf.exists():
             self.lbl_dump_status.setText("Dump do Jogo: ✅ ELFs extraídos e prontos em targets/exefs/")
@@ -290,11 +290,11 @@ class CerezaLauncher(QMainWindow):
             self.lbl_dump_status.setText("Dump do Jogo: ⚠️ ELFs não encontrados. Execute a conversão NSO -> ELF.")
             self.lbl_dump_status.setStyleSheet("color: #eed49f;")
 
-        if trace_bin.exists():
-            self.lbl_bin_status.setText("Binário Nativo: ✅ Pronto para execução!")
+        if cereza_bin.exists():
+            self.lbl_bin_status.setText("Binário Nativo: ✅ Pronto para execução (build/cereza-game)!")
             self.lbl_bin_status.setStyleSheet("color: #a6da95;")
         else:
-            self.lbl_bin_status.setText("Binário Nativo: ⚪ Aguardando lifting/compilação (Fase 2).")
+            self.lbl_bin_status.setText("Binário Nativo: ⚪ Aguardando compilação (build/cereza-game).")
             self.lbl_bin_status.setStyleSheet("color: #908caa;")
 
     def _browse_dump(self):
@@ -366,15 +366,32 @@ class CerezaLauncher(QMainWindow):
         QMessageBox.information(self, "Concluído", "Conversão de NSO para ELF concluída!")
 
     def _launch_game(self):
-        trace_bin = self.root_dir / "build" / "game" / "round-00" / "trace"
-        if not trace_bin.exists():
+        cereza_bin = self.root_dir / "build" / "cereza-game"
+        main_elf = self.root_dir / "targets" / "exefs" / "main.elf"
+        if not cereza_bin.exists():
             QMessageBox.warning(
                 self, "Aviso",
-                "O binário nativo ainda não foi compilado (Fase 2 do Roadmap em andamento).\n"
-                "Os arquivos ELF já foram extraídos e estão prontos em targets/exefs/."
+                "O binário nativo build/cereza-game ainda não foi compilado.\n"
+                "Execute: python3 tools/build/build_game.py"
             )
             return
-        subprocess.Popen([str(trace_bin)], cwd=str(self.root_dir))
+        if not main_elf.exists():
+            QMessageBox.warning(
+                self, "Aviso",
+                "O arquivo targets/exefs/main.elf não foi encontrado.\n"
+                "Converta os NSOs do jogo para ELF antes de jogar."
+            )
+            return
+
+        env = os.environ.copy()
+        romfs_dir = self.root_dir / "targets" / "romfs"
+        if romfs_dir.exists():
+            env["WT_ROMFS"] = str(romfs_dir)
+
+        self.txt_console.clear()
+        self.txt_console.append("Iniciando Bayonetta Origins: Cereza and the Lost Demon...\n")
+        cmd = [str(cereza_bin), str(main_elf)]
+        subprocess.Popen(cmd, cwd=str(self.root_dir), env=env)
 
 
 def main():

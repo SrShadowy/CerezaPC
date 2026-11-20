@@ -1,0 +1,12 @@
+/* sdkdata.c — Símbolos de dados exportados do módulo sdk para CerezaPC */
+#include "hostrt.h"
+
+static const unsigned char d0[] = {1, 2, 3, 250, 0, 7, 9, 11, 13, 17, 19, 23, 255};
+static const unsigned char d1[] = {0, 1, 2, 3, 4, 5, 6, 32};
+
+const SdkData sdk_data[] = {
+    {"_ZN2nn4util9kFakeDataE", d0, 13},
+    {"_ZN2nn3hid6NpadId4FakeE", d1, 8},
+};
+
+const int sdk_data_count = (int)(sizeof(sdk_data) / sizeof(sdk_data[0]));

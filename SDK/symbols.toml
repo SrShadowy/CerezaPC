@@ -28,6 +28,20 @@ challenge_battle_str = 0x19ecbaa
 [sdk.graphics]
 graphic_mode_str = 0x19e651f
 graphic_config_fn = 0x13f37d4
+nvn_device_init_fn = 0x15555e4
+nvn_program_init_fn = 0x155ea9c
+nvn_shader_validate_fn = 0x155ed98
+renderer_bootstrap_fn = 0xffb430
+pipeline_setup_fn = 0x10450e0
+worker_dispatch_fn = 0x153f890
+
+[sdk.graphics.nvn_pnames]
+anisotropy_max = 0x13
+mipmap_levels_max = 0x14
+shader_code_major_max = 0x2e
+shader_code_major_min = 0x2f
+shader_code_minor_max = 0x30
+shader_code_minor_min = 0x31
 
 [sdk.storage]
 save_gamedata_str = 0x19bdedf

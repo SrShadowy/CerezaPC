@@ -30,6 +30,24 @@ struct RenderSettings {
 inline constexpr u64 GRAPHIC_MODE_STR_OFFSET  = 0x19e651fULL;
 inline constexpr u64 GRAPHIC_CONFIG_FN_OFFSET = 0x13f37d4ULL;
 
+// Offsets de inicialização gráfica e NVN descobertos via engenharia reversa
+inline constexpr u64 NVN_DEVICE_INIT_FN_OFFSET      = 0x15555e4ULL;
+inline constexpr u64 NVN_PROGRAM_INIT_FN_OFFSET     = 0x155ea9cULL;
+inline constexpr u64 NVN_SHADER_VALIDATE_FN_OFFSET  = 0x155ed98ULL;
+inline constexpr u64 RENDERER_BOOTSTRAP_FN_OFFSET   = 0x0ffb430ULL;
+inline constexpr u64 PIPELINE_SETUP_FN_OFFSET       = 0x10450e0ULL;
+inline constexpr u64 WORKER_DISPATCH_FN_OFFSET      = 0x153f890ULL;
+
+// Identificadores de propriedades NVN DeviceInfo requeridas pelo motor
+enum class NvnDeviceInfoPname : u32 {
+    ANISOTROPY_MAX         = 0x13,
+    MIPMAP_LEVELS_MAX      = 0x14,
+    SHADER_CODE_MAJOR_MAX  = 0x2e,
+    SHADER_CODE_MAJOR_MIN  = 0x2f,
+    SHADER_CODE_MINOR_MAX  = 0x30,
+    SHADER_CODE_MINOR_MIN  = 0x31
+};
+
 [[nodiscard]] inline bool is_low_vram_active(const RenderSettings& s) noexcept {
     return s.vram_profile == VramProfile::LOW_VRAM;
 }
