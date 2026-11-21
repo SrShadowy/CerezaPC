@@ -1,61 +1,75 @@
 # CerezaPC Mini-SDK (`cereza_sdk`)
 
-O **CerezaPC Mini-SDK** é uma camada de desenvolvimento e interoperabilidade limpa em **C++20 (Header-Only)** projetada para permitir inspeção estática, telemetria de performance e hooks nativos no binário recompilado de *Bayonetta Origins: Cereza and the Lost Demon*.
+O **CerezaPC Mini-SDK** é uma camada nativa em **C++20** arquitetada sob o princípio do **Respeito de Orquestra**, com separação estrita entre **Headers Públicos Puros** em `SDK/` (`.hpp` ≤ 120 linhas) e **Implementações Encapsuladas** em `src/sdk/` (`.cpp` ≤ 300 linhas).
 
 ---
 
-## 1. Filosofia Arquitetural: "De Fora para Dentro"
+## 1. Filosofia de Orquestra e Arquitetura de Código
 
-Em vez de decodificar de forma ingênua dezenas de milhares de funções não documentadas (`sub_71...`), o SDK ancora-se nas **fronteiras externas controladas pelo runtime nativo** (memória compartilhada de HID, temporizadores monotônicos POSIX e chamadas Vulkan 1.3), mapeando os caminhos de dados diretamente para structs limpas e portáteis.
+1. **Sem Código Compactado ou Extra Complexidade**:
+   - O código é livre e deve ser legível. Códigos curtos de confirmação podem residir em uma linha (ex: `if (confirm) return ok;`), porém qualquer bloco que deveria ocupar mais de 3 linhas é expandido.
+2. **Arquitetura Escalável (Peças de Motor)**:
+   - Cada domínio (`core/`, `gameplay/`, `graphics/`, `storage/`) atua como uma peça independente que se conecta sem acoplamento desnecessário.
+3. **Respeito de Orquestra**:
+   - **Proibido Header-Only**: Interfaces em `SDK/` (teto rígido de **120 linhas**) e implementações em `src/sdk/` (teto rígido de **300 linhas**).
+   - **Headers Públicos Puros**: Apenas structs POD, assinaturas de funções livres (`namespace cereza::sdk`) e constantes `constexpr`. Zero ponteiros brutos ou templates inlines vazando detalhes do host/guest.
+   - **Ocultação de Detalhes de Guest**: Resolução de offsets e validação de páginas de memória do motor PlatinumGames ficam estritamente encapsuladas em `src/sdk/`.
+   - **Compilação Incremental Rápida**: Modificar um offset em `src/sdk/*.cpp` recompila apenas essa unidade de tradução em milissegundos.
 
 ---
 
-## 2. Estrutura Modular
+## 2. Estrutura de Diretórios
 
 ```
-SDK/
-├── cereza_sdk.hpp             # Header raiz unificado
-├── symbols.toml               # Mapeamento estático gerado por extract_symbols.py
+SDK/                           # Headers Públicos Puros (<= 120 linhas cada)
+├── cereza_sdk.hpp             # Header raiz agregador público
+├── CMakeLists.txt             # Configuração para compilação via CMake
+├── symbols.toml               # Tabela de símbolos e offsets estáticos
 ├── core/
-│   ├── types.hpp              # Tipos primitivos, vetores (Vec2, Vec3, Vec4, Quat, Mat4)
-│   ├── memory.hpp             # Ponteiros seguros de memória virtual (GMemPtr<T>, 0x71...)
-│   └── time.hpp               # DrawFrameRateType, MotionFrameRateType e delta time
+│   ├── types.hpp              # Structs POD (Vec2, Vec3, Vec4, Quat, Mat4)
+│   ├── memory.hpp             # Contratos de memória guest sem vazamento de ponteiros
+│   ├── time.hpp               # TimeState, taxas de FPS e delta-time
+│   └── log.hpp                # Sistema de log estruturado (DEBUG, INFO, WARN, ERROR, FATAL)
 ├── gameplay/
-│   ├── cereza.hpp             # CerezaController, posição, velocidade, feitiços
-│   ├── cheshire.hpp           # BehaviorBa, formas elementais (Ignis, Wood, Water, Stone)
-│   ├── camera.hpp             # Câmera isométrica 2.5D, CameraOffset e FOV
-│   └── input.hpp              # Mapeamento bimanual Joy-Con L/R e KBM
+│   ├── cereza.hpp             # CerezaEntity (POD) e assinaturas de controle
+│   ├── cheshire.hpp           # CheshireEntity (POD) e formas elementais
+│   ├── camera.hpp             # CameraParameters (POD) e projeção isométrica
+│   └── input.hpp              # Joy-Con L/R e KBM bimanual (POD)
 ├── graphics/
-│   └── render.hpp             # GraphicMode, resolução e perfil Low-VRAM
+│   └── render.hpp             # RenderSettings (POD) e perfil Low-VRAM
 └── storage/
-    └── saves.hpp              # Mapeamento de SAVE:/GameData e SAVE:/SlotData_
+    └── saves.hpp              # SaveSlotMetadata (POD) e caminhos de persistência
+
+src/sdk/                       # Implementação Encapsulada (<= 300 linhas cada)
+├── offsets.hpp                # Offsets privados descobertos via engenharia reversa
+├── guest_internal.hpp         # Acesso seguro e resolução de memória virtual
+├── types.cpp                  # Álgebra linear (comprimento, normalização, dot, cross)
+├── memory.cpp                 # Implementação de resolução e validação guest
+├── time.cpp                   # Avanço e desacoplamento de framerate
+├── log.cpp                    # Formatação de log e canais de saída
+├── cereza.cpp                 # Transições de estado e magia
+├── cheshire.cpp               # Modos de combate demoníaco e stamina
+├── camera.cpp                 # Trigonometria angular (pitch 35°, yaw 45°)
+├── input.cpp                  # Curvas de zona morta lineares
+├── render.cpp                 # Cálculo de viewport e perfil Low-VRAM
+└── saves.cpp                  # Resolução e validação de metadados
 ```
 
 ---
 
-## 3. Exemplo de Uso em C++20
+## 3. Compilação Incremental da Biblioteca
 
-```cpp
-#include "cereza_sdk.hpp"
-#include <iostream>
-
-void inspect_gameplay(const cereza::player::CerezaEntity& player,
-                      const cereza::cheshire::CheshireEntity& buddy) {
-    std::cout << "Posição Cereza: (" << player.position.x << ", " 
-              << player.position.y << ", " << player.position.z << ")\n";
-
-    if (cereza::cheshire::is_demon_active(buddy)) {
-        std::cout << "Cheshire ativo em combate demoníaco!\n";
-    }
-}
-```
-
----
-
-## 4. Atualização Automática de Símbolos
-
-Para re-escanear o executável e atualizar a tabela estática de offsets:
+Para compilar a biblioteca estática `build/libcereza_sdk.a`:
 
 ```bash
-./tools/qa/extract_symbols.py
+./tools/build/build_sdk.sh
+```
+
+---
+
+## 4. Validação Empírica (Anti-Regressão)
+
+```bash
+./tools/qa/sdk_test.sh
+./tools/qa/audit.sh
 ```

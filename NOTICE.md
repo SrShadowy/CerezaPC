@@ -19,7 +19,7 @@ A camada de runtime HLE e a infraestrutura gráfica de tradução NVN → Vulkan
   * Arquitetura de compilação modular, gerenciamento de threads de host e suporte à família de engines PlatinumGames.
 * **[ssbu-recomp](https://github.com/Denkishi/ssbu-recomp)**:
   * Runtime HLE para Nintendo Switch Horizon OS e decodificação de texturas baseada nas especificações abertas da Khronos.
-* **[AstralChain-PC](https://github.com/captainj-sparrow/astral-chain-pc-recomp)**:
+* **[AstralChain-PC](https://github.com/SrShadowy/AstralChain-PC)**:
   * Implementação de rotinas SIMD/NEON portáteis para x86_64, subsistema de fast-relink e adaptação nativa Linux First (SDL3/POSIX).
 * **[Khronos Group](https://www.khronos.org/)**:
   * Especificações formais da API Vulkan 1.3 e formatos de compressão de textura (Khronos Data Format Specification para ASTC e BCn).

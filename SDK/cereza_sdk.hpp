@@ -1,21 +1,17 @@
 #pragma once
 
-/**
- * cereza_sdk.hpp — Ponto de Entrada Raiz do Mini-SDK CerezaPC
- * 
- * Mini-SDK limpo em C++20 para interoperabilidade, inspeção de memória
- * e otimizações de performance em Bayonetta Origins: Cereza and the Lost Demon.
- * 
- * Organização em subpastas por domínio:
- * - core/     : Tipos primitivos, vetores SIMD, endereçamento em gmem e time-step
- * - gameplay/ : Entidades da Cereza, Cheshire, câmera isométrica e input bimanual
- * - graphics/ : Modo gráfico, resoluções e perfil Low-VRAM
- * - storage/  : Caminhos de persistência e slots de save
- */
+// cereza_sdk.hpp — Header Raiz Unificado do CerezaPC Mini-SDK (C++20)
+//
+// Filosofia de Orquestra:
+// - Headers Publicos Puros: Apenas structs POD, assinaturas de funcoes livres
+//   sob namespace cereza::sdk e constantes publicas (teto de 120 linhas).
+// - Ocultacao de Guest: Nenhum detalhe de offset ou memoria guest vaza aqui.
+// - Implementacao encapsulada em src/sdk (teto de 300 linhas).
 
 #include "core/types.hpp"
 #include "core/memory.hpp"
 #include "core/time.hpp"
+#include "core/log.hpp"
 
 #include "gameplay/cereza.hpp"
 #include "gameplay/cheshire.hpp"

@@ -94,3 +94,7 @@ __pycache__/
 # Rust Cargo
 Cargo.lock
 target/
+.vscode/settings.json
+src/resources/thumbnail.bmp
+launcher/resources/thumbnail.bmp
+launcher/resources/thumbnail.jpg

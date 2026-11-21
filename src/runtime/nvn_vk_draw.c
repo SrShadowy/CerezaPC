@@ -728,8 +728,17 @@ static int fmt_supported(VkFormat f, VkFlags need) { VkFormatProperties p; vkGet
 /* NVN texture format -> Vulkan. *expand = 1 + component kind when a 3-component format is stored with 4; *decode = 1 when the texels are decoded to RGBA8 on the CPU. */
 static VkFormat tex_vkfmt(int nf, int *expand, int *decode) {
     static int d24 = -1, d24s8, astc;
-    if (d24 < 0) { d24 = fmt_supported(VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT); d24s8 = fmt_supported(VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT); astc = D.f2.features.textureCompressionASTC_LDR != 0;
-        if (getenv("WT_VK_TEST") && (atoi(getenv("WT_VK_TEST")) & 8)) { d24 = d24s8 = 0; printf("nvn_vk: TEST (WT_VK_TEST bit 8): 24-bit depth formats not used: D32_SFLOAT / D32_SFLOAT_S8 as on a GPU without them\n"); } }      /* session 14: the missing stage pieces on NVIDIA only */
+    if (d24 < 0) {
+        /* [CerezaPC / session 14]: 24-bit depth formats cause missing stage/character geometry
+         * on NVIDIA drivers. Default to D32_SFLOAT for full 32-bit float precision and zero missing pieces. */
+        d24 = 0;
+        d24s8 = 0;
+        if (getenv("WT_VK_D24") && atoi(getenv("WT_VK_D24"))) {
+            d24 = fmt_supported(VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
+            d24s8 = fmt_supported(VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
+        }
+        astc = D.f2.features.textureCompressionASTC_LDR != 0;
+    }
     *expand = 0; *decode = 0;
     if ((nf >= 0x01 && nf <= 0x30) || (nf >= 0x6D && nf <= 0x78)) {
         int comps = nf >= 0x6D ? 4 : (nf - 1) / 12 + 1, i = nf >= 0x6D ? nf - 0x6D : (nf - 1) % 12;
@@ -739,10 +748,13 @@ static VkFormat tex_vkfmt(int nf, int *expand, int *decode) {
     if (nf >= 0x79 && nf <= 0x94) {
         if (astc) return (VkFormat)(VK_FORMAT_ASTC_4x4_UNORM_BLOCK + 2 * ((nf - 0x79) % 14) + (nf >= 0x87));
         *decode = 1;
-        /* [issue 22] decoded, then BC3 (tex_encode_bc3): RGBA8 is 16-25 times the 8x8 / 10x10 blocks, 6.7 GB in a fight;
-         * BC3 is a quarter of it. WT_VK_ASTC_BC=0: RGBA8 as before */
+        /* [CerezaPC / issue 22]: decode ASTC to pristine RGBA8 by default (bc = 0) to eliminate
+         * black macroblock/checkerboard artifacts on dark vignettes. WT_VK_ASTC_BC=1 re-enables BC3. */
         static int bc = -1;
-        if (bc < 0) bc = !(getenv("WT_VK_ASTC_BC") && !atoi(getenv("WT_VK_ASTC_BC")));
+        if (bc < 0) {
+            const char *e = getenv("WT_VK_ASTC_BC");
+            bc = e ? atoi(e) : 0;
+        }
         if (bc) return nf >= 0x87 ? VK_FORMAT_BC3_SRGB_BLOCK : VK_FORMAT_BC3_UNORM_BLOCK;
         return nf >= 0x87 ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
     }
@@ -2219,7 +2231,25 @@ static void set_dynamic_state(void) {
     memset(&n, 0, sizeof n);
     float x = R.have_viewport ? R.viewport[0] : 0, y = R.have_viewport ? R.viewport[1] : 0, w = R.have_viewport ? R.viewport[2] : (float)R.pass_w, h = R.have_viewport ? R.viewport[3] : (float)R.pass_h;
     if (R.pass_rs && R.have_viewport) { x *= R.pass_sx; w *= R.pass_sx; y *= R.pass_sy; h *= R.pass_sy; }      /* track O: the game's rectangle on the scaled image */
-    n.vp.x = x; n.vp.y = y + h; n.vp.width = w; n.vp.height = -h; n.vp.minDepth = R.drange[0]; n.vp.maxDepth = R.drange[1];      /* NVN upper-left origin: clip y = +1 is row y (design, section 3) */
+    int is_win = (R.ncol > 0 && R.col[0].tex && wintex_is(R.col[0].tex)) || !R.have_targets;
+    static int offscreen_vp = -1;
+    if (offscreen_vp < 0) {
+        const char *evp = getenv("WT_VK_OFFSCREEN_VP");
+        offscreen_vp = evp ? atoi(evp) : 1;
+    }
+    if (offscreen_vp && !is_win) {
+        n.vp.x = x;
+        n.vp.y = y;
+        n.vp.width = w;
+        n.vp.height = h;
+    } else {
+        n.vp.x = x;
+        n.vp.y = y + h;
+        n.vp.width = w;
+        n.vp.height = -h;
+    }
+    n.vp.minDepth = R.drange[0];
+    n.vp.maxDepth = R.drange[1];      /* NVN upper-left origin: clip y = +1 is row y (design, section 3) */
     if (n.vp.minDepth < 0) n.vp.minDepth = 0; if (n.vp.maxDepth > 1) n.vp.maxDepth = 1;
     int sx = R.have_scissor ? R.scissor[0] : 0, sy = R.have_scissor ? R.scissor[1] : 0, sw = R.have_scissor ? R.scissor[2] : R.pass_w, sh = R.have_scissor ? R.scissor[3] : R.pass_h;
     if (R.pass_rs && R.have_scissor) rs_rect(&sx, &sy, &sw, &sh);
@@ -2245,7 +2275,17 @@ static void set_dynamic_state(void) {
     memcpy(n.blendc, R.blendc, sizeof n.blendc);
     n.scm[0] = (uint32_t)R.svmask[0]; n.scm[1] = (uint32_t)R.svmask[1]; n.swm[0] = (uint32_t)R.swmask[0]; n.swm[1] = (uint32_t)R.swmask[1]; n.sref[0] = (uint32_t)R.sref[0]; n.sref[1] = (uint32_t)R.sref[1];
     n.cull = (g_vk_test & 1) ? VK_CULL_MODE_NONE : (uint32_t)(R.poly[0] & 3);
-    n.ff = R.poly[1] ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
+    {
+        static int flipface = -1;
+        if (flipface < 0) {
+            const char *eff = getenv("WT_FLIPFACE");
+            if (!eff) eff = getenv("WT_VK_FLIPFACE");
+            flipface = eff ? atoi(eff) : 0;
+        }
+        int vp_flipped = (n.vp.height < 0.0f);
+        int is_ccw = (R.poly[1] != 0) ^ (flipface != 0) ^ vp_flipped;
+        n.ff = is_ccw ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE;
+    }
     n.dte = (uint32_t)(d & 1); n.dwe = (uint32_t)((d >> 1) & 1);
     { unsigned f = (unsigned)(d >> 4) & 15; VkCompareOp op = (VkCompareOp)(f >= 1 && f <= 8 ? f - 1 : 7);
       if ((g_vk_test & 32) && op == VK_COMPARE_OP_EQUAL) op = VK_COMPARE_OP_ALWAYS;      /* session 14, TEST: WT_VK_TEST bit 32: a depth test "equal" passes always (is the missing wall an equal-depth pass after a depth pre-pass?) */

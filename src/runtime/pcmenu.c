@@ -831,54 +831,143 @@ static void draw_hint(int W, int H) {
  * ground, the wheel and the words are drawn once a size (g_bg) and the numbers over a copy of it. */
 static struct { int on, pct, eta, reading; long long done, total; char info[96]; } g_prep;
 static uint8_t *g_bg; static int g_bg_w, g_bg_h;
+static int g_bg_is_thumb;
+
+static int load_bmp_background(uint8_t *px, int W, int H) {
+    const char *paths[] = {
+        "src/resources/thumbnail.bmp",
+        "resources/thumbnail.bmp",
+        "../src/resources/thumbnail.bmp",
+        "launcher/resources/thumbnail.bmp"
+    };
+    FILE *f = NULL;
+    for (int i = 0; i < 4; i++) {
+        f = fopen(paths[i], "rb");
+        if (f) break;
+    }
+    if (!f) return 0;
+    uint8_t hdr[54];
+    if (fread(hdr, 1, 54, f) != 54 || hdr[0] != 'B' || hdr[1] != 'M') {
+        fclose(f);
+        return 0;
+    }
+    uint32_t off = *(uint32_t *)(hdr + 10);
+    int32_t bw = *(int32_t *)(hdr + 18);
+    int32_t bh = *(int32_t *)(hdr + 22);
+    uint16_t bpp = *(uint16_t *)(hdr + 28);
+    if (bw <= 0 || bh <= 0 || bpp != 24) {
+        fclose(f);
+        return 0;
+    }
+    uint32_t stride = (bw * 3 + 3) & ~3;
+    uint8_t *raw = malloc((size_t)stride * bh);
+    if (!raw) {
+        fclose(f);
+        return 0;
+    }
+    fseek(f, off, SEEK_SET);
+    if (fread(raw, 1, (size_t)stride * bh, f) != (size_t)stride * bh) {
+        free(raw);
+        fclose(f);
+        return 0;
+    }
+    fclose(f);
+    for (int y = 0; y < H; y++) {
+        int sy = (int)(((long long)y * bh) / H);
+        if (sy >= bh) sy = bh - 1;
+        const uint8_t *src_row = raw + (size_t)(bh - 1 - sy) * stride;
+        uint8_t *dst_row = px + (size_t)y * W * 4;
+        for (int x = 0; x < W; x++) {
+            int sx = (int)(((long long)x * bw) / W);
+            if (sx >= bw) sx = bw - 1;
+            const uint8_t *sp = src_row + sx * 3;
+            dst_row[x * 4 + 0] = sp[0];
+            dst_row[x * 4 + 1] = sp[1];
+            dst_row[x * 4 + 2] = sp[2];
+            dst_row[x * 4 + 3] = 255;
+        }
+    }
+    free(raw);
+    return 1;
+}
+
 static void draw_prep(int W, int H) {
     float s = scale_of(W, H);
     art_init();
     alloc_panel(W, H);
     if (!g_px) return;
     g_rect[0] = 0; g_rect[1] = 0; g_rect[2] = W; g_rect[3] = H;
-    if (g_bg && (g_bg_w != W || g_bg_h != H)) { free(g_bg); g_bg = NULL; }
+    if (g_bg && (g_bg_w != W || g_bg_h != H)) { free(g_bg); g_bg = NULL; g_bg_is_thumb = 0; }
     if (!g_bg) {
-        const Rgb c_in = {66, 33, 42}, c_mid = {31, 16, 21}, c_out = {20, 9, 12};
-        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {      /* the dark ground, lit a little behind the wheel */
-            float dx = (x + 0.5f - 0.62f * W) / (0.55f * W), dy = (y + 0.5f - 0.48f * H) / (0.7f * H), d = sqrtf(dx * dx + dy * dy);
-            put(x, y, d < 0.55f ? mix(c_in, c_mid, d / 0.55f) : mix(c_mid, c_out, d > 1 ? 1 : (d - 0.55f) / 0.45f), 1);
+        g_bg_is_thumb = load_bmp_background(g_px, W, H);
+        if (g_bg_is_thumb) {
+            for (int y = (int)(H * 0.40f); y < H; y++) {
+                float a = ((float)y - H * 0.40f) / (H * 0.60f);
+                rect(0, y, W, 1, (Rgb){12, 10, 18}, a * 0.85f);
+            }
+            hgrad_a(0, (int)(30 * s), (int)(560 * s), (int)(44 * s), C_INDIGO0, C_INDIGO, 0.92f, 0);
+            float px = 14 * s, x = 44 * s;
+            int pb = (int)(30 * s + 44 * s * 0.66f);
+            x = text(&g_f_ui, x, pb, "BAYONETTA ORIGINS", px, C_LILAC, 2 * s) + 12 * s;
+            {
+                float r = 4 * s, cx = x + r, cy = pb - px * 0.33f;
+                for (int j = (int)(cy - r - 1); j <= (int)(cy + r + 1); j++) {
+                    for (int i = (int)(cx - r - 1); i <= (int)(cx + r + 1); i++) {
+                        float d = fabsf(i + 0.5f - cx) + fabsf(j + 0.5f - cy);
+                        float a = r - d + 0.5f, b = d - (r - 1.2f * s) + 0.5f;
+                        a = a < b ? a : b;
+                        put(i, j, C_LILAC, a > 1 ? 1 : a);
+                    }
+                }
+                x += 2 * r + 12 * s;
+            }
+            text(&g_f_uib, x, pb, "CEREZA AND THE LOST DEMON", 16 * s, C_WHITE, 1 * s);
+            float ttl = 46 * s;
+            text(&g_f_head, 72 * s, (int)(360 * s + ttl * 0.78f), "Preparing Shaders...", ttl, C_WHITE, 0);
+            hgrad_a((int)(72 * s), (int)(360 * s + ttl * 1.05f), (int)(320 * s), 1, C_LAV, C_LAV, 1, 0.1f);
+            text(&g_f_ui, 72 * s, (int)(572 * s + 14 * s), "FIRST START ONLY  \xC2\xB7  SHADERS ARE CACHED FOR NEXT LAUNCH", 13 * s, C_LILAC, 2 * s);
+            for (int j = 0; j < (int)(50 * s); j++) rect(0, (int)(H - 50 * s) + j, W, 1, (Rgb){8, 6, 12}, 0.92f);
+            text(&g_f_ui, 40 * s, (int)(H - 20 * s), g_prep.info, 14 * s, C_LILAC, 1 * s);
+        } else {
+            const Rgb c_in = {66, 33, 42}, c_mid = {31, 16, 21}, c_out = {20, 9, 12};
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+                float dx = (x + 0.5f - 0.62f * W) / (0.55f * W), dy = (y + 0.5f - 0.48f * H) / (0.7f * H), d = sqrtf(dx * dx + dy * dy);
+                put(x, y, d < 0.55f ? mix(c_in, c_mid, d / 0.55f) : mix(c_mid, c_out, d > 1 ? 1 : (d - 0.55f) / 0.45f), 1);
+            }
+            wheel_still(&g_wheel_dark, 760 * s, 330 * s, 300 * s, 0.75f, NOCLIP);
+            float x_top = W - 200 * s;
+            for (int j = 0; j < H; j++) { float e = x_top + j * TAN22; int i0 = (int)e; for (int i = i0; i < W; i++) put(i, j, mix(C_PEARL, C_PEARL_LO, (float)(i - i0) / (W - x_top)), i == i0 ? 1 - (e - i0) : 1); }
+            for (int j = 0; j < H; j++) { float e = x_top - 40 * s + j * TAN22; hgrad((int)e, j, (int)(40 * s) + 1, 1, C_STRIPE0, C_STRIPE1); }
+            stripe_text(&g_stripe, x_top - 40 * s, 40 * s, H, 1);
+            slant_line(x_top + 18 * s, H, 1, C_LILAC, 0.35f); slant_line(x_top + 23 * s, H, 1, C_LILAC, 0.35f);
+            hgrad_a(0, (int)(30 * s), (int)(420 * s), (int)(44 * s), C_INDIGO0, C_INDIGO, 1, 0);
+            float px = 14 * s, x = 44 * s;
+            int pb = (int)(30 * s + 44 * s * 0.66f);
+            x = text(&g_f_ui, x, pb, "CERESA", px, C_LILAC, 3 * s) + 12 * s;
+            { float r = 4 * s, cx = x + r, cy = pb - px * 0.33f; for (int j = (int)(cy - r - 1); j <= (int)(cy + r + 1); j++) for (int i = (int)(cx - r - 1); i <= (int)(cx + r + 1); i++) { float d = fabsf(i + 0.5f - cx) + fabsf(j + 0.5f - cy), a = r - d + 0.5f, b = d - (r - 1.2f * s) + 0.5f; a = a < b ? a : b; put(i, j, C_LILAC, a > 1 ? 1 : a); } x += 2 * r + 12 * s; }
+            text(&g_f_uib, x, pb, "FIRST START", 22 * s, C_WHITE, 3 * s);
+            float ttl = 54 * s;
+            text(&g_f_head, 72 * s, (int)(150 * s + ttl * 0.78f), "Preparing shaders", ttl, C_WHITE, 0);
+            hgrad_a((int)(72 * s), (int)(150 * s + ttl * 1.05f), (int)(260 * s), 1, C_LAV, C_LAV, 1, 0.1f);
+            text(&g_f_ui, 72 * s, (int)(572 * s + 14 * s), "FIRST START ONLY  \xC2\xB7  CLOSING THE WINDOW KEEPS WHAT IS DONE", 14 * s, C_LILAC, 2 * s);
+            for (int j = 0; j < (int)(74 * s); j++) rect(0, (int)(H - 74 * s) + j, W, 1, mix(C_FOOT_DK, C_INDIGO0, j / (74 * s)), 0.94f);
+            text(&g_f_ui, 60 * s, (int)(H - 30 * s), g_prep.info, 15 * s, C_LILAC, 1 * s);
+            layer_clear(&g_hubs); g_to = &g_hubs; wheel_hub(&g_wheel_dark, 760 * s, 330 * s, 300 * s, 0.75f, NOCLIP); g_to = NULL;
         }
-        wheel_still(&g_wheel_dark, 760 * s, 330 * s, 300 * s, 0.75f, NOCLIP);
-        float x_top = W - 200 * s;                             /* the pearl panel at the right, its stripe and rules */
-        for (int j = 0; j < H; j++) { float e = x_top + j * TAN22; int i0 = (int)e; for (int i = i0; i < W; i++) put(i, j, mix(C_PEARL, C_PEARL_LO, (float)(i - i0) / (W - x_top)), i == i0 ? 1 - (e - i0) : 1); }
-        for (int j = 0; j < H; j++) { float e = x_top - 40 * s + j * TAN22; hgrad((int)e, j, (int)(40 * s) + 1, 1, C_STRIPE0, C_STRIPE1); }
-        stripe_text(&g_stripe, x_top - 40 * s, 40 * s, H, 1);
-        slant_line(x_top + 18 * s, H, 1, C_LILAC, 0.35f); slant_line(x_top + 23 * s, H, 1, C_LILAC, 0.35f);
-        /* the plate and the title */
-        hgrad_a(0, (int)(30 * s), (int)(420 * s), (int)(44 * s), C_INDIGO0, C_INDIGO, 1, 0);
-        float px = 14 * s, x = 44 * s;
-        int pb = (int)(30 * s + 44 * s * 0.66f);
-        x = text(&g_f_ui, x, pb, "WITCH TIME", px, C_LILAC, 3 * s) + 12 * s;
-        { float r = 4 * s, cx = x + r, cy = pb - px * 0.33f; for (int j = (int)(cy - r - 1); j <= (int)(cy + r + 1); j++) for (int i = (int)(cx - r - 1); i <= (int)(cx + r + 1); i++) { float d = fabsf(i + 0.5f - cx) + fabsf(j + 0.5f - cy), a = r - d + 0.5f, b = d - (r - 1.2f * s) + 0.5f; a = a < b ? a : b; put(i, j, C_LILAC, a > 1 ? 1 : a); } x += 2 * r + 12 * s; }
-        text(&g_f_uib, x, pb, "FIRST START", 22 * s, C_WHITE, 3 * s);
-        float ttl = 54 * s;
-        text(&g_f_head, 72 * s, (int)(150 * s + ttl * 0.78f), "Preparing shaders", ttl, C_WHITE, 0);
-        hgrad_a((int)(72 * s), (int)(150 * s + ttl * 1.05f), (int)(260 * s), 1, C_LAV, C_LAV, 1, 0.1f);
-        text(&g_f_ui, 72 * s, (int)(572 * s + 14 * s), "FIRST START ONLY  \xC2\xB7  CLOSING THE WINDOW KEEPS WHAT IS DONE", 14 * s, C_LILAC, 2 * s);
-        for (int j = 0; j < (int)(74 * s); j++) rect(0, (int)(H - 74 * s) + j, W, 1, mix(C_FOOT_DK, C_INDIGO0, j / (74 * s)), 0.94f);
-        text(&g_f_ui, 60 * s, (int)(H - 30 * s), g_prep.info, 15 * s, C_LILAC, 1 * s);
         g_bg = malloc((size_t)W * H * 4); g_bg_w = W; g_bg_h = H;
         if (g_bg) memcpy(g_bg, g_px, (size_t)W * H * 4);
-        layer_clear(&g_hubs); g_to = &g_hubs; wheel_hub(&g_wheel_dark, 760 * s, 330 * s, 300 * s, 0.75f, NOCLIP); g_to = NULL;
     } else memcpy(g_px, g_bg, (size_t)W * H * 4);
-    if (!g_gpu) { wheel_turn(&g_wheel_dark, 760 * s, 330 * s, 300 * s, 0.75f, 1, NOCLIP, anim_t()); layer_over(&g_hubs); }      /* else the renderer draws them over the numbers */
-    /* the numbers */
+    if (!g_gpu && !g_bg_is_thumb) { wheel_turn(&g_wheel_dark, 760 * s, 330 * s, 300 * s, 0.75f, 1, NOCLIP, anim_t()); layer_over(&g_hubs); }
     char t[64];
     float big = 84 * s, x = 72 * s;
     int pb = (int)(430 * s + big * 0.78f);
     snprintf(t, sizeof t, "%d", g_prep.pct);
     x = text(&g_f_head, x, pb, t, big, C_WHITE, 0);
     x = text(&g_f_head, x + 2 * s, pb, "%", 36 * s, C_LILAC, 0) + 18 * s;
-    if (g_prep.reading) snprintf(t, sizeof t, "reading the game data");
-    else snprintf(t, sizeof t, "%lld of about %lld stages", g_prep.done, g_prep.total);
+    if (g_prep.reading) snprintf(t, sizeof t, "reading shader archives...");
+    else snprintf(t, sizeof t, "%lld of %lld stages", g_prep.done, g_prep.total);
     text(&g_f_ui, x, pb - (int)(24 * s), t, 18 * s, C_LILAC, 1 * s);
-    if (g_prep.eta >= 0) snprintf(t, sizeof t, "about %d:%02d left", g_prep.eta / 60, g_prep.eta % 60); else snprintf(t, sizeof t, "working out the time left");
+    if (g_prep.eta >= 0) snprintf(t, sizeof t, "about %d:%02d left", g_prep.eta / 60, g_prep.eta % 60); else snprintf(t, sizeof t, "estimating time left...");
     text(&g_f_ui, x, pb, t, 18 * s, C_LILAC, 1 * s);
     para(72 * s, 548 * s, 560 * s, 10 * s, C_LILAC, C_LILAC, C_LILAC, 0.5f, 0.18f, 0.18f);
     float f = g_prep.pct / 100.0f;
@@ -896,7 +985,7 @@ void pcmenu_prep_show(int pct, long long done, long long total, int eta, int rea
 void pcmenu_prep_hide(void) {
     AcquireSRWLockExclusive(&g_lock);
     g_prep.on = 0; g_ver++;
-    free(g_bg); g_bg = NULL; layer_free(&g_hubs);
+    free(g_bg); g_bg = NULL; g_bg_is_thumb = 0; layer_free(&g_hubs);
     ReleaseSRWLockExclusive(&g_lock);
 }
 static int hint_on(void) {
@@ -987,8 +1076,10 @@ int pcmenu_gpu_scene(int W, int H, PcmSprite *out, int max, int *over_game) {
     PcmSprite hubs = {-1, 0, 0, (float)W, (float)H, 0, 1, 0, 0, NOCLIP, 0, NOCLIP, 0, 0, 0}, words = hubs;
     words.art = -2;
     if (kind == 3) {
-        wheel_turn(&g_wheel_dark, 760 * s, 330 * s, 300 * s, 0.75f, 1, NOCLIP, t);
-        if (g_emit_n < max) out[g_emit_n++] = hubs;
+        if (!g_bg_is_thumb) {
+            wheel_turn(&g_wheel_dark, 760 * s, 330 * s, 300 * s, 0.75f, 1, NOCLIP, t);
+            if (g_emit_n < max) out[g_emit_n++] = hubs;
+        }
     } else {
         float wl[3], edge;
         panel_wheel(W, s, wl, &edge);

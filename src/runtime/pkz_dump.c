@@ -26,10 +26,10 @@
 #define fseek64 fseeko
 #endif
 
-#define OO_SIZE_NEEDED (GUEST_BASE + 0x12fefd0)
-#define OO_CREATE      (GUEST_BASE + 0x12ff110)
-#define OO_DECODE_SOME (GUEST_BASE + 0x12ff2f0)
-#define OO_DESTROY     (GUEST_BASE + 0x12ff2d0)
+#define OO_SIZE_NEEDED (GUEST_BASE + 0x14d730)
+#define OO_CREATE      (GUEST_BASE + 0x14d870)
+#define OO_DECODE_SOME (GUEST_BASE + 0x14da40)
+#define OO_DESTROY     (GUEST_BASE + 0x14da20)
 #define KRAKEN 8
 
 typedef struct { int arc; char *name; int kraken; uint64_t size, off, csize; } Entry;
@@ -75,10 +75,10 @@ static int kraken(Ctx *c, uint64_t stack_top, uint8_t *mem, uint64_t memsize, co
 }
 
 static int write_file(const char *name, const uint8_t *data, uint64_t size) {
+    const char *base = strrchr(name, '/');
+    const char *fname = base ? base + 1 : name;
     char path[2048];
-    snprintf(path, sizeof path, "%s/%s", g_out, name);
-    for (char *p = path + 1; *p; p++)                    /* the out folder and every folder below it */
-        if (*p == '/') { *p = 0; CreateDirectoryA(path, NULL); *p = '/'; }
+    snprintf(path, sizeof path, "%s/%s", g_out, fname);
     FILE *f = fopen(path, "wb");
     if (!f) return 1;
     int bad = size && fwrite(data, 1, size, f) != size;

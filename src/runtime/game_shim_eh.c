@@ -636,10 +636,7 @@ void h_res_select(Ctx *c) {
     f_71006d3bb4(c);
     *n = was;
 }
-/* TEST ONLY: RECOMPS_TEST_WITCHTIME=<s>[,<s>...]: Witch Time starts at those seconds after the first frame, as a dodge at the
- * last moment starts it: 0x71007a2894(manager *0x710249c470, w1..w5 0, speed s0 0.02, length s1 180 frames, s2 0; the
- * dodge's caller 0x710039d86c), called from the main loop's clock (the game's thread, between frames) with the guest's
- * registers kept. The start routine leaves it alone when the manager is busy or off (+0x9c, +0x168). */
+
 B3_FN void f_71007a2894(Ctx *c);
 static void test_witch_time(Ctx *c) {
     static int n = -1; static double at[16], t0; static int next;
@@ -658,7 +655,7 @@ static void test_witch_time(Ctx *c) {
     c->v[0].f[0] = 0.02f; c->v[1].f[0] = 180.0f;
     f_71007a2894(c);
     *c = keep;
-    printf("test: Witch Time started at %.1f s (RECOMPS_TEST_WITCHTIME; manager %llx)\n", now - t0, (unsigned long long)mgr); fflush(stdout);
+    printf("test: Cereza Origins started at %.1f s (RECOMPS_TEST_WITCHTIME; manager %llx)\n", now - t0, (unsigned long long)mgr); fflush(stdout);
 }
 void h_frame_clock(Ctx *c) {
     uint64_t obj = c->x[0];

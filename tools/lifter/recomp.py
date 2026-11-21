@@ -755,7 +755,9 @@ class Fn:
                     op = {(0, 0x0c): 'X_SMAX', (1, 0x0c): 'X_UMAX', (0, 0x0d): 'X_SMIN', (1, 0x0d): 'X_UMIN',
                           (0, 0x08): 'X_SSHL', (1, 0x08): 'X_USHL', (0, 0x0a): 'X_SRSHL', (1, 0x0a): 'X_URSHL',
                           (0, 0x09): 'X_SQSHL', (1, 0x09): 'X_UQSHL', (0, 0x01): 'X_SQADD', (1, 0x01): 'X_UQADD',
-                          (0, 0x05): 'X_SQSUB', (1, 0x05): 'X_UQSUB', (0, 0x12): 'X_MLA', (1, 0x12): 'X_MLS'}.get((u, opc))
+                          (0, 0x05): 'X_SQSUB', (1, 0x05): 'X_UQSUB', (0, 0x12): 'X_MLA', (1, 0x12): 'X_MLS',
+                          (0, 0x00): 'X_SHADD', (1, 0x00): 'X_UHADD', (0, 0x02): 'X_SRHADD', (1, 0x02): 'X_URHADD',
+                          (0, 0x0e): 'X_SABD', (1, 0x0e): 'X_UABD', (0, 0x16): 'X_SQDMULH', (1, 0x16): 'X_SQRDMULH'}.get((u, opc))
                     if op:
                         return 'v_i3x(%s, %s, %s, %s, %d, %d);' % (V(rd), V(rn), V(rm), op, size, icount(size))
                     if (u, opc) == (0, 0x17) and not scalar:   # addp (vector)
@@ -772,6 +774,10 @@ class Fn:
                     return 'v_f1v(%s, %s, %s, %d, %d);' % (V(rd), V(rn), op, sz, fcount())
                 if (u, opc) == (0, 0x12) and not scalar and size < 3:
                     return 'v_xtn(%s, %s, %d);' % (V(rd), V(rn), size)
+                if (u, opc) == (1, 0x12) and not scalar and size < 3:     # sqxtun{2}
+                    return 'v_sqxtun(%s, %s, %d, %d);' % (V(rd), V(rn), size, q)
+                if (u, opc) == (1, 0x13) and not scalar and size < 3:     # shll{2} (by element size)
+                    return 'v_shll(%s, %s, %d, %d, 1, %d);' % (V(rd), V(rn), 8 << size, size, q)
                 if opc == 0x14 and not scalar and size < 3:     # [Recomps#1] sqxtn{2} / uqxtn{2}
                     return 'v_qxtn(%s, %s, %d, %d, %d);' % (V(rd), V(rn), size, q, u)
                 # [witchtime] rt_ext.h: FRINTN/M/P/Z/A (vector), FCVTAS/FCVTAU, {S,U}ADDLP, {S,U}ADALP
@@ -860,12 +866,18 @@ class Fn:
         # [Recomps#1] helpers in rt_ext.h
         if opc == 0x04 and not scalar:                   # srshr / urshr
             return 'v_rshr(%s, %s, %d, %d, %d, %d);' % (V(rd), V(rn), (16 << es) - immhb, es, u, icount(es))
-        if opc in (0x12, 0x13) and not u and not scalar and es < 3:   # sqshrn{2} / sqrshrn{2}
-            return 'v_sqshrn(%s, %s, %d, %d, %d, %d);' % (V(rd), V(rn), (16 << es) - immhb, es, q, opc & 1)
-        if opc == 0x02:                                  # [witchtime] ssra / usra
-            return 'v_sra(%s, %s, %d, %d, %d, %d);' % (V(rd), V(rn), (16 << es) - immhb, es, u, icount(es))
-        if opc in (0x10, 0x11) and not u and not scalar and es < 3:   # [witchtime] shrn{2} / rshrn{2}
+        if opc in (0x10, 0x11) and not scalar and es < 3:              # shrn{2} / rshrn{2} (u=0), sqshrun{2} / sqrshrun{2} (u=1)
+            if u:
+                return 'v_sqshrun(%s, %s, %d, %d, %d, %d);' % (V(rd), V(rn), (16 << es) - immhb, es, q, opc & 1)
             return 'v_shrn(%s, %s, %d, %d, %d, %d);' % (V(rd), V(rn), (16 << es) - immhb, es, q, opc & 1)
+        if opc in (0x12, 0x13) and not scalar and es < 3:              # sqshrn{2} / sqrshrn{2} (u=0), uqshrn{2} / uqrshrn{2} (u=1)
+            if u:
+                return 'v_uqshrn(%s, %s, %d, %d, %d, %d);' % (V(rd), V(rn), (16 << es) - immhb, es, q, opc & 1)
+            return 'v_sqshrn(%s, %s, %d, %d, %d, %d);' % (V(rd), V(rn), (16 << es) - immhb, es, q, opc & 1)
+        if opc in (0x02, 0x06):                                        # [witchtime] ssra / usra (0x02), srsra / ursra (0x06)
+            if opc == 0x06:
+                return 'v_rsra(%s, %s, %d, %d, %d, %d);' % (V(rd), V(rn), (16 << es) - immhb, es, u, icount(es))
+            return 'v_sra(%s, %s, %d, %d, %d, %d);' % (V(rd), V(rn), (16 << es) - immhb, es, u, icount(es))
         if opc == 0x1f and not scalar and es >= 2:       # fcvtzs / fcvtzu, fixed-point
             return 'v_fcvtz_fix(%s, %s, %d, %d, %d, %d);' % (V(rd), V(rn), (16 << es) - immhb, es == 3, u, icount(es))
         raise Unimpl('simd-shift')

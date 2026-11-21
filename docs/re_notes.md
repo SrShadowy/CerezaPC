@@ -50,3 +50,28 @@ Este documento registra exclusivamente especificações de interfaces públicas,
 * **Cutscenes / Vídeos**:
   * Formato Bink Video 2 (`.bk2`) em `romfs/movie/` (`event/`, `help/`, `skilltree/`, `title/`, `tutorial/`).
   * O decodificador RAD Bink Video está compilado estaticamente dentro de `main`, eliminando a necessidade de wrappers externos de Stagefright/FFmpeg para playback básico.
+
+---
+
+## 4. Engenharia Reversa Empírica Integrada ao Mini-SDK
+
+Toda constante, offset e abstração funcional descoberta é imediatamente convertida em contratos de código C++20 com `.hpp` e `.cpp` sob `SDK/` e testada empiricamente no projeto:
+* **Mapeamento de Símbolos**: `SDK/symbols.toml` gerado via `tools/qa/extract_symbols.py`.
+* **Validação de ABI**: Asserções de tamanho e alinhamento `static_assert` para evitar incompatibilidades de ponteiro no espaço guest de 64 bits.
+* **Prevenção de Regressões**: A suíte de testes `tools/qa/sdk_test.sh` testa em tempo real cada módulo contra anomalias numéricas ou desvios de estado.
+
+---
+
+## 5. Diagnóstico Empírico de Renderização e Áudio (Vulkan 1.3 / Linux First)
+
+Durante os testes de execução empírica do jogo, foram isolados e corrigidos 4 gargalos de renderização e reprodução:
+
+1. **Volume do Sistema de Áudio (`nn::audio`)**:
+   - `nnaudio.c`: A verificação de executável identificava apenas o binário legado `witch-time-game`. A adição do executável `cereza-game` e padronização do volume para 100% restabeleceu a reprodução completa do Wwise via SDL3.
+2. **Artefatos de Macroblocks na Vinheta da Tela de Título**:
+   - `tex_decode.c`: A recompressão BC3 apresentava dois defeitos em blocos com alfa uniforme (`mx[3] == mn[3]`) e extremidades de cores equivalentes (`c0 == c1`), gerando códigos mapeados incorretamente para preto transparente. Corrigido o algoritmo de codificação e configurado o padrão `WT_VK_ASTC_BC=0` para manter fidelidade RGBA8 nativa.
+3. **Culling / Recorte de Geometria 3D no Driver NVIDIA**:
+   - `nvn_vk_draw.c`: Drivers NVIDIA apresentavam incompatibilidade com formatos de profundidade 24-bit (`D24_UNORM` / `D24_UNORM_S8_UINT`) no teste de profundidade inversa. Forçado `VK_FORMAT_D32_SFLOAT` e `D32_SFLOAT_S8_UINT`, eliminando o desaparecimento do cenário 3D e dos personagens.
+4. **Inversão de Render Targets Off-screen e Winding Front-Face**:
+   - Em Vulkan, a aplicação de viewport negativo (`height = -h`) em render targets off-screen (RTT) invertia as coordenadas de amostragem UV relativas aos shaders originais do Switch.
+   - Adicionada distinção entre alvos de janela swapchain e texturas fora de tela (`WT_VK_OFFSCREEN_VP`), mantendo orientação natural e corrigindo a inversão aparente do winding (`frontFace`) sob viewports negativos.

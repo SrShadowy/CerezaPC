@@ -1,5 +1,6 @@
 """Ponto de entrada oficial do Launcher CerezaPC (Python / PyQt6)."""
 from pathlib import Path
+import platform
 import sys
 
 # Garante que a pasta launcher e a raiz estejam no sys.path
@@ -11,21 +12,31 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(1, str(ROOT_DIR))
 
 from PyQt6.QtWidgets import QApplication
+from core.logger import setup_logger, get_logger
 from ui.theme import get_application_stylesheet
 from ui.window import MainWindow
 
 
 def main():
     """Inicializa a aplicação gráfica PyQt6 com tema escuro e layout limpo."""
+    logger = setup_logger(ROOT_DIR, level_str="DEBUG")
+    logger.info("=== Inicializando CerezaPC Launcher ===")
+    logger.info(f"Plataforma do Sistema: {platform.system()} {platform.release()} ({platform.machine()})")
+    logger.info(f"Versão Python: {sys.version.split()[0]} | Diretório Raiz: {ROOT_DIR}")
+
     app = QApplication(sys.argv)
     app.setApplicationName("CerezaPC Launcher")
     app.setApplicationDisplayName("CerezaPC")
     app.setStyleSheet(get_application_stylesheet())
 
+    logger.debug("Construindo janela principal do Launcher...")
     window = MainWindow(root_dir=ROOT_DIR)
     window.show()
+    logger.info("Janela principal exibida com sucesso.")
 
-    sys.exit(app.exec())
+    exit_code = app.exec()
+    logger.info(f"CerezaPC Launcher encerrado com código: {exit_code}")
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":

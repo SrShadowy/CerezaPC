@@ -2,7 +2,7 @@
 #include <cstdint>
 #include "../core/types.hpp"
 
-namespace cereza::input {
+namespace cereza {
 
 struct JoyConLeftState {
     Vec2 stick{};
@@ -32,14 +32,13 @@ struct BimanualInputState {
     bool is_gamepad{true};
 };
 
-[[nodiscard]] inline bool has_cereza_movement(const BimanualInputState& in) noexcept {
-    constexpr f32 DEADZONE = 0.15f;
-    return (in.cereza.stick.x * in.cereza.stick.x + in.cereza.stick.y * in.cereza.stick.y) > (DEADZONE * DEADZONE);
-}
+namespace sdk {
 
-[[nodiscard]] inline bool has_cheshire_movement(const BimanualInputState& in) noexcept {
-    constexpr f32 DEADZONE = 0.15f;
-    return (in.cheshire.stick.x * in.cheshire.stick.x + in.cheshire.stick.y * in.cheshire.stick.y) > (DEADZONE * DEADZONE);
-}
+// Assinaturas de funções livres no namespace cereza::sdk
+[[nodiscard]] bool input_has_cereza_movement(const BimanualInputState& in, f32 deadzone = 0.15f) noexcept;
+[[nodiscard]] bool input_has_cheshire_movement(const BimanualInputState& in, f32 deadzone = 0.15f) noexcept;
+[[nodiscard]] Vec2 input_apply_stick_deadzone(const Vec2& raw_stick, f32 deadzone = 0.15f) noexcept;
+void input_reset_state(BimanualInputState& in) noexcept;
 
-} // namespace cereza::input
+} // namespace sdk
+} // namespace cereza

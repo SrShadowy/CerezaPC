@@ -17,22 +17,22 @@ Este skill é acionado quando a tarefa demandar:
 
 ---
 
-## 1. Princípios Fundamentais de Otimização
+## 1. Princípios Fundamentais e Filosofia de Código
 
-1. **Correção Cirúrgica e Pragmatismo (`/ponytail`)**:
-   - O melhor código é o menor código que resolve o gargalo por completo.
-   - Proibidas fábricas, wrappers redundantes ou camadas especulativas.
-   - Qualquer atalho de performance temporário deve conter: `// shortcut: <limite>, <quando atualizar>`.
-2. **Perfil Low-VRAM Rígido (Meta GTX 1050 2GB)**:
-   - A meta arquitetural do projeto é rodar a **60 FPS cravados a 1080p consumindo menos de 800 MB de VRAM**.
-   - Toda textura ASTC deve ser transcodificada para **BC7** (alta fidelidade) ou **BC1/BC3** (albedo comum). Nenhuma textura ASTC de grande porte deve permanecer como RGBA8 bruto descompactado na VRAM.
-3. **Compilação Prévia Total de Shaders (Warm-up AOT)**:
-   - Nenhuma chamada `vkCreateGraphicsPipelines` síncrona é tolerada dentro do frame de renderização ativo.
-   - Todos os shaders Maxwell traduzidos para SPIR-V devem ser catalogados e pré-aquecidos na inicialização da aplicação.
-4. **Código Pequeno, Modular e Sem Números Mágicos**:
-   - Módulos em `src/`: ideal **≤ 350 linhas**, teto máximo **≤ 450 linhas**.
-   - Constantes nomeadas via `constexpr`, `enum` ou `#define`.
-   - Proibido compactar blocos de código > 4 linhas.
+1. **Sem Código Compactado ou Extra Complexidade**:
+   - O código é livre e deve ser legível. Curtos códigos de confirmação podem ser resumidos em uma única linha (ex: `if (confirm) return ok;` ou protótipos como `[[nodiscard]] Vec3 cross(const Vec3& other) const noexcept;`).
+   - Todavia, qualquer bloco ou lógica que deveria passar de **3 linhas** já não deve ser compactado.
+2. **Arquitetura Escalável, Editável e Modulável (Peças de Motor)**:
+   - Considere cada peça como uma engrenagem quase independente que se unem como um motor. Classes, módulos e estruturas devem ser separados e organizados independentemente em pastas e namespaces coesos.
+3. **O Respeito de Orquestra (mini-SDK)**:
+   - **Proibido Header-Only**: O `cereza_sdk` deve seguir estritamente a separação **Interface (`.hpp` ≤ 120 linhas)** e **Implementação (`.cpp` ≤ 300 linhas)**.
+   - **Headers Públicos Puros**: Arquivos `.hpp` contêm apenas declarações de structs POD, assinaturas de funções livres (`namespace cereza::sdk`) e constantes `constexpr`. Nenhuma lógica de leitura de memória (`mincore`, ponteiros brutos, templates complexos) pode vazar para o `.hpp`.
+   - **Ocultação de Detalhes de Guest**: Toda resolução de offsets, validação de páginas de memória e structs internas do motor PlatinumGames fica encapsulada nos arquivos `.cpp` da pasta `src/sdk/`.
+   - **Compilação Incremental Rápida**: Alterar um offset ou assinatura AOB em `src/sdk/*.cpp` deve recompilar apenas a unidade de tradução do SDK e relinkar o binário, sem disparar recompilação em cascata.
+4. **Perfil Low-VRAM Rígido (Meta GTX 1050 2GB)**:
+   - Rodar a 60 FPS cravados consumindo < 800 MB de VRAM (transcodificação ASTC -> BC7 ativa).
+5. **Compilação Prévia Total de Shaders (Warm-up AOT)**:
+   - Zero compilação síncrona de pipelines durante o gameplay. Todos os shaders Maxwell/SPIR-V catalogados e aquecidos na tela de carregamento.
 
 ---
 
@@ -107,7 +107,7 @@ A construção do SDK nativo do jogo segue a estratégia comprovada: **rastrear 
     └── Call site do delta de tempo -> TimeManager da PlatinumGames!
              │
              ▼
-[3. cereza_sdk (C++20 Header-Only e Limpo)]
+[3. cereza_sdk (C++20 Limpo)]
     ├── cereza::player     (Posição, estado de animação, magia da Cereza)
     ├── cereza::cheshire   (Transformações elementais, ataques e estado)
     ├── cereza::camera     (Pitch, Yaw, zoom da câmera isométrica)

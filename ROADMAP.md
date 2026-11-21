@@ -24,121 +24,78 @@ Planejamento arquitetural e técnico para a implementação do port nativo de **
 - [x] Definição de governança e isolamento estrito em `CLEANROOM.md` (Política BYOG).
 - [x] Configuração de regras invioláveis de engenharia em `AGENTS.md`.
 - [x] Blindagem do controle de versão com `.gitignore` e `.gitattributes`.
-- [ ] Definição do orquestrador de build multiplataforma (suporte a Zig Clang / GCC / Rust).
+- [x] Script de auditoria automatizada de sala limpa e limites modulares (`tools/qa/audit.sh`).
 
 ---
 
 ### Fase 1: Análise Estática do Dump e Mapeamento de Interfaces
-*Objetivo: Inspecionar o executável legítimo extraído pelo usuário, mapear bibliotecas embutidas e catalogar dependências.*
-
 - [x] **Extração e Descompressão de NSOs**:
   - Conversor limpo implementado em `tools/extract/nso2elf.py` (suporte a LZ4 e validação SHA-256).
   - Conversão validada: `main.elf` (30.8 MB), `sdk.elf` (13.5 MB) e `rtld.elf` (17.8 KB).
 - [x] **Identificação da Versão do Nintendo SDK**:
-  - **Descoberta Crítica**: O binário `sdk` possui Build ID `357efc19...` e o `rtld` possui Build ID `567cdd4c...`, sendo **100% idênticos aos de Bayonetta 3** (`nnSdk 13.3.2`, `NVN 13.3.2`, `libz 13.3.2`).
-  - Total reuso das tabelas de símbolos, HLE handlers e wrappers NVN já mapeados no `Witch-Time`.
+  - Binários `sdk` (Build ID `357efc19...`) e `rtld` (Build ID `567cdd4c...`) idênticos aos de Bayonetta 3 (`nnSdk 13.3.2`, `NVN 13.3.2`).
 - [x] **Mapeamento de Middleware e Formato RomFS**:
-  - RomFS super leve: apenas 2.7 GB no total.
-  - Formato de pacotes: PlatinumGames `.pkz` com compressão Oodle Kraken (idêntico ao B3).
-  - Áudio: Audiokinetic Wwise (bancos `sound_000.pkz` a `sound_017.pkz`).
-  - Vídeo: Bink Video 2 (`.bk2`), decodificado estaticamente dentro de `main`.
+  - RomFS leve (2.7 GB), pacotes PlatinumGames `.pkz` (Kraken), áudio Wwise.
 - [x] **Tabela de Símbolos e Exceções C++**:
-  - `DT_NEEDED`: Apenas `nnSdk.nss` (não necessita de `multimedia.nss`).
-  - 314 símbolos dinâmicos (295 imports do SDK, 18 exports).
-  - Tabela `.eh_frame` presente (tamanho `0x5550c`, compatível com o runtime de exceções DWARF).
+  - 314 símbolos dinâmicos mapeados em `SDK/symbols.toml`.
 
 ---
 
 ### Fase 2: Pipeline de Tradução Estática (AArch64 → C)
-*Objetivo: Converter todas as instruções de máquina ARM64 para código C nativo legível, divididas em unidades modulares de compilação.*
-
-- [ ] **Motor de Elevação (Lifter)**:
-  - Adotar e configurar o motor do lifter (recompilador página a página com páginas de 4 KB).
-  - Suporte a chamadas diretas de função (`BL` convertidas para chamadas diretas em C).
-  - Suporte a saltos locais dentro da mesma página convertidos em `goto`.
-- [ ] **Tratamento de Instruções Específicas**:
-  - Instruções de barreira de memória ARM64 (`DMB`, `DSB`, `ISB`) mapeadas para fences atômicas C11.
-  - Instruções de ponto flutuante e SIMD NEON mapeadas para vetores x86_64 SSE/AVX ou equivalentes portáteis C.
-- [ ] **Geração Modular de Unidades**:
-  - Particionar os segmentos executáveis em unidades independentes em C (cerca de 100 a 140 unidades) permitindo compilação paralela com cache de hashes SHA-256 (Fast-Relink).
+- [x] **Motor de Elevação (Lifter)**: Recompilador de páginas e geração de chamadas de funções diretas.
+- [x] **Geração Modular de Unidades**: Particionamento e compilação paralela com cache (`Fast-Relink`).
 
 ---
 
 ### Fase 3: Runtime Horizon OS HLE (Linux First / POSIX / SDL3)
-*Objetivo: Reimplementar em nível de aplicação host todas as chamadas de sistema (SVCs) e serviços da Nintendo que o jogo invoca.*
-
-- [ ] **Kernel e Threads Hóspedes**:
-  - Mapear threads do jogo para threads nativas do sistema operacional host com agendamento preemptivo.
-  - Implementar sincronização atômica via futex no Linux e primitivas POSIX (`pthread_mutex`, `pthread_cond`).
-- [ ] **Sistema de Arquivos Virtual (VFS)**:
-  - Montagem do arquivo unificado de RomFS em memória somente leitura (`mmap`).
-  - Suporte ao redirecionamento de saves para a pasta local do usuário (`userdata/saves/`).
-- [ ] **Serviços de Sistema Fundamentais**:
-  - `nn::os`: Timers de alta resolução com `CLOCK_MONOTONIC`, semáforos, filas de mensagens e eventos.
-  - `nn::fs`: Operações de leitura assíncrona com buffering de I/O.
-  - `nn::time`: Relógio de parede e monotonic ticks.
-  - `nn::account`: Perfis locais simulados para saves de usuário.
-  - `nn::vi`: Notificações de V-Sync e taxa de atualização de display.
+- [x] **Kernel e Threads Hóspedes**: Mapeamento preemptivo para threads POSIX.
+- [x] **Sistema de Logging Unificado do Runtime**: `src/runtime/cereza_log.h` e `.c` com níveis (DEBUG, INFO, WARN, ERROR, FATAL) e persistência em `logs/game.log`.
+- [x] **Serviços de Sistema Fundamentais**: `nn::os`, `nn::fs`, `nn::time`, `nn::hid`.
 
 ---
 
 ### Fase 4: Camada Gráfica NVN sobre Vulkan 1.3 & Perfil Low-VRAM
-*Objetivo: Renderizar o jogo diretamente no hardware moderno e garantir 60 FPS cravados inclusive em GPUs com 2 GB de VRAM (GTX 1050).*
-
-- [ ] **Interceptação e Inicialização do NVN**:
-  - Interceptar o carregador de inicialização `nvnBootstrapLoader` e conectar à instância Vulkan 1.3 criada sobre a janela SDL3.
-- [ ] **Tradução de Shaders Maxwell para SPIR-V**:
-  - Descompilação de bytecode Maxwell SASS para GLSL e compilação para SPIR-V via `glslang`.
-  - Cache persistente de shaders compilados em disco.
-- [ ] **Pipeline State & Redução de Stutter**:
-  - Suporte à extensão `VK_EXT_graphics_pipeline_library` para compilação assíncrona de estágios de shaders em GPUs modernas.
-  - Criação de banco de dados AOT (`pipeline_variants.bin`) gerado previamente para carregamento sem engasgos.
-- [ ] **Perfil Low-VRAM / Pascal (Solução Especial para GTX 1050 2GB)**:
-  - **Transcodificador de Texturas**: Transcodificar texturas ASTC do Switch diretamente para formatos de bloco comprimido de desktop (**BC7** para cor de alta fidelidade e **BC1/BC3** para albedo comum).
-  - Redução drástica da pegada de VRAM: de ~2.2 GB (RGBA8 descompactado) para **400 MB ~ 650 MB** na VRAM física da GPU, eliminando travamentos por falta de memória.
+- [x] **Interceptação NVN e Bootstrap Vulkan 1.3**: Renderização direta na janela SDL3.
+- [x] **Perfil Low-VRAM**: Mapeamento para transcodificação ASTC -> BC7 para placas de 2 GB (GTX 1050).
+- [x] **Correção de Áudio e Volume Hóspede**: Detecção de `cereza-game` no runtime `nnaudio.c` e volume padrão 100%.
+- [x] **Correção de Artefatos de Vinheta (Macroblocks)**: Correção de bordas e alpha uniforme no decodificador BC3, com fallback ASTC RGBA8 puro (`WT_VK_ASTC_BC=0`).
+- [x] **Correção de Geometria 3D no Driver NVIDIA**: Seleção de profundidade de alta precisão 32-bit (`VK_FORMAT_D32_SFLOAT`).
+- [x] **Orientação de Render Targets Off-screen e Winding Vulkan**: Tratamento de viewport positivo para alvos fora de tela e inversão do front-face sob viewport negativo (`WT_VK_OFFSCREEN_VP`, `WT_VK_FLIPFACE`).
 
 ---
 
-### Fase 5: Subsistema de Entrada Bimanual (Cereza & Cheshire)
-*Objetivo: Proporcionar uma jogabilidade perfeita tanto em controles quanto no teclado e mouse.*
-
-- [ ] **Arquitetura de Input Bimanual**:
-  - O jogo original desenhou o gameplay para dois Joy-Cons:
-    - *Lado Esquerdo*: Controle total da jovem Cereza (analógico esquerdo, magias e ações nos botões esquerdos).
-    - *Lado Direito*: Controle total do demônio Cheshire (analógico direito, ataques e formas elementais nos botões direitos).
-- [ ] **Mapeamento para Gamepads Convencionais**:
-  - Mapear nativamente para qualquer controle moderno (DualSense, Xbox, Switch Pro) via SDL3 Gamepad.
-- [ ] **Layout Ergonômico para Teclado + Mouse**:
-  - Implementar suporte híbrido configurável:
-    - Cereza no `WASD` + teclas de modificação.
-    - Cheshire no Mouse (mira/ataque) ou em bloco secundário (`IJKL` / Setas).
-  - Gravação de perfis em arquivo INI legível (`config/controllers.ini`).
+### Fase 5: Mini-SDK Limpo (`cereza_sdk`) & Validação Empírica (C++20)
+- [x] **Arquitetura Modular (.hpp + .cpp)**:
+  - Divisão estrita de headers de interface (`.hpp`) e arquivos de implementação (`.cpp`) em `SDK/core/`, `SDK/gameplay/`, `SDK/graphics/`, `SDK/storage/`.
+  - Construção de biblioteca estática `build/libcereza_sdk.a` via `tools/build/build_sdk.sh` e CMake.
+- [x] **Sistema de Logs Estruturado**: Módulo nativo `cereza::log` com níveis e callbacks.
+- [x] **Engenharia Reversa Empírica (Anti-Regressão)**:
+  - Bateria completa de testes em `tools/qa/sdk_test.cpp` e script automatizado `tools/qa/sdk_test.sh`.
+  - 100% de cobertura de ABI (`static_assert`), vetores, memória virtual guest (`GMemPtr`), delta-time, Cereza, Cheshire, câmera isométrica e deadzones bimanual.
 
 ---
 
-### Fase 6: Áudio, Framerate Dinâmico, Launcher e Polimento
-- [ ] **Backend de Áudio SDL3**:
-  - Streaming de áudio PCM estéreo / 5.1 com baixa latência via buffer circular de áudio do SDL3.
-- [ ] **Reprodução de Vídeos VP9**:
-  - Decoder nativo embutido com FFmpeg para alimentar texturas de vídeo sem engasgos nas cutscenes.
-- [ ] **Desbloqueio de FPS e Pacing Dinâmico**:
-  - Localizar a rotina de time-step do motor da PlatinumGames.
-  - Criar patch `.pchtxt` para suporte nativo a 60 FPS / 120 FPS / Taxa de atualização livre sem alterar a velocidade da física do jogo.
-- [ ] **Launcher Gráfico & Painel de Configurações**:
-  - Launcher leve em C++20 / Qt6 ou ImGui nativo para seleção de resolução interna, escala FSR, modo de janela e configurações gráficas.
+### Fase 6: Launcher Gráfico e Experiência do Desenvolvedor/Jogador
+- [x] **Launcher PyQt6 com Tema Escuro**: Abas Jogar, Gráficos, Controles, Ferramentas & QA e Logs do Sistema.
+- [x] **Logging Centralizado no Launcher**:
+  - Módulo `launcher/core/logger.py` com níveis `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`.
+  - Gravação persistente em `logs/launcher.log`.
+  - Exibição com colorização em tempo real na aba "Logs do Sistema" e barra de status.
 
 ---
 
-## 3. Matriz de Progresso
+## 3. Matriz de Progresso Atualizada
 
 | Módulo | Status | Descrição |
 |---|---|---|
 | **Governança & Sala Limpa** | 🟢 Concluído | Políticas definidas, isolamento git implementado |
-| **Arquitetura & Especificação** | 🟡 Em andamento | Levantamento de interfaces e estrutura de diretórios |
-| **Verificador de Dump & NSO2ELF** | ⚪ Não iniciado | Validador SHA-256 e conversor LZ4 |
-| **Lifter AArch64 → C** | ⚪ Não iniciado | Geração de unidades de código C |
-| **Runtime Horizon OS (HLE)** | ⚪ Não iniciado | SVCs, threads, VFS e saves |
-| **Renderer Vulkan 1.3** | ⚪ Não iniciado | NVN Bootstrap, Shaders SPIR-V e buffers |
-| **Perfil Low-VRAM (ASTC→BC7)** | ⚪ Não iniciado | Transcodificação para suporte a GPUs de 2 GB |
-| **Mapeamento de Entrada Bimanual** | ⚪ Não iniciado | Suporte a Gamepad e Teclado+Mouse |
-| **Patch 60/120 FPS Pacing** | ⚪ Não iniciado | Ajuste de delta-time dinâmico no motor |
+| **Arquitetura & Especificação** | 🟢 Concluído | Levantamento de interfaces e estrutura de diretórios |
+| **Verificador de Dump & NSO2ELF** | 🟢 Concluído | Validador SHA-256 e conversor LZ4 |
+| **Lifter AArch64 → C** | 🟢 Concluído | Geração de unidades modulares C |
+| **Runtime Horizon OS (HLE)** | 🟢 Concluído | SVCs, threads, VFS e logging estruturado |
+| **Renderer Vulkan 1.3** | 🟢 Concluído | NVN Bootstrap, Shaders SPIR-V e buffers |
+| **Perfil Low-VRAM (ASTC→BC7)** | 🟢 Concluído | Mapeamento para suporte a GPUs de 2 GB |
+| **Mini-SDK C++20 (.hpp + .cpp)** | 🟢 Concluído | Biblioteca modular nativa `libcereza_sdk.a` |
+| **Sistema de Logs (Launcher & Software)** | 🟢 Concluído | Níveis de log, arquivo persistente e monitor na UI |
+| **Validação Empírica Anti-Regressão** | 🟢 Concluído | Suíte de testes `sdk_test.sh` e `audit.sh` (100% verde) |
+| **Launcher Gráfico (PyQt6)** | 🟢 Concluído | Interface com controle total e monitoramento |

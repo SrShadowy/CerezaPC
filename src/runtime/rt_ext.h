@@ -28,6 +28,11 @@ static inline uint64_t sat_u(uint64_t v, int es) {
     uint64_t hi = es == 3 ? ~0ull : (1ull << (8 << es)) - 1;
     return v > hi ? hi : v;
 }
+static inline uint64_t sat_su(int64_t v, int es) {
+    if (v < 0) return 0;
+    uint64_t hi = es == 3 ? ~0ull : (1ull << (8 << es)) - 1;
+    return (uint64_t)v > hi ? hi : (uint64_t)v;
+}
 
 /* SMULL/UMULL (op 0), SMLAL/UMLAL (1), SMLSL/UMLSL (2), "2" forms (q = 1) read the upper halves.
  * es = source element size (0..2); the destination elements are twice as wide and fill all 128 bits. */
@@ -55,6 +60,18 @@ static inline void v_qxtn(V128 *d, const V128 *n, int es, int q, int u) {
     *d = r;
 }
 
+/* SQXTUN{2}: narrow each 2x-wide signed element of n with unsigned saturation; q = 1 writes the upper half and keeps the lower. */
+static inline void v_sqxtun(V128 *d, const V128 *n, int es, int q) {
+    V128 r = *d;
+    int cnt = 8 >> es;
+    if (!q) r.d[1] = 0;
+    for (int i = 0; i < cnt; i++) {
+        int64_t x = vsext(vget(n, es + 1, i), es + 1);
+        vset(&r, es, i + q * cnt, sat_su(x, es));
+    }
+    *d = r;
+}
+
 /* SRSHR/URSHR: rounding shift right by sh (1..element bits); count elements (the rest of the register is zeroed). */
 static inline void v_rshr(V128 *d, const V128 *n, int sh, int es, int u, int count) {
     V128 r; vzero(&r);
@@ -77,6 +94,34 @@ static inline void v_sqshrn(V128 *d, const V128 *n, int sh, int es, int q, int r
         if (round) v += (__int128)1 << (sh - 1);
         v >>= sh;                                            /* now fits in es + 1 bits, so in int64 */
         vset(&r, es, i + q * cnt, sat_s((int64_t)v, es));
+    }
+    *d = r;
+}
+
+/* SQSHRUN (round 0) / SQRSHRUN (round 1){2}: signed 2x-wide source, shift right by sh, unsigned saturate to es; q as v_qxtn. */
+static inline void v_sqshrun(V128 *d, const V128 *n, int sh, int es, int q, int round) {
+    V128 r = *d;
+    int cnt = 8 >> es;
+    if (!q) r.d[1] = 0;
+    for (int i = 0; i < cnt; i++) {
+        __int128 v = vsext(vget(n, es + 1, i), es + 1);
+        if (round) v += (__int128)1 << (sh - 1);
+        v >>= sh;
+        vset(&r, es, i + q * cnt, sat_su((int64_t)v, es));
+    }
+    *d = r;
+}
+
+/* UQSHRN (round 0) / UQRSHRN (round 1){2}: unsigned 2x-wide source, shift right by sh, unsigned saturate to es; q as v_qxtn. */
+static inline void v_uqshrn(V128 *d, const V128 *n, int sh, int es, int q, int round) {
+    V128 r = *d;
+    int cnt = 8 >> es;
+    if (!q) r.d[1] = 0;
+    for (int i = 0; i < cnt; i++) {
+        unsigned __int128 v = vget(n, es + 1, i);
+        if (round && sh > 0) v += (unsigned __int128)1 << (sh - 1);
+        v >>= sh;
+        vset(&r, es, i + q * cnt, sat_u((uint64_t)v, es));
     }
     *d = r;
 }
@@ -122,7 +167,7 @@ static inline uint64_t shl_reg(uint64_t x, int8_t sh, int es, int u, int round, 
     return (uint64_t)(v >> r);
 }
 enum { X_SMAX, X_UMAX, X_SMIN, X_UMIN, X_SSHL, X_USHL, X_SRSHL, X_URSHL, X_SQSHL, X_UQSHL, X_SQADD, X_UQADD, X_SQSUB, X_UQSUB,
-       X_MLA, X_MLS };
+       X_MLA, X_MLS, X_SHADD, X_UHADD, X_SRHADD, X_URHADD, X_SABD, X_UABD, X_SQDMULH, X_SQRDMULH };
 static inline void v_i3x(V128 *d, const V128 *n, const V128 *m, int op, int es, int count) {
     V128 r; vzero(&r);
     uint64_t mask = es == 3 ? ~0ull : (1ull << (8 << es)) - 1;
@@ -142,6 +187,21 @@ static inline void v_i3x(V128 *d, const V128 *n, const V128 *m, int op, int es, 
         case X_UQSUB: z = x > y ? x - y : 0; break;
         case X_MLA: z = vget(d, es, i) + x * y; break;
         case X_MLS: z = vget(d, es, i) - x * y; break;
+        case X_SHADD: z = (uint64_t)((sx + sy) >> 1) & mask; break;
+        case X_UHADD: z = (x + y) >> 1; break;
+        case X_SRHADD: z = (uint64_t)((sx + sy + 1) >> 1) & mask; break;
+        case X_URHADD: z = (x + y + 1) >> 1; break;
+        case X_SABD: z = (uint64_t)(sx > sy ? sx - sy : sy - sx) & mask; break;
+        case X_UABD: z = x > y ? x - y : y - x; break;
+        case X_SQDMULH: case X_SQRDMULH: {
+            int b = 8 << es;
+            __int128 p = (__int128)sx * (__int128)sy * 2;
+            if (op == X_SQRDMULH) p += (__int128)1 << (b - 1);
+            __int128 max_v = ((__int128)1 << (2 * b - 1)) - 1;
+            if (p > max_v) p = max_v;
+            z = (uint64_t)(p >> b) & mask;
+            break;
+        }
         }
         vset(&r, es, i, z);
     }
@@ -237,6 +297,25 @@ static inline void v_sra(V128 *d, const V128 *n, int sh, int es, int u, int coun
     for (int i = 0; i < count; i++) {
         uint64_t x = vget(n, es, i);
         uint64_t y = u ? (sh >= 64 ? 0 : x >> sh) : (uint64_t)(vsext(x, es) >> (sh >= 64 ? 63 : sh));
+        vset(&r, es, i, vget(d, es, i) + y);
+    }
+    *d = r;
+}
+
+/* {S,U}RSRA: rounding shift right by sh (1..element bits) and add to d. */
+static inline void v_rsra(V128 *d, const V128 *n, int sh, int es, int u, int count) {
+    V128 r; vzero(&r);
+    for (int i = 0; i < count; i++) {
+        uint64_t x = vget(n, es, i), y;
+        if (u) {
+            unsigned __int128 v = x;
+            if (sh > 0) v += (unsigned __int128)1 << (sh - 1);
+            y = (uint64_t)(sh >= 64 ? 0 : v >> sh);
+        } else {
+            __int128 v = vsext(x, es);
+            if (sh > 0) v += (__int128)1 << (sh - 1);
+            y = (uint64_t)(int64_t)(sh >= 64 ? (v < 0 ? -1 : 0) : v >> sh);
+        }
         vset(&r, es, i, vget(d, es, i) + y);
     }
     *d = r;

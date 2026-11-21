@@ -9,7 +9,7 @@ int pkz_dump(const char *out, char **filters, int nfilters);
 static int vks_build_pkz(const char *dir) {
     char mark[400], *filter = "shader";
     snprintf(mark, sizeof mark, "%s/store_building.txt", dir);
-    CreateDirectoryA("../cache", NULL); CreateDirectoryA(dir, NULL);
+    CreateDirectoryA("cache", NULL); CreateDirectoryA("../cache", NULL); CreateDirectoryA(dir, NULL);
     FILE *f = fopen(mark, "wb");
     if (!f) { printf("nvn_vk_store: the folder %s cannot be written: no container store\n", dir); return 0; }
     fputs("the container store is being written\n", f); fclose(f);

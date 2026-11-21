@@ -1,17 +1,9 @@
 #pragma once
 #include <cstdint>
-#include <string_view>
+#include <string>
 #include "../core/types.hpp"
-#include "../core/memory.hpp"
 
-namespace cereza::storage {
-
-inline constexpr std::string_view PATH_GAMEDATA = "SAVE:/GameData";
-inline constexpr std::string_view PATH_SLOTDATA = "SAVE:/SlotData_";
-
-inline constexpr u64 SAVE_GAMEDATA_STR_OFFSET = 0x19bdedfULL;
-inline constexpr u64 SAVE_SLOTDATA_STR_OFFSET = 0x19e4c4eULL;
-inline constexpr u64 SAVE_HANDLER_FN_OFFSET   = 0x1541084ULL;
+namespace cereza {
 
 struct SaveSlotMetadata {
     u32 slot_index{0};
@@ -21,4 +13,12 @@ struct SaveSlotMetadata {
     bool is_valid{false};
 };
 
-} // namespace cereza::storage
+namespace sdk {
+
+// Assinaturas de funções livres no namespace cereza::sdk
+[[nodiscard]] std::string storage_get_slot_path(u32 slot_index);
+[[nodiscard]] bool storage_validate_slot_metadata(const SaveSlotMetadata& meta) noexcept;
+void storage_reset_slot_metadata(SaveSlotMetadata& meta) noexcept;
+
+} // namespace sdk
+} // namespace cereza

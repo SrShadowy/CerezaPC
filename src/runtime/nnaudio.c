@@ -301,10 +301,12 @@ static void audio_OpenDefaultAudioOut(Ctx *c) {       /* (AudioOut *, nn::os::Sy
             GetModuleFileNameA(NULL, exe, sizeof exe);
             const char *base = strrchr(exe, '\\') ? strrchr(exe, '\\') + 1 : exe, *vol = getenv("WT_VOLUME");
 #ifndef _WIN32
-            base = strrchr(exe, '/') ? strrchr(exe, '/') + 1 : exe;      /* Linux: witch-time-game, a / path */
-            int percent = vol ? atoi(vol) : !strcmp(base, "witch-time-game") ? 100 : 0;
+            base = strrchr(exe, '/') ? strrchr(exe, '/') + 1 : exe;      /* Linux: cereza-game / witch-time-game */
+            int is_game = (!strcmp(base, "cereza-game") || !strcmp(base, "witch-time-game"));
+            int percent = vol ? atoi(vol) : (is_game ? 100 : 100);
 #else
-            int percent = vol ? atoi(vol) : !_stricmp(base, "witch-time-game.exe") ? 100 : 0;   /* [Recomps#1] our exe is audible */
+            int is_game = (!_stricmp(base, "cereza-game.exe") || !_stricmp(base, "witch-time-game.exe"));
+            int percent = vol ? atoi(vol) : (is_game ? 100 : 100);
 #endif
             if (percent < 0) percent = 0;
             if (percent > 100) percent = 100;

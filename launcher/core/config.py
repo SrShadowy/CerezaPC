@@ -3,7 +3,10 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 import configparser
 import shutil
-import re
+
+from .logger import get_logger
+
+log = get_logger("Config")
 
 
 @dataclass
@@ -106,13 +109,16 @@ class ConfigManager:
 
         if not self.graphics_file.exists() and gfx_ex.exists():
             shutil.copy2(gfx_ex, self.graphics_file)
+            log.info(f"Criado arquivo de gráficos inicial: {self.graphics_file}")
         if not self.controllers_file.exists() and ctrl_ex.exists():
             shutil.copy2(ctrl_ex, self.controllers_file)
+            log.info(f"Criado arquivo de controles inicial: {self.controllers_file}")
 
     def load_graphics(self) -> GraphicsConfig:
         """Lê graphics.ini (suporta formato chave=valor plano e INI padrão)."""
         raw = GraphicsConfig().to_dict()
         if not self.graphics_file.exists():
+            log.warning("graphics.ini não encontrado. Usando perfil padrão.")
             return GraphicsConfig.from_dict(raw)
 
         text = self.graphics_file.read_text(encoding="utf-8", errors="replace")
@@ -126,10 +132,13 @@ class ConfigManager:
                 v = v.split(";")[0].split("#")[0].strip()
                 raw[k] = v
 
-        return GraphicsConfig.from_dict(raw)
+        cfg = GraphicsConfig.from_dict(raw)
+        log.debug(f"Configurações gráficas carregadas: res={cfg.resolution_scale}, vram={cfg.vram_profile}, fps={cfg.target_fps}")
+        return cfg
 
     def save_graphics(self, config: GraphicsConfig) -> None:
         """Salva configurações preservando estrutura e comentários do motor."""
+        log.info(f"Salvando configurações gráficas: Modo={config.window_mode}, Res={config.resolution_scale}, V-Sync={config.vsync}, VRAM={config.vram_profile}")
         key_map = {
             "window": config.window_mode,
             "window_mode": config.window_mode,
@@ -171,6 +180,7 @@ class ConfigManager:
                 f"profile = {key_map['profile']}\n"
             )
             self.graphics_file.write_text(content, encoding="utf-8")
+        log.debug(f"Arquivo graphics.ini atualizado com sucesso em {self.graphics_file}")
 
     def load_controllers(self) -> ControlsConfig:
         """Lê controllers.ini e retorna instância de ControlsConfig."""
@@ -191,10 +201,13 @@ class ConfigManager:
                 ]:
                     if key in kbm:
                         raw[key] = kbm.get(key, raw[key])
-        return ControlsConfig.from_dict(raw)
+        cfg = ControlsConfig.from_dict(raw)
+        log.debug(f"Configurações de controles carregadas: Gamepad={cfg.gamepad_enabled}, KBM={cfg.kbm_enabled}")
+        return cfg
 
     def save_controllers(self, config: ControlsConfig) -> None:
         """Salva a estrutura ControlsConfig no formato INI."""
+        log.info(f"Salvando controles: Gamepad={config.gamepad_enabled}, Teclado={config.kbm_enabled}")
         parser = configparser.ConfigParser()
         parser["gamepad"] = {
             "enabled": "true" if config.gamepad_enabled else "false"
@@ -216,3 +229,4 @@ class ConfigManager:
         }
         with open(self.controllers_file, "w", encoding="utf-8") as f:
             parser.write(f)
+        log.debug(f"Arquivo controllers.ini atualizado com sucesso em {self.controllers_file}")

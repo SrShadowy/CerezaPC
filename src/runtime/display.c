@@ -411,14 +411,14 @@ static DWORD WINAPI window_thread(LPVOID arg) {
     adjust_rect(&r, style, dpi_of(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), 0));      /* the frame at the monitor's real scaling */
     printf("display: window %s, client %dx%d (graphics.ini; the screen's scaling %u %%%s)\n", go->window_mode == 2 ? "fullscreen (borderless, topmost)" : go->window_mode ? "borderless" : "windowed", cw, ch,
            dpi * 100 / 96, go->window_mode ? ": the monitor's real pixels" : dpi != 96 ? ": graphics.ini's size scaled by it" : "");
-    /* Only the copy a person plays (witch-time-game.exe, or WT_SHOW=1) gets a window on screen;
+    /* Only the copy a person plays (cereza-game.exe, or WT_SHOW=1) gets a window on screen;
      * test copies started under any other name keep theirs off-screen and out of the taskbar, so automated
      * runs do not cover the desktop. WT_TITLE names the window. */
     char exe[MAX_PATH] = "";
     GetModuleFileNameA(NULL, exe, sizeof exe);
     const char *base = strrchr(exe, '\\') ? strrchr(exe, '\\') + 1 : exe, *show = getenv("WT_SHOW");
-    int visible = show ? atoi(show) != 0 : !_stricmp(base, "witch-time-game.exe");   /* [Recomps#1] our exe: on screen (WT_SHOW=0 hides) */
-    snprintf(g_title, sizeof g_title, "%s", getenv("WT_TITLE") ? getenv("WT_TITLE") : "Witch Time");   /* [witchtime] window title */
+    int visible = show ? atoi(show) != 0 : !_stricmp(base, "cereza-game.exe");   /* [Recomps#1] our exe: on screen (WT_SHOW=0 hides) */
+    snprintf(g_title, sizeof g_title, "%s", getenv("WT_TITLE") ? getenv("WT_TITLE") : "CerezaOrigins");   /* [witchtime] window title */
     if (visible)
         g_hwnd = CreateWindowExA(go->window_mode == 2 ? WS_EX_TOPMOST : 0, wc.lpszClassName, g_title, style | WS_VISIBLE, px, py, r.right - r.left,
                                  r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
@@ -657,11 +657,10 @@ static SDL_Window *window_open(void) {
     const GfxOptions *go = gfx_options();
     const char *show = getenv("WT_SHOW");
     int visible = show ? atoi(show) != 0 : 1;
-    snprintf(g_title, sizeof g_title, "%s", getenv("WT_TITLE") ? getenv("WT_TITLE") : "Witch Time");
+    snprintf(g_title, sizeof g_title, "%s", getenv("WT_TITLE") ? getenv("WT_TITLE") : "Cereza Origins");
     SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (go->window_mode ? SDL_WINDOW_FULLSCREEN : 0) | (visible ? 0 : SDL_WINDOW_HIDDEN);
-    /* [witchtime] started by the Witch Time launcher (launcher/, through libwitchtime.so): the game takes over the launcher's
-     * window, so building and playing happen in one window. The launcher has let go of it (no renderer of its own left). */
-    SDL_Window *w = (SDL_Window *)SDL_GetPointerProperty(SDL_GetGlobalProperties(), "witchtime.window", NULL);
+   
+    SDL_Window *w = (SDL_Window *)SDL_GetPointerProperty(SDL_GetGlobalProperties(), "cereza.window", NULL);
     if (w) {
         SDL_SetWindowTitle(w, g_title);
         window_apply(w);

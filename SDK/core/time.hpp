@@ -1,9 +1,8 @@
 #pragma once
 #include <cstdint>
 #include "types.hpp"
-#include "memory.hpp"
 
-namespace cereza::time {
+namespace cereza {
 
 enum class DrawFrameRateType : u32 {
     FPS_30  = 0,
@@ -27,17 +26,14 @@ struct TimeState {
     MotionFrameRateType motion_rate{MotionFrameRateType::MEASURED};
 };
 
-inline constexpr u64 DRAW_FPS_TYPE_STR_OFFSET = 0x19d5572ULL;
-inline constexpr u64 FPS_CONFIG_FN_OFFSET     = 0x13f3810ULL;
+namespace sdk {
 
-[[nodiscard]] inline f32 get_target_fps(DrawFrameRateType type) noexcept {
-    switch (type) {
-        case DrawFrameRateType::FPS_30:  return 30.0f;
-        case DrawFrameRateType::FPS_60:  return 60.0f;
-        case DrawFrameRateType::FPS_120: return 120.0f;
-        case DrawFrameRateType::DYNAMIC: return 0.0f;
-    }
-    return 60.0f;
-}
+// Assinaturas de funções livres no namespace cereza::sdk
+[[nodiscard]] f32 get_target_fps(DrawFrameRateType type) noexcept;
+[[nodiscard]] f32 compute_delta_time(DrawFrameRateType type, f32 scale = 1.0f) noexcept;
+void step_time(TimeState& state, f32 measured_dt) noexcept;
+void set_target_draw_rate(TimeState& state, DrawFrameRateType rate) noexcept;
+[[nodiscard]] bool is_variable_rate(DrawFrameRateType type) noexcept;
 
-} // namespace cereza::time
+} // namespace sdk
+} // namespace cereza

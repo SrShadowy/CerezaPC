@@ -1418,11 +1418,20 @@ static void bc3_block_enc(const uint8_t px[16][4], uint8_t *out) {
     int mn[4] = {255, 255, 255, 255}, mx[4] = {0, 0, 0, 0}, mean[3] = {0, 0, 0};
     for (int i = 0; i < 16; i++) for (int c = 0; c < 4; c++) { if (px[i][c] < mn[c]) mn[c] = px[i][c]; if (px[i][c] > mx[c]) mx[c] = px[i][c]; }
     /* alpha: a0 = max, a1 = min; code 0 = a0, 1 = a1, k = 2..7 = ((8-k) a0 + (k-1) a1) / 7 */
-    out[0] = (uint8_t)mx[3]; out[1] = (uint8_t)mn[3];
-    uint64_t ai = 0;
-    if (mx[3] > mn[3])
-        for (int i = 0; i < 16; i++) { int t = ((px[i][3] - mn[3]) * 14 + (mx[3] - mn[3])) / (2 * (mx[3] - mn[3])); ai |= (uint64_t)(t == 7 ? 0 : t == 0 ? 1 : 8 - t) << (3 * i); }
-    for (int k = 0; k < 6; k++) out[2 + k] = (uint8_t)(ai >> (8 * k));
+    if (mx[3] > mn[3]) {
+        out[0] = (uint8_t)mx[3];
+        out[1] = (uint8_t)mn[3];
+        uint64_t ai = 0;
+        for (int i = 0; i < 16; i++) {
+            int t = ((px[i][3] - mn[3]) * 14 + (mx[3] - mn[3])) / (2 * (mx[3] - mn[3]));
+            ai |= (uint64_t)(t == 7 ? 0 : t == 0 ? 1 : 8 - t) << (3 * i);
+        }
+        for (int k = 0; k < 6; k++) out[2 + k] = (uint8_t)(ai >> (8 * k));
+    } else {
+        out[0] = (uint8_t)mx[3];
+        out[1] = (uint8_t)(mx[3] > 0 ? mx[3] - 1 : 0);
+        for (int k = 0; k < 6; k++) out[2 + k] = 0;
+    }
     /* colour */
     for (int i = 0; i < 16; i++) for (int c = 0; c < 3; c++) mean[c] += px[i][c];
     int cov[3] = {0, 0, 0};
@@ -1431,7 +1440,16 @@ static void bc3_block_enc(const uint8_t px[16][4], uint8_t *out) {
     for (int c = 0; c < 3; c += 2) if (cov[c] < 0) { int t = mn[c]; mn[c] = mx[c]; mx[c] = t; }
     uint16_t c0 = to565(mx[0], mx[1], mx[2]), c1 = to565(mn[0], mn[1], mn[2]);
     uint32_t ci = 0;
-    if (c0 < c1) { uint16_t t = c0; c0 = c1; c1 = t; }
+    if (c0 <= c1) {
+        if (c0 == c1) {
+            c0 = c0 < 0xffff ? c0 + 1 : c0;
+            c1 = c0 > 0 ? c0 - 1 : 0;
+        } else {
+            uint16_t t = c0;
+            c0 = c1;
+            c1 = t;
+        }
+    }
     if (c0 != c1) {      /* four colours: code 0 = c0, 1 = c1, 2 = (2 c0 + c1) / 3, 3 = (c0 + 2 c1) / 3 */
         int e0[3], e1[3], d[3], dd = 0;
         from565(c0, e0); from565(c1, e1);

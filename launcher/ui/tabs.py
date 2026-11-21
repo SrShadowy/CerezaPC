@@ -1,9 +1,11 @@
 """Abas da interface gráfica do Launcher CerezaPC."""
+import os
 from pathlib import Path
+import subprocess
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
-    QComboBox, QCheckBox, QLineEdit, QFileDialog, QGroupBox
+    QComboBox, QCheckBox, QLineEdit, QFileDialog, QGroupBox, QTextEdit
 )
 from core.config import GraphicsConfig, ControlsConfig
 from .components import StatusCard, ConsoleWidget, select_combo_by_prefix
@@ -169,7 +171,7 @@ class ControlsTab(QWidget):
 
 
 class ToolsTab(QWidget):
-    """Aba de ferramentas de qualidade, auditoria e console de saída."""
+    """Aba de ferramentas de qualidade, auditoria e console de execução."""
     run_tool_requested = pyqtSignal(list)
 
     def __init__(self, parent=None):
@@ -177,14 +179,99 @@ class ToolsTab(QWidget):
         layout = QVBoxLayout(self)
 
         btn_row = QHBoxLayout()
-        btn_audit = QPushButton("Auditar Código (audit.sh)")
+        btn_sdk_test = QPushButton("Testes de Sanidade SDK")
+        btn_sdk_test.clicked.connect(lambda: self.run_tool_requested.emit(["tools/qa/sdk_test.sh"]))
+
+        btn_sdk_build = QPushButton("Build SDK C++20")
+        btn_sdk_build.clicked.connect(lambda: self.run_tool_requested.emit(["tools/build/build_sdk.sh"]))
+
+        btn_audit = QPushButton("Auditar Código")
         btn_audit.clicked.connect(lambda: self.run_tool_requested.emit(["tools/qa/audit.sh"]))
-        btn_perf = QPushButton("Monitor de Hardware (perf_monitor.sh)")
+
+        btn_perf = QPushButton("Monitor de Hardware")
         btn_perf.clicked.connect(lambda: self.run_tool_requested.emit(["tools/qa/perf_monitor.sh", "5"]))
 
+        btn_row.addWidget(btn_sdk_test)
+        btn_row.addWidget(btn_sdk_build)
         btn_row.addWidget(btn_audit)
         btn_row.addWidget(btn_perf)
         layout.addLayout(btn_row)
 
         self.console = ConsoleWidget(parent=self)
         layout.addWidget(self.console)
+
+
+class LogsTab(QWidget):
+    """Aba de monitoramento de logs do sistema e do launcher com níveis."""
+
+    LEVEL_MAP = {
+        "DEBUG": 10,
+        "INFO": 20,
+        "WARNING": 30,
+        "ERROR": 40,
+        "CRITICAL": 50,
+    }
+
+    def __init__(self, root_dir: Path, parent=None):
+        super().__init__(parent)
+        self.root_dir = root_dir
+        self.log_file = self.root_dir / "logs" / "launcher.log"
+        self._build_ui()
+
+    def _build_ui(self):
+        layout = QVBoxLayout(self)
+
+        top_row = QHBoxLayout()
+        top_row.addWidget(QLabel("Filtrar Nível Mínimo:"))
+
+        self.cmb_level = QComboBox()
+        self.cmb_level.addItems(["DEBUG", "INFO", "WARNING", "ERROR"])
+        self.cmb_level.setCurrentText("DEBUG")
+        top_row.addWidget(self.cmb_level)
+
+        btn_clear = QPushButton("Limpar Tela")
+        btn_clear.clicked.connect(self.clear)
+        top_row.addWidget(btn_clear)
+
+        btn_open_file = QPushButton("Abrir Arquivo de Log")
+        btn_open_file.clicked.connect(self._open_log_file)
+        top_row.addWidget(btn_open_file)
+
+        top_row.addStretch()
+        layout.addLayout(top_row)
+
+        self.text_edit = QTextEdit()
+        self.text_edit.setReadOnly(True)
+        self.text_edit.setStyleSheet(
+            f"background-color: {THEME_COLORS['bg_console']}; "
+            f"color: {THEME_COLORS['text_primary']}; "
+            f"font-family: 'Monospace', 'Courier New', monospace; font-size: 12px;"
+        )
+        layout.addWidget(self.text_edit)
+
+    def append_log_record(self, timestamp: str, level_name: str, message: str):
+        selected_level = self.cmb_level.currentText()
+        if self.LEVEL_MAP.get(level_name, 20) < self.LEVEL_MAP.get(selected_level, 20):
+            return
+
+        color = THEME_COLORS["text_secondary"]
+        if level_name == "DEBUG":
+            color = THEME_COLORS["text_muted"]
+        elif level_name == "INFO":
+            color = THEME_COLORS["status_ok"]
+        elif level_name == "WARNING":
+            color = THEME_COLORS["status_warn"]
+        elif level_name in ("ERROR", "CRITICAL"):
+            color = THEME_COLORS["status_error"]
+
+        html_msg = f"<span style='color:{color};'>[{timestamp}] [{level_name:7s}] {message}</span>"
+        self.text_edit.append(html_msg)
+        sb = self.text_edit.verticalScrollBar()
+        sb.setValue(sb.maximum())
+
+    def clear(self):
+        self.text_edit.clear()
+
+    def _open_log_file(self):
+        if self.log_file.exists():
+            subprocess.Popen(["xdg-open", str(self.log_file)])

@@ -1,12 +1,12 @@
 # Roadmap Técnico: Mini-SDK Limpo (`cereza_sdk`) — De Fora para Dentro
 
-Este documento estabelece a estratégia de engenharia reversa e a arquitetura para a construção do **`cereza_sdk`** no **CerezaPC** (*Bayonetta Origins: Cereza and the Lost Demon*).
+Este documento estabelece a estratégia de engenharia reversa empírica e a arquitetura para a construção do **`cereza_sdk`** no **CerezaPC** (*Bayonetta Origins: Cereza and the Lost Demon*).
 
-A meta é transformar as dezenas de milhares de funções traduzidas do binário recompilado em um **mini-SDK nativo, limpo e modular em C++20**, permitindo inspeção de memória, otimizações cirúrgicas de performance e desacoplamento do delta de tempo sem quebrar a física do jogo.
+A meta é transformar as dezenas de milhares de funções traduzidas do binário recompilado em um **mini-SDK nativo, limpo e modular em C++20 com interfaces `.hpp` e implementações `.cpp`**, permitindo inspeção de memória, telemetria com níveis de log, otimizações cirúrgicas de performance e desacoplamento do delta de tempo sem quebrar a física do jogo.
 
 ---
 
-## 1. Visão Geral: Engenharia Reversa "De Fora para Dentro"
+## 1. Visão Geral: Engenharia Reversa Empírica "De Fora para Dentro"
 
 Tentar mapear o jogo de "baixo para cima" (analisando função por função anônima gerada pelo lifter) é ineficiente.
 
@@ -40,22 +40,34 @@ flowchart TD
         TIMEMGR["TimeManager / g_SystemTime\nDelta time, sub-stepping"]
     end
 
-    subgraph SDK["4. cereza_sdk (C++20 Header-Only)"]
+    subgraph SDK["4. cereza_sdk (C++20: Headers .hpp + Fontes .cpp)"]
         SDK_CEREZA["cereza::player\nTelemetria, animação, binds"]
         SDK_CHESHIRE["cereza::cheshire\nModos elementais, IA/Follow"]
         SDK_CAM["cereza::camera\nZoom, campo de visão (FOV)"]
         SDK_TIME["cereza::time\nPasso de física dinâmico (60/120+ FPS)"]
+        SDK_LOG["cereza::log\nLogs com níveis (DEBUG, INFO, WARN, ERROR)"]
     end
 
     HID_L --> WP_CEREZA --> ENT_CEREZA --> SDK_CEREZA
     HID_R --> WP_CHESHIRE --> ENT_CHESHIRE --> SDK_CHESHIRE
     VK --> WP_UI --> CAM --> SDK_CAM
     TIME --> WP_TIME --> TIMEMGR --> SDK_TIME
+    SDK_CEREZA --> SDK_LOG
+    SDK_CHESHIRE --> SDK_LOG
 ```
 
 ---
 
-## 2. As 5 Fases de Construção do `cereza_sdk`
+## 2. Princípio da Validação Empírica (Sem Regressão)
+
+Toda informação descoberta pelo processo de engenharia reversa é submetida a três camadas de verificação empírica:
+1. **Contrato de ABI em Tempo de Compilação (`static_assert`)**: Alinhamento e dimensões exatas de vetores, matrizes, quatérnions e structs de entidade.
+2. **Testes Unitários e Invariantes Funcionais**: Executados via `tools/qa/sdk_test.sh` antes de qualquer integração, garantindo que as modificações fortalecem o ecossistema existente sem quebrar código prévio.
+3. **Auditoria de Qualidade e Limites Modulares**: Integrada ao `tools/qa/audit.sh`, garantindo que os arquivos se mantenham organizados, legíveis (≤ 350 linhas ideal) e livres de artefatos proprietários.
+
+---
+
+## 3. As 5 Fases de Construção do `cereza_sdk`
 
 ### Fase 1: Catálogo de Endereços Base e Tabela de Símbolos (`symbols.toml`)
 * Mapear o offset base virtual dos módulos (`main` em `0x7100000000`, `sdk` em `0x7500000000`).
@@ -66,20 +78,20 @@ flowchart TD
 * Como o jogo adota mecânica bimanual, a separação de entrada no código da PlatinumGames é explícita:
   * O código da Cereza consome os buffers de entrada atribuídos ao controle esquerdo.
   * O código do Cheshire consome os buffers atribuídos ao controle direito.
-* Rastrear as structs de entidade de ambos os personagens (`cereza::player` e `cereza::cheshire`).
+* Mapear as structs de entidade em `cereza::player` e `cereza::cheshire` com implementações em `.cpp`.
 
 ### Fase 3: Rastreamento do TimeManager e Desacoplamento de FPS
 * Localizar os call sites onde a engine lê o delta de tempo do frame.
 * Isolar a variável que multiplica o avanço de animações e física.
 * Criar uma interface limpa em `cereza::time` para permitir taxas de 60, 90, 120 ou 144+ FPS preservando a velocidade correta de simulação e das cutscenes.
 
-### Fase 4: Otimização de Rotinas Críticas via SDK
+### Fase 4: Otimização de Rotinas Críticas e Logging Estruturado
 * Uma vez que funções matemáticas ou de colisão pesadas são identificadas no profiling:
-  * Substituir rotinas emuladas/recompiladas lentas por implementações nativas com instruções SIMD modernas (AVX2 / SSE4.2 / NEON).
-  * Aplicar bypass limpo em verificações redundantes de console (como checagens constantes de bateria ou acoplamento de Joy-Cons).
+  * Substituir rotinas emuladas lentas por implementações nativas com instruções SIMD modernas (AVX2 / SSE4.2 / NEON).
+  * Canalizar telemetria via `cereza::log` com níveis para depuração precisa em tempo de execução.
 
-### Fase 5: Validação e Testes de Regressão do SDK
-* Criar suíte de testes de sanidade (`tools/qa/sdk_test.cpp`) que valida:
+### Fase 5: Validação e Testes Empíricos do SDK (`tools/qa/sdk_test.sh`)
+* Executar continuamente a suíte de testes de sanidade para garantir:
   * Alinhamentos de structs (`alignof`, `sizeof`).
-  * Integridade dos ponteiros de memória virtual.
-  * Validação das leituras de coordenadas sem falhas de segmentação (`SIGSEGV`).
+  * Integridade dos ponteiros de memória virtual (`GMemPtr`).
+  * Preservação das deadzones de controle bimanual e cálculo trigonométrico da câmera isométrica.

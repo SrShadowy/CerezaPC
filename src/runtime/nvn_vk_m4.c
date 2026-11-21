@@ -2877,7 +2877,12 @@ static int dat_walk(const uint8_t *b, uint64_t n, int *njobs) {
 static DWORD WINAPI prep_main(void *arg) {
     /* session 11: the default store is the one the HOST writes (nvn_vk_store.c: 393 containers of effect / container files
      * + the layout archives' ones); the folder of the Python tool (..\cache\vk_containers) is used only when named. */
-    const char *dir = getenv("WT_VK_CONTAINERS") ? getenv("WT_VK_CONTAINERS") : "../cache/vk_containers2";
+    const char *dir = getenv("WT_VK_CONTAINERS");
+    if (!dir) {
+        if (GetFileAttributesA("cache/vk_containers2") != INVALID_FILE_ATTRIBUTES ||
+            GetFileAttributesA("cache") != INVALID_FILE_ATTRIBUTES) dir = "cache/vk_containers2";
+        else dir = "../cache/vk_containers2";
+    }
     char path[400];
     LARGE_INTEGER fq; QueryPerformanceFrequency(&fq);
     (void)arg;
@@ -2890,8 +2895,13 @@ static DWORD WINAPI prep_main(void *arg) {
     {   const char *rom = getenv("WT_ROMFS");
         char arc[400];
         WIN32_FILE_ATTRIBUTE_DATA fa;
-        snprintf(arc, sizeof arc, "%s/root_000.pkz", rom && rom[0] ? rom : "../romfs");      /* [witchtime] the archive the shaders come from */
-        if (GetFileAttributesExA(arc, GetFileExInfoStandard, &fa)) snprintf(stamp, sizeof stamp, "root_000.pkz size %llu time %08lx%08lx\n", (unsigned long long)(((uint64_t)fa.nFileSizeHigh << 32) | fa.nFileSizeLow), (unsigned long)fa.ftLastWriteTime.dwHighDateTime, (unsigned long)fa.ftLastWriteTime.dwLowDateTime);
+        memset(&fa, 0, sizeof fa);
+        snprintf(arc, sizeof arc, "%s/shader_000.pkz", rom && rom[0] ? rom : "targets/romfs");
+        if (!GetFileAttributesExA(arc, GetFileExInfoStandard, &fa)) {
+            snprintf(arc, sizeof arc, "%s/root_000.pkz", rom && rom[0] ? rom : "targets/romfs");
+            GetFileAttributesExA(arc, GetFileExInfoStandard, &fa);
+        }
+        if (fa.nFileSizeLow || fa.nFileSizeHigh) snprintf(stamp, sizeof stamp, "shader size %llu time %08lx%08lx\n", (unsigned long long)(((uint64_t)fa.nFileSizeHigh << 32) | fa.nFileSizeLow), (unsigned long)fa.ftLastWriteTime.dwHighDateTime, (unsigned long)fa.ftLastWriteTime.dwLowDateTime);
         snprintf(spath, sizeof spath, "%s/store_source.txt", dir);
         FILE *sf = fopen(spath, "rb");
         char was[96] = "";

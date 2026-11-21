@@ -44,7 +44,7 @@ typedef struct {
     int nbar;                                 /* [issue 163] compute: BAR sites that leave the dispatcher (see MXOP_BAR) */
     int has_back, seq;                        /* [issue 92] a jump to an earlier word; seq: a stage with none that runs its blocks in order (see the blocks in mx_translate) */
     int uses_quad;                            /* [issue 66] a fragment SHFL: the dispatcher runs wave-uniform and reads the quad at its header */
-    uint8_t *qlead;                           /* [issue 66] a case that starts with a fragment SHFL: entered through the header only, never by falling through */
+    uint8_t *qlead;                           /* [issue 66] a case that starts with a fragment SHFL: entered through, never by falling through */
     uint8_t qidx[256]; int nqsrc;             /* [issue 66] register -> 1 + its snapshot bit (0: none) */
     unsigned qcase_pc[256]; uint32_t qcase_mask[256]; int nqcase; unsigned cur_case;      /* [issue 66] the snapshot bits each shuffle case needs */
     int uses_guard;                           /* [issue 26] a graphics stage with a step back: counts them (loop_guard) */
@@ -1754,7 +1754,7 @@ static void analyze(Mx *e) {
     free(wpc); free(wst);
     /* [issue 66] a fragment SHFL reads its quad from the snapshot the dispatcher takes at its loop header, so the case it is in
      * must start at the header: a SHFL that is not the first instruction of its case, or whose source an earlier SHFL of the
-     * case wrote, starts a new case; a case that starts with a SHFL is entered through the header only (qlead). */
+     * case wrote, starts a new case; a case that starts with a SHFL is entered through (qlead). */
     if (e->in->stage == MX_FRAGMENT && e->in->target == 1 && !e->fail) {
         unsigned other = 0, lead = 1;
         uint8_t wrote[256];

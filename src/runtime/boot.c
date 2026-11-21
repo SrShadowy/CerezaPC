@@ -13,6 +13,7 @@
 #include "runtime.h"
 #include "hostrt.h"
 #include "gfx_options.h"           /* [Recomps#1] graphics.ini read before the game starts (frame_rate) */
+#include "cereza_log.h"
 
 #include "image_layout.h"          /* [Recomps#1] entry points of our main, by exported name */
 #define NNINIT_STARTUP (GUEST_BASE + NNINIT_STARTUP_OFF)
@@ -271,6 +272,8 @@ static DWORD WINAPI guest_main(LPVOID arg) {
 }
 
 static int b3_main(int argc, char **argv) {
+    cereza_log_init();
+    LOG_I("Boot", "Inicializando CerezaPC Native Runtime (Linux First / Vulkan 1.3)");
     g_elf = argc > 1 ? argv[1] : "main.elf";        /* [Recomps#1] path of our main.elf; sdk.elf must sit beside it */
     setvbuf(stdout, NULL, _IONBF, 0);
 #ifdef __APPLE__
@@ -293,7 +296,8 @@ static int b3_main(int argc, char **argv) {
         }
     }
     if (!getenv("WT_ROMFS")) {
-        FILE *f_rom = fopen("targets/romfs/shader2.dat", "rb");
+        FILE *f_rom = fopen("targets/romfs/shader_000.pkz", "rb");
+        if (!f_rom) f_rom = fopen("targets/romfs/shader2.dat", "rb");
         if (f_rom) {
             fclose(f_rom);
             setenv("WT_ROMFS", "targets/romfs", 0);
@@ -443,8 +447,6 @@ static int b3_main(int argc, char **argv) {
 
 int main(int argc, char **argv) { return b3_main(argc, argv); }
 
-/* [witchtime] the same entry in libwitchtime.so (tools/wtbuild/src/link.rs, Linux): the Witch Time launcher (launcher/) loads it
- * and calls this to run the game in its own process and window (display.c takes the launcher's window) */
 int wt_host_main(int argc, char **argv) {
     static char *default_argv[] = { "cereza-game", "targets/exefs/main.elf", NULL };
     if (argc <= 1 && access("targets/exefs/main.elf", F_OK) == 0) {

@@ -1,9 +1,8 @@
 #pragma once
 #include <cstdint>
 #include "../core/types.hpp"
-#include "../core/memory.hpp"
 
-namespace cereza::player {
+namespace cereza {
 
 enum class CerezaState : u32 {
     IDLE = 0,
@@ -16,7 +15,7 @@ enum class CerezaState : u32 {
     HURT
 };
 
-struct CerezaEntity {
+struct alignas(16) CerezaEntity {
     Vec3 position{};
     Quat rotation{};
     Vec3 velocity{};
@@ -27,11 +26,15 @@ struct CerezaEntity {
     u32 flags{0};
 };
 
-inline constexpr u64 CEREZA_CONTROLLER_STR_OFFSET = 0x19bb832ULL;
-inline constexpr u64 CEREZA_INIT_FN_OFFSET        = 0xad2894ULL;
+namespace sdk {
 
-[[nodiscard]] inline bool is_holding_cheshire(const CerezaEntity& e) noexcept {
-    return e.state == CerezaState::HOLDING_CHESHIRE;
-}
+// Assinaturas de funções livres no namespace cereza::sdk
+[[nodiscard]] bool cereza_is_holding_cheshire(const CerezaEntity& entity) noexcept;
+[[nodiscard]] bool cereza_can_cast_magic(const CerezaEntity& entity, f32 cost) noexcept;
+void cereza_apply_damage(CerezaEntity& entity, f32 amount) noexcept;
+void cereza_restore_health(CerezaEntity& entity, f32 amount) noexcept;
+void cereza_consume_magic(CerezaEntity& entity, f32 amount) noexcept;
+void cereza_set_state(CerezaEntity& entity, CerezaState new_state) noexcept;
 
-} // namespace cereza::player
+} // namespace sdk
+} // namespace cereza

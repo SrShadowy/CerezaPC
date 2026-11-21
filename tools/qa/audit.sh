@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# CerezaPC — Auditoria de Código, Modularidade e Sala Limpa
+# CerezaPC — Auditoria de Código, Modularidade, Sala Limpa e Respeito de Orquestra
 # ==============================================================================
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
+SDK_HPP_LIMIT=120
+SDK_CPP_LIMIT=300
 MAX_IDEAL_LINES=350
 MAX_HARD_LINES=450
 
 ERRORS=0
 WARNINGS=0
 
-echo "=== [1/4] Verificando Conformidade de Sala Limpa (.gitignore / Blobs) ==="
+echo "=== [1/6] Verificando Conformidade de Sala Limpa (.gitignore / Blobs) ==="
 FORBIDDEN_EXTS=("*.nsp" "*.xci" "*.nca" "*.nso" "*.keys" "*.romfs" "*.pkz")
 for ext in "${FORBIDDEN_EXTS[@]}"; do
     FOUND=$(find "${ROOT_DIR}" -not -path "*/.*" -name "${ext}" 2>/dev/null || true)
@@ -23,8 +25,39 @@ for ext in "${FORBIDDEN_EXTS[@]}"; do
     fi
 done
 
-echo "=== [2/4] Verificando Limites Modulares de Linhas (≤ ${MAX_IDEAL_LINES} ideal, ≤ ${MAX_HARD_LINES} máx) ==="
-CHECK_DIRS=("src/hooks" "src/additions" "launcher" "tools/qa")
+echo "=== [2/6] Verificando Regra 3 (Respeito de Orquestra: Headers <= ${SDK_HPP_LIMIT}, Impl <= ${SDK_CPP_LIMIT}) ==="
+# 1. Verifica headers públicos em SDK/
+while IFS= read -r file; do
+    [[ -z "$file" ]] && continue
+    LINES=$(wc -l < "$file")
+    REL_FILE="${file#"${ROOT_DIR}/"}"
+    if [[ ${LINES} -gt ${SDK_HPP_LIMIT} ]]; then
+        echo "❌ ERRO: Header público ${REL_FILE} possui ${LINES} linhas (excede teto de ${SDK_HPP_LIMIT})"
+        ERRORS=$((ERRORS + 1))
+    fi
+
+    # Checa vazamento de lógica de memória guest para o .hpp público
+    LEAKS=$(grep -n -E '(mincore|g_guest_memory_base|resolve_guest_raw|resolve_guest_ptr|0x7100000000)' "$file" 2>/dev/null || true)
+    if [[ -n "${LEAKS}" ]]; then
+        echo "❌ ERRO: Detalhes de memória guest vazando para header público em ${REL_FILE}:"
+        echo "${LEAKS}"
+        ERRORS=$((ERRORS + 1))
+    fi
+done < <(find "${ROOT_DIR}/SDK" -type f -name "*.hpp")
+
+# 2. Verifica implementações em src/sdk/
+while IFS= read -r file; do
+    [[ -z "$file" ]] && continue
+    LINES=$(wc -l < "$file")
+    REL_FILE="${file#"${ROOT_DIR}/"}"
+    if [[ ${LINES} -gt ${SDK_CPP_LIMIT} ]]; then
+        echo "❌ ERRO: Implementação ${REL_FILE} possui ${LINES} linhas (excede teto de ${SDK_CPP_LIMIT})"
+        ERRORS=$((ERRORS + 1))
+    fi
+done < <(find "${ROOT_DIR}/src/sdk" -type f -name "*.cpp")
+
+echo "=== [3/6] Verificando Limites Modulares de Linhas (Geral <= ${MAX_IDEAL_LINES} ideal, <= ${MAX_HARD_LINES} máx) ==="
+CHECK_DIRS=("src/hooks" "src/additions" "src/sdk" "launcher" "tools/qa")
 for dir in "${CHECK_DIRS[@]}"; do
     TARGET_PATH="${ROOT_DIR}/${dir}"
     if [[ -d "${TARGET_PATH}" ]]; then
@@ -44,18 +77,17 @@ for dir in "${CHECK_DIRS[@]}"; do
     fi
 done
 
-echo "=== [3/4] Verificando Blocos Compactados Prejudiciais (> 4 linhas em uma) ==="
-# Evita switch/case ou múltiplos statements condensados prejudicialmente na mesma linha
-for dir in "${CHECK_DIRS[@]}"; do
+echo "=== [4/6] Verificando Regra 1 (Sem Código Compactado > 3 linhas em uma) ==="
+# Linhas curtas (if (c) return x;) são permitidas. Blocos > 3 linhas condensados são barrados.
+for dir in "${CHECK_DIRS[@]}" "SDK"; do
     TARGET_PATH="${ROOT_DIR}/${dir}"
     if [[ -d "${TARGET_PATH}" ]]; then
         while IFS= read -r file; do
             [[ -z "$file" ]] && continue
             REL_FILE="${file#"${ROOT_DIR}/"}"
-            # Procura por linhas contendo múltiplos ponto-e-vírgulas com statements complexos
-            BAD_LINES=$(grep -n -E '(case .+:\s*.+;.*case|if\s*\(.+\)\s*\{[^}]*;[^}]*;[^}]*\})' "$file" 2>/dev/null || true)
+            BAD_LINES=$(grep -n -E '(case .+:\s*.+;.*case|if\s*\(.+\)\s*\{[^}]*;[^}]*;[^}]*;[^}]*\})' "$file" 2>/dev/null || true)
             if [[ -n "${BAD_LINES}" ]]; then
-                echo "⚠️  AVISO: Possível bloco compactado prejudicial em ${REL_FILE}:"
+                echo "⚠️  AVISO: Possível bloco compactado prejudicial (> 3 linhas) em ${REL_FILE}:"
                 echo "${BAD_LINES}"
                 WARNINGS=$((WARNINGS + 1))
             fi
@@ -63,7 +95,15 @@ for dir in "${CHECK_DIRS[@]}"; do
     fi
 done
 
-echo "=== [4/4] Resumo da Auditoria ==="
+echo "=== [5/6] Executando Suíte de Testes Empíricos do SDK (Anti-Regressão) ==="
+if "${ROOT_DIR}/tools/qa/sdk_test.sh"; then
+    echo "✅ Testes empíricos do Mini-SDK passaram sem regressões."
+else
+    echo "❌ ERRO: Falha detectada nos testes empíricos do Mini-SDK."
+    ERRORS=$((ERRORS + 1))
+fi
+
+echo "=== [6/6] Resumo da Auditoria ==="
 echo "Erros: ${ERRORS}"
 echo "Avisos: ${WARNINGS}"
 
@@ -72,5 +112,5 @@ if [[ ${ERRORS} -gt 0 ]]; then
     exit 1
 fi
 
-echo "✅ Auditoria concluída com sucesso!"
+echo "✅ Auditoria concluída com sucesso! Todas as regras respeitadas."
 exit 0

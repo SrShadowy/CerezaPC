@@ -1,63 +1,13 @@
 #pragma once
 #include <cstdint>
-#include <type_traits>
 #include "types.hpp"
 
-namespace cereza::memory {
+namespace cereza::sdk {
 
-inline constexpr u64 MAIN_MODULE_BASE = 0x7100000000ULL;
-inline constexpr u64 SDK_MODULE_BASE  = 0x7500000000ULL;
+// Assinaturas de funções livres públicas de memória (detalhes de guest 100% ocultos)
+void set_guest_memory_base(u8* base) noexcept;
+[[nodiscard]] bool is_guest_memory_ready() noexcept;
+[[nodiscard]] bool is_valid_guest_addr(u64 guest_vaddr) noexcept;
+[[nodiscard]] bool read_guest_u32(u64 guest_vaddr, u32& out_val) noexcept;
 
-extern "C" {
-    extern u8* g_guest_memory_base;
-}
-
-template <typename T>
-[[nodiscard]] inline T* resolve_guest_ptr(u64 guest_vaddr) noexcept {
-    if (g_guest_memory_base == nullptr || guest_vaddr == 0) {
-        return reinterpret_cast<T*>(guest_vaddr);
-    }
-    return reinterpret_cast<T*>(g_guest_memory_base + guest_vaddr);
-}
-
-template <typename T>
-[[nodiscard]] inline T* resolve_main_offset(u64 offset) noexcept {
-    return resolve_guest_ptr<T>(MAIN_MODULE_BASE + offset);
-}
-
-template <typename T>
-[[nodiscard]] inline T* resolve_sdk_offset(u64 offset) noexcept {
-    return resolve_guest_ptr<T>(SDK_MODULE_BASE + offset);
-}
-
-template <typename T>
-class GMemPtr {
-public:
-    constexpr GMemPtr() noexcept : m_vaddr(0) {}
-    constexpr explicit GMemPtr(u64 vaddr) noexcept : m_vaddr(vaddr) {}
-
-    [[nodiscard]] T* get() const noexcept {
-        return resolve_guest_ptr<T>(m_vaddr);
-    }
-
-    [[nodiscard]] T* operator->() const noexcept {
-        return get();
-    }
-
-    [[nodiscard]] T& operator*() const noexcept {
-        return *get();
-    }
-
-    [[nodiscard]] constexpr u64 vaddr() const noexcept {
-        return m_vaddr;
-    }
-
-    [[nodiscard]] explicit operator bool() const noexcept {
-        return m_vaddr != 0;
-    }
-
-private:
-    u64 m_vaddr{0};
-};
-
-} // namespace cereza::memory
+} // namespace cereza::sdk

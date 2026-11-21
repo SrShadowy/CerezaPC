@@ -227,20 +227,4 @@ Both are marked `[Recomps#1]` in the code; the values the game sees are unchange
   dualshock, dualsense, playstation, ps4, ps5 / xbox (or the word ps), so the DS4Prompts / XBOXPrompts folders of the
   GameBanana prompt mod 360121 need no [prompts] line.
 
-## Witch Time, first called b3recomp (2026-10-23)
-Copied from B2recomp @7725c57. Changes for Bayonetta 3 (nnSdk 13.3.2) are marked `[witchtime]`: `b3_imports.c` (new:
-nnmusl TLS registration, pthread / libc++ once and thread id, SdkMutexType, pmr resources, fs contexts, oe / hid
-no-ops), `boot.c` (phase 0: main's DT_INIT), `os_threads.c` (TLS image in every thread block), `nnfs.c` (SDK 13 fs
-variants), `nvn_stub.c` (API 55.12 default), `r2_imports.c` (3,285 MB application memory), `nnsdk2.c` (empty install
-list), `gen/make_gen.py` (layout from DYNAMIC, DT_INIT, NVN 13.3.2 device answers). `nvn_sdk.c` still holds B2's SDK
-3.6.0 addresses (docs/STATUS.md, next step 1).
 
-## Witch Time
-- `boot.c`, `display.c`, `nnapplet.c`, `nnnet_c4a.inc`: name **Witch Time** (B3 Recomp from 2026-10-23, renamed 2026-10-27), so it does not clash with B2recomp's:
-  process name (`prctl(PR_SET_NAME)`, Linux; threads inherit it), SDL app metadata (name "Witch Time", app id `witchtime`),
-  window title "Witch Time" (WT_TITLE still overrides), class `witchtime_window`, software keyboard dialog
-  "Software keyboard (Witch Time)", the online-mode message box.
-- 2026-10-28, aspect ratios (`[witchtime]`, docs/STATUS.md "Aspect ratios"): `gfx_options.c|h` `aspect_ratio` (handed on as
-  RECOMPS_ASPECT); `r2_imports.c` more application memory for the wider render-target heap; `nvn_vk_draw.c` 16:9 targets in a
-  wider window made wider (`rs_xstretch`, `rs_169_class`), `mx_fcs_y` (push constants 16 -> 20 bytes, also `nvn_vk_m4.c`);
-  `mx_translate.c` `gl_FragCoord.y` scaled by `mx_fcs_y`; `nvn_vk_m4.c` fragment-stage key `rs1` -> `rs2`.
