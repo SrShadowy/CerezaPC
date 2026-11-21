@@ -107,7 +107,7 @@ class GameRunner:
         return False, "Falha na conversão: targets/exefs/main.elf não foi gerado."
 
     def launch_game(self) -> Tuple[bool, str]:
-        """Inicia o executável nativo cereza-game passando targets/exefs/main.elf."""
+        """Inicia o executável nativo cereza-game gravando logs em logs/."""
         if not self.cereza_bin.exists():
             return False, (
                 "O binário nativo build/cereza-game não foi encontrado.\n"
@@ -120,10 +120,16 @@ class GameRunner:
                 "Converta os NSOs do jogo para ELF antes de jogar."
             )
 
+        logs_dir = self.root_dir / "logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        game_log = logs_dir / "game.log"
+
         env = os.environ.copy()
         if self.romfs_dir.exists():
             env["WT_ROMFS"] = str(self.romfs_dir)
+        env["WT_TRACE"] = str(logs_dir / "boot_trace.txt")
 
+        log_fp = open(game_log, "w", encoding="utf-8")
         cmd = [str(self.cereza_bin), str(self.main_elf)]
-        subprocess.Popen(cmd, cwd=str(self.root_dir), env=env)
-        return True, "Jogo iniciado com sucesso!"
+        subprocess.Popen(cmd, cwd=str(self.root_dir), env=env, stdout=log_fp, stderr=subprocess.STDOUT)
+        return True, f"Jogo iniciado com sucesso! Logs gravados em: {game_log}"
