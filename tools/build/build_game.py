@@ -118,7 +118,10 @@ def compile_game_file(src_path: Path, obj_path: Path):
 def compile_host_file(src_path: Path, obj_path: Path):
     newest_mtime = src_path.stat().st_mtime
     if src_path.name == "nvn_vk.c":
-        for sub in src_path.parent.glob("nvn_vk_*"):
+        for sub in src_path.parent.glob("*.c"):
+            newest_mtime = max(newest_mtime, sub.stat().st_mtime)
+    if src_path.name == "display.c":
+        for sub in (src_path.parent / "display").glob("*"):
             newest_mtime = max(newest_mtime, sub.stat().st_mtime)
     if obj_path.exists() and obj_path.stat().st_mtime >= newest_mtime:
         return False
@@ -146,23 +149,35 @@ def step_lift():
 
 def ensure_video_sync_patch():
     c_001e = GEN / "c_001e.c"
-    if c_001e.exists():
-        content = c_001e.read_text(encoding="utf-8", errors="ignore")
-        if "wait_i < 1000" not in content and "f_7100172320" in content:
-            target = "void f_7100172320(Ctx *c) {\n  c->fn = 0x7100172320ULL;\nL_7100172320:"
-            replacement = ("void f_7100172320(Ctx *c) {\n"
-                           "  c->fn = 0x7100172320ULL;\n"
-                           "  if (c->x[0] != 0) {\n"
-                           "    for (int wait_i = 0; wait_i < 1000; wait_i++) {\n"
-                           "      uint32_t active = 0;\n"
-                           "      for (int s = 0; s < 8; s++) active |= rd32(c->x[0] + 240 + s * 4);\n"
-                           "      if (!active) break;\n"
-                           "      usleep(50);\n"
-                           "    }\n"
-                           "  }\n"
-                           "L_7100172320:")
-            if target in content:
-                c_001e.write_text(content.replace(target, replacement), encoding="utf-8")
+    if not c_001e.exists():
+        return
+    content = c_001e.read_text(encoding="utf-8", errors="ignore")
+    changed = False
+    # The wait below calls usleep(); the lifted file only includes runtime.h / funcs.h, neither of which
+    # pulls in <unistd.h> (glibc marks the implicit declaration an error since C99, clang 15+).
+    if "#include <unistd.h>" not in content:
+        anchor = '#include "funcs.h"\n'
+        if anchor in content:
+            content = content.replace(anchor, anchor + "#include <unistd.h>\n", 1)
+            changed = True
+    if "wait_i < 1000" not in content and "f_7100172320" in content:
+        target = "void f_7100172320(Ctx *c) {\n  c->fn = 0x7100172320ULL;\nL_7100172320:"
+        replacement = ("void f_7100172320(Ctx *c) {\n"
+                       "  c->fn = 0x7100172320ULL;\n"
+                       "  if (c->x[0] != 0) {\n"
+                       "    for (int wait_i = 0; wait_i < 1000; wait_i++) {\n"
+                       "      uint32_t active = 0;\n"
+                       "      for (int s = 0; s < 8; s++) active |= rd32(c->x[0] + 240 + s * 4);\n"
+                       "      if (!active) break;\n"
+                       "      usleep(50);\n"
+                       "    }\n"
+                       "  }\n"
+                       "L_7100172320:")
+        if target in content:
+            content = content.replace(target, replacement)
+            changed = True
+    if changed:
+        c_001e.write_text(content, encoding="utf-8")
 
 
 def step_game_lib():
