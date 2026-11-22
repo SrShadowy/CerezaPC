@@ -1,0 +1,48 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "CerezaPC: Compilar Runtime (Rápido)",
+            "type": "shell",
+            "command": "python3 tools/build/build_game.py --runtime-only",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "presentation": {
+                "reveal": "silent",
+                "panel": "shared"
+            }
+        },
+        {
+            "label": "CerezaPC: Compilar Completo (Game + Runtime)",
+            "type": "shell",
+            "command": "python3 tools/build/build_game.py",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": "build"
+        },
+        {
+            "label": "CerezaPC: Compilar mini-SDK",
+            "type": "shell",
+            "command": "bash tools/build/build_sdk.sh",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": "build"
+        }
+    ]
+}

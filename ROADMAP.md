@@ -51,6 +51,18 @@ Planejamento arquitetural e técnico para a implementação do port nativo de **
 - [x] **Kernel e Threads Hóspedes**: Mapeamento preemptivo para threads POSIX.
 - [x] **Sistema de Logging Unificado do Runtime**: `src/runtime/cereza_log.h` e `.c` com níveis (DEBUG, INFO, WARN, ERROR, FATAL) e persistência em `logs/game.log`.
 - [x] **Serviços de Sistema Fundamentais**: `nn::os`, `nn::fs`, `nn::time`, `nn::hid`.
+- [x] **Arquitetura e Separação de Runtime & Hooks**:
+  - Contratos comuns limpos `runtime_abi.h` e `guest_mem.h` (≤ 120 linhas).
+  - Isolamento de estado e fatiamento modular dos hooks em `src/hooks/` (`hooks_input`, `hooks_timing`, `hooks_debug`, `hooks_geo`, `hooks_gfx`, `hooks_ui_aspect`, `hooks_ui_options`, todos ≤ 350 linhas).
+  - Cascas finas nos shims (`game_shim.c`, `game_shim_eh.c` ≤ 300 linhas).
+  - Extração de diagnósticos e profiling de `boot.c` para `boot_diag.c` / `boot_diag.h` (boot ≤ 300 linhas).
+- [x] **Isolamento de Plataforma e Modularização do Runtime (Linux First / Regra 5)**:
+  - Camada de abstração de plataforma POSIX nativa: `src/platform/os_file.h` e `src/platform/os_sync.h` (≤ 150 linhas).
+  - Isolamento de testes de diagnóstico (`*_selftest`) fora do runtime, centralizados em `tests/runtime_selftests.c` e `tests/runtime_selftests.h`.
+  - Refatoração modular de `nnfs.c` (1663 linhas decomposto em `nnfs_internal.h` ≤ 120, `nnfs.c` ≤ 300, `nnfs_pkz.c`, `nnfs_romfs.c`, `nnfs_save.c`, `nnfs_account.c`), eliminando 100% de `<windows.h>` e chamadas Win32 no HLE de sistema de arquivos.
+  - Limpeza e remoção de `<windows.h>` em `nnsdk.c` (262 linhas), `nnsdk2.c` (177 linhas) e `nvn_sdk.c` (159 linhas).
+  - Descompactação de código comprimido e documentação de constantes nomeadas em `nvn_vk_dlss.c` e `nvn_vk_fg.c`.
+  - Modularização do motor de texturas `tex_decode.c` (1517 linhas decomposto em `tex_internal.h` ≤ 120, `tex_swizzle.c`, `tex_png.c`, `tex_bc.c`, `tex_bc_enc.c`, `tex_astc.c`, `tex_astc_parts.c`, `tex_decode.c`, todos estritamente ≤ 450 linhas).
 
 ---
 

@@ -56,8 +56,44 @@ while IFS= read -r file; do
     fi
 done < <(find "${ROOT_DIR}/src/sdk" -type f -name "*.cpp")
 
+# 3. Verifica orquestradores e contratos de runtime
+ORCHESTRATORS=("src/runtime/boot.c" "src/runtime/game_shim.c" "src/runtime/game_shim_eh.c" "src/runtime/nnfs.c" "src/runtime/nvn_sdk.c")
+for rel_path in "${ORCHESTRATORS[@]}"; do
+    target_file="${ROOT_DIR}/${rel_path}"
+    if [[ -f "${target_file}" ]]; then
+        LINES=$(wc -l < "${target_file}")
+        if [[ ${LINES} -gt 300 ]]; then
+            echo "❌ ERRO: Orquestrador ${rel_path} possui ${LINES} linhas (excede teto de 300 linhas)"
+            ERRORS=$((ERRORS + 1))
+        fi
+    fi
+done
+
+RUNTIME_CONTRACTS=("src/runtime/runtime_abi.h" "src/runtime/guest_mem.h" "src/runtime/boot_diag.h" "src/runtime/nnfs_internal.h" "src/runtime/tex_internal.h")
+for rel_path in "${RUNTIME_CONTRACTS[@]}"; do
+    target_file="${ROOT_DIR}/${rel_path}"
+    if [[ -f "${target_file}" ]]; then
+        LINES=$(wc -l < "${target_file}")
+        if [[ ${LINES} -gt 120 ]]; then
+            echo "❌ ERRO: Contrato ${rel_path} possui ${LINES} linhas (excede teto de 120 linhas)"
+            ERRORS=$((ERRORS + 1))
+        fi
+    fi
+done
+
+# 4. Verifica primitivas de plataforma (<= 150 linhas)
+while IFS= read -r file; do
+    [[ -z "$file" ]] && continue
+    LINES=$(wc -l < "$file")
+    REL_FILE="${file#"${ROOT_DIR}/"}"
+    if [[ ${LINES} -gt 150 ]]; then
+        echo "❌ ERRO: Primitiva de plataforma ${REL_FILE} possui ${LINES} linhas (excede teto de 150 linhas)"
+        ERRORS=$((ERRORS + 1))
+    fi
+done < <(find "${ROOT_DIR}/src/platform" -type f -name "*.h")
+
 echo "=== [3/6] Verificando Limites Modulares de Linhas (Geral <= ${MAX_IDEAL_LINES} ideal, <= ${MAX_HARD_LINES} máx) ==="
-CHECK_DIRS=("src/hooks" "src/additions" "src/sdk" "launcher" "tools/qa")
+CHECK_DIRS=("src/hooks" "src/platform" "src/additions" "src/sdk" "launcher" "tools/qa")
 for dir in "${CHECK_DIRS[@]}"; do
     TARGET_PATH="${ROOT_DIR}/${dir}"
     if [[ -d "${TARGET_PATH}" ]]; then

@@ -1,0 +1,143 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "CerezaPC: Iniciar e Depurar (F5)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/cereza-game",
+            "args": [
+                "targets/exefs/main.elf"
+            ],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "environment": [
+                {
+                    "name": "WT_ROMFS",
+                    "value": "${workspaceFolder}/targets/romfs"
+                },
+                {
+                    "name": "WT_TRACE",
+                    "value": "${workspaceFolder}/logs/boot_trace.txt"
+                },
+                {
+                    "name": "WT_VOLUME",
+                    "value": "100"
+                },
+                {
+                    "name": "WT_VK_ASTC_BC",
+                    "value": "0"
+                },
+                {
+                    "name": "WT_OPUS_DLL",
+                    "value": "libopus.so.0"
+                },
+                {
+                    "name": "LD_LIBRARY_PATH",
+                    "value": "${workspaceFolder}/build:${env:LD_LIBRARY_PATH}"
+                }
+            ],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                    "description": "Ativar Pretty-Printing para GDB",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Sintaxe de Desmontagem Intel",
+                    "text": "-gdb-set disassembly-flavor intel",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Diretório de Bibliotecas Compartilhadas (build/)",
+                    "text": "-gdb-set solib-search-path ${workspaceFolder}/build",
+                    "ignoreFailures": true
+                }
+            ],
+            "preLaunchTask": "CerezaPC: Compilar Runtime (Rápido)"
+        },
+        {
+            "name": "CerezaPC: Iniciar Direto (Sem Recompilar)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/cereza-game",
+            "args": [
+                "targets/exefs/main.elf"
+            ],
+            "stopAtEntry": false,
+            "cwd": "${workspaceFolder}",
+            "environment": [
+                {
+                    "name": "WT_ROMFS",
+                    "value": "${workspaceFolder}/targets/romfs"
+                },
+                {
+                    "name": "WT_TRACE",
+                    "value": "${workspaceFolder}/logs/boot_trace.txt"
+                },
+                {
+                    "name": "WT_VOLUME",
+                    "value": "100"
+                },
+                {
+                    "name": "WT_VK_ASTC_BC",
+                    "value": "0"
+                },
+                {
+                    "name": "WT_OPUS_DLL",
+                    "value": "libopus.so.0"
+                },
+                {
+                    "name": "LD_LIBRARY_PATH",
+                    "value": "${workspaceFolder}/build:${env:LD_LIBRARY_PATH}"
+                }
+            ],
+            "externalConsole": false,
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                    "description": "Ativar Pretty-Printing para GDB",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Sintaxe de Desmontagem Intel",
+                    "text": "-gdb-set disassembly-flavor intel",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Diretório de Bibliotecas Compartilhadas (build/)",
+                    "text": "-gdb-set solib-search-path ${workspaceFolder}/build",
+                    "ignoreFailures": true
+                }
+            ]
+        },
+        {
+            "name": "(gdb) Anexar ao Processo (Attach)",
+            "type": "cppdbg",
+            "request": "attach",
+            "program": "${workspaceFolder}/build/cereza-game",
+            "processId": "${command:pickProcess}",
+            "MIMode": "gdb",
+            "setupCommands": [
+                {
+                    "description": "Ativar Pretty-Printing para GDB",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Sintaxe de Desmontagem Intel",
+                    "text": "-gdb-set disassembly-flavor intel",
+                    "ignoreFailures": true
+                },
+                {
+                    "description": "Diretório de Bibliotecas Compartilhadas (build/)",
+                    "text": "-gdb-set solib-search-path ${workspaceFolder}/build",
+                    "ignoreFailures": true
+                }
+            ]
+        }
+    ]
+}

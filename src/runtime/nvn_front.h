@@ -50,6 +50,11 @@ typedef struct Tex {
     void *prep;                            /* #45: its ASTC decode on tex_prep's threads (nvn_gl.c), render thread's */
     long long ahead_seen;                  /* session 8 (nvn_vk_draw.c tex_ahead): 1 + the frame the render thread first saw this record; -1 = looked at, not taken */
 } Tex;
+static inline void tex_set_gpu_written(Tex *t, const char *where) {
+    if (!t) return;
+    t->gpu_written = 1;
+    if (t->b.format == 0x1) fprintf(stderr, "[GPU_W] %s: fmt=0x%x %dx%d tex=%p\n", where, t->b.format, t->b.width, t->b.height, (void *)t);
+}
 Tex *nvn_front_tex_first(void);            /* the newest texture record; ->all_next = the one made before it (records are never freed) */
 typedef struct { Tex *tex; View view; } TexPoolEnt;
 typedef struct { int count; TexPoolEnt *e; uint64_t mempool, offset; } TexPool;

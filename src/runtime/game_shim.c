@@ -6,18 +6,12 @@
  * pointers the exe hands over once at start-up (gamedll.c). */
 #include "runtime.h"
 
-/* Game-exported settings and telemetry hooks */
-uint8_t game_rebind[2][16];
-uint8_t game_rebind_on[2];
-volatile int game_rebind_live;
-volatile int game_presence[4] = {-1, 0, 0, 0};
-volatile int game_cutscene_fps;
-volatile int game_model_lod;
-volatile int game_fsr_w, game_fsr_h, game_fsr_phases;
-typedef struct { volatile uint64_t dst, prev; } GameMvPair;
-GameMvPair game_mv_pairs[1 << 16];
-volatile int game_hud_centre = -1;
-volatile int game_opt_five;
+/* Domain hooks and exported telemetry state */
+#include "hooks_input.h"
+#include "hooks_timing.h"
+#include "hooks_debug.h"
+#include "hooks_gfx.h"
+#include "hooks_ui.h"
 
 typedef struct {
     void (*call_indirect)(Ctx *, uint64_t);

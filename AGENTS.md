@@ -66,11 +66,55 @@ O repositório possui um agente especializado configurado em [`.agents/skills/ce
 
 ---
 
-## 5. Critérios de Conclusão (Definition of Done)
+## 5. Regras de Arquitetura, Separação e Refatoração de Runtime
+
+Para manter o runtime HLE e a camada de hooks limpos, manuteníveis e de compilação ágil, todo o código em `src/runtime/` e `src/hooks/` deve respeitar os seguintes princípios:
+
+### 5.1 Orçamento Estrutural (Gatilho de Refatoração)
+Nenhum arquivo pode crescer indefinidamente como depósito de hooks ou patches. Se um arquivo ultrapassar seu teto, a refatoração é obrigatória antes de adicionar novas features:
+- **Orquestradores & Entrypoints (`≤ 300 linhas`):** Coordenam apenas o ciclo de vida, despacho de frames, inicialização e tabelas de exportação ABI. Não contêm lógica de domínio, parsing de structs ou cálculos de hardware (ex: `boot.c`, `game_shim.c`, `game_shim_eh.c`).
+- **Motores & Subsistemas de Runtime (`≤ 450 linhas`):** Absorvem a complexidade técnica real (Vulkan/NVN, transcodificação de texturas, sincronização de threads, áudio, tradução de command buffers).
+- **Módulos de Hook / Shim por Domínio (`≤ 350 linhas`):** Cada arquivo `hooks_<dominio>.c` agrupa apenas os overrides de um único subsistema do jogo (ex: `input`, `timing`, `ui_aspect`, `gfx_fsr`, `debug`, `geo`).
+- **Headers Públicos / Contratos (`≤ 120 linhas`):** Contêm apenas structs POD, assinaturas de funções, macros de ABI e constantes `constexpr`/macros. Proibido colocar implementações pesadas em headers (*No Header-Only*).
+
+### 5.2 Anatomia da Separação (Como Fatiar um Arquivo Monolítico)
+Ao refatorar um arquivo grande do runtime ou shim, aplique esta divisão em 4 passos:
+1. **Extrair o Contrato Comum (`runtime_abi.h` / `guest_mem.h`):** Centralize macros de exportação (`DLLEXPORT`, `WEAK_FN`), helpers seguros de leitura/escrita em memória guest (`memcpy`-based para respeitar *strict-aliasing*) e a struct `Ctx`.
+2. **Isolar Estado Estático por Domínio:** Variáveis globais ou `static` de controle (caches, locks, flags de estado) devem viver exclusivamente dentro do `.c` do domínio que as utiliza.
+3. **Transformar o Shim/Main em Casca Fina:** O arquivo principal gerado ou conectado ao *lifter* deve conter apenas o vínculo de exceções/ABI e o despacho de alto nível, delegando o trabalho para unidades de tradução independentes.
+4. **Separar Código de Diagnóstico/Teste:** Comandos de debug, dumps de telemetria (`census`, logs de console) e cheats de teste devem ficar isolados em `hooks_debug.c`, permitindo compilação limpa em builds de release.
+
+### 5.3 Fluxo de Dependências e Fronteira de Compilação
+- **Unidirecionalidade Estrita:**
+  - `Orquestrador` → conhece → `Motores` e `Módulos de Hook`.
+  - `Motores / Hooks` → conhecem apenas → `Contratos/Headers POD` e APIs do sistema operacional.
+  - **Proibido Inclusão Cruzada:** Um motor ou módulo de hook **nunca** inclui outro motor diretamente. Quando dois subsistemas precisam trocar dados (ex: estado de FSR ou pressão de VRAM), a comunicação ocorre via structs POD explícitas na fronteira ou variáveis atômicas declaradas no contrato comum.
+- **Compilação Incremental Rápida:** Alterar a lógica interna de um domínio (`hooks_ui.c` ou `vram_pool.cpp`) deve recompilar **apenas** aquela unidade de tradução e relinkar o binário final, sem disparar recompilação em cascata.
+
+### 5.4 Higiene de Caminho Quente (*Hot Path*) e Memória
+- **Zero Alocação Dinâmica no Loop de Frame:** Buffers, tabelas hash de rastreamento e pools de memória devem ser estáticos ou pré-alocados na inicialização.
+- **Zero I/O Síncrono no Frame:** Leitura de arquivos de configuração ou variáveis de ambiente (`getenv`) deve ocorrer uma única vez no boot/primeiro acesso e ficar em cache.
+- **Constantes Nomeadas:** Endereços virtuais, offsets de structs de guest e máscaras de bits devem ser documentados com `constexpr` ou `#define` descritivos — nunca espalhados como números mágicos repetidos.
+- **Atalhos Datados:** Qualquer solução temporária ou limitação conhecida exige o comentário padrão:
+  `// shortcut: <limite técnico>, <condição para remover/atualizar>`
+
+### 5.5 Isolamento de Plataforma (Zero Win32 Vazando nos Motores)
+- **Proibido `#include <windows.h>` dentro de módulos HLE (`nn::fs`, `nn::os`, `nn::hid`).**
+- Toda primitiva de sistema operacional deve passar por uma camada fina de abstração (`src/platform/os_file.h`, `src/platform/os_sync.h` ≤ 150 linhas) com implementação nativa POSIX (`open`/`pread`/`pwrite`, `pthread_mutex_t`, `dirent.h`, `kill(pid, 0)`) no Linux.
+- Nenhum código de teste (`*_selftest`) pode residir dentro dos arquivos de runtime em `src/runtime/`; testes vivem exclusivamente em `tests/` e são compilados apenas no alvo de QA.
+
+---
+
+## 6. Critérios de Conclusão (Definition of Done)
 
 Uma tarefa ou módulo é considerado concluído somente quando:
 - [ ] O comportamento solicitado foi implementado de forma limpa, estável e eficiente.
-- [ ] O código respeita os limites modulares: interfaces `.hpp` ≤ 120 linhas; implementações `.cpp` ≤ 300 linhas.
+- [ ] O código respeita os limites modulares:
+  - Headers públicos / contratos `.h`/`.hpp` ≤ 120 linhas;
+  - Orquestradores & entrypoints ≤ 300 linhas;
+  - Módulos de hook por domínio ≤ 350 linhas;
+  - Implementações C++ do SDK ≤ 300 linhas;
+  - Motores de runtime ≤ 450 linhas.
 - [ ] Nenhuma lógica de leitura de memória guest ou offsets vaza para headers `.hpp` públicos.
 - [ ] Não há blocos compactados prejudiciais (qualquer lógica > 3 linhas deve ser expandida de forma legível).
 - [ ] Logs com níveis claros foram incorporados nas ações executadas.

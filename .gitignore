@@ -4,13 +4,13 @@
 # ==========================================
 
 # Compilação e Artefatos Gerados
-build/
-bin/
-obj/
-targets/
-cache/
-debug/
-dist/
+/build/
+/bin/
+/obj/
+/targets/
+/cache/
+/debug/
+/dist/
 *.o
 *.a
 *.so

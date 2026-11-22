@@ -116,7 +116,25 @@ A construção do SDK nativo do jogo segue a estratégia comprovada: **rastrear 
 
 ---
 
-## 5. Ferramental de Automação de QA
+## 5. Arquitetura e Refatoração de Runtime
+
+O runtime e shims de hooks seguem regras de fatiamento e higiene:
+1. **Orçamento Estrutural**:
+   - Orquestradores & Entrypoints: `≤ 300 linhas`.
+   - Motores & Subsistemas de Runtime: `≤ 450 linhas`.
+   - Módulos de Hook / Shim por Domínio: `≤ 350 linhas`.
+   - Headers Públicos / Contratos: `≤ 120 linhas`.
+2. **Separação em 4 Passos**:
+   - Contratos Comuns (`runtime_abi.h` / `guest_mem.h`).
+   - Estado Estático Isolado por Domínio.
+   - Shim/Main como Casca Fina (`≤ 300 linhas`).
+   - Isolamento de Diagnósticos em `hooks_debug.c`.
+3. **Higiene de Hot Path**: Zero alocação dinâmica no frame loop, sem I/O síncrono (`getenv` em cache), constantes nomeadas e atalhos datados `// shortcut:`.
+4. **Isolamento de Plataforma**: Zero `#include <windows.h>` em módulos HLE (`nn::fs`, `nn::os`, `nn::hid`). Primitivas de SO via `src/platform/os_file.h` e `src/platform/os_sync.h` (≤ 150 linhas) em POSIX nativo. Zero `*_selftest` em `src/runtime/` (testes em `tests/`).
+
+---
+
+## 6. Ferramental de Automação de QA
 
 Os scripts operacionais residem em `tools/qa/`:
 

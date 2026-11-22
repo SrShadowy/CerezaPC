@@ -604,7 +604,16 @@ static void opus_load(void) {
     if (g_opus_tried) return;
     g_opus_tried = 1;
     const char *env = getenv("WT_OPUS_DLL");
-    const char *const tries[] = { env, "libopus-0.dll", "opus.dll", "C:\\msys64\\ucrt64\\bin\\libopus-0.dll", "C:\\msys64\\mingw64\\bin\\libopus-0.dll", "C:\\msys64\\clang64\\bin\\libopus-0.dll" };
+    const char *const tries[] = {
+        env,
+        "libopus.so.0",
+        "libopus.so",
+        "libopus-0.dll",
+        "opus.dll",
+        "C:\\msys64\\ucrt64\\bin\\libopus-0.dll",
+        "C:\\msys64\\mingw64\\bin\\libopus-0.dll",
+        "C:\\msys64\\clang64\\bin\\libopus-0.dll"
+    };
     const char *used = NULL;
     for (unsigned i = 0; i < sizeof tries / sizeof tries[0] && !g_opus_dll; i++) {
         if (!tries[i]) continue;
