@@ -192,7 +192,7 @@ int tex_layout(TexLayout *L, int target, int nf, int width, int height, int dept
             if (gw >= block_gobs) gw = (gw + block_gobs - 1) / block_gobs * block_gobs;
             L->lvl_gobs_x[l] = gw;
         }
-        size_t sz = tex_bl_size(wb * L->bpb, hb, d, bh, bd);
+        size_t sz = tex_bl_size_padded(wb * L->bpb, L->lvl_gobs_x[l], hb, d, bh, bd);
         L->lvl_offset[l] = offset; L->lvl_size[l] = sz;
         L->lvl_linear_size[l] = (size_t)wb * L->bpb * hb * d;
         offset += sz;

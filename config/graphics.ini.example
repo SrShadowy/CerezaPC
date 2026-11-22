@@ -13,5 +13,8 @@ resolution_scale = 1.0
 # Perfil de VRAM: auto, low_vram (força ASTC -> BC7 para GPUs de 2GB como GTX 1050), uncompressed
 vram_profile = auto
 
+# Recompressão ASTC: uncompressed (padrão, máxima fidelidade RGBA8), bc3, bc7
+astc_recompression = uncompressed
+
 # Filtragem anisotrópica: 1, 2, 4, 8, 16
 anisotropic_filtering = 16

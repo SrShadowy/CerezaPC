@@ -42,8 +42,12 @@ static size_t bl_size(int wbytes, int gobs_x, int hrows, int depth, int bh_log2,
     return pitch * rows * slices;
 }
 
+size_t tex_bl_size_padded(int wbytes, int gobs_x, int hrows, int depth, int bh_log2, int bd_log2) {
+    return bl_size(wbytes, gobs_x, hrows, depth, bh_log2, bd_log2);
+}
+
 size_t tex_bl_size(int wbytes, int hrows, int depth, int bh_log2, int bd_log2) {
-    return bl_size(wbytes, 0, hrows, depth, bh_log2, bd_log2);
+    return tex_bl_size_padded(wbytes, 0, hrows, depth, bh_log2, bd_log2);
 }
 
 size_t tex_bl_offset(int x, int y, int z, int wbytes, int hrows, int bh_log2, int bd_log2) {

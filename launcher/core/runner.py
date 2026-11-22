@@ -156,7 +156,6 @@ class GameRunner:
 
         env = os.environ.copy()
         env["WT_VOLUME"] = "100"
-        env["WT_VK_ASTC_BC"] = "0"
         env["WT_OPUS_DLL"] = "libopus.so.0"
         if self.romfs_dir.exists():
             env["WT_ROMFS"] = str(self.romfs_dir)

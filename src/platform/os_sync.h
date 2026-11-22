@@ -19,6 +19,9 @@
 typedef pthread_mutex_t os_mutex_t;
 typedef pthread_cond_t  os_cond_t;
 
+#define OS_MUTEX_INITIALIZER PTHREAD_MUTEX_INITIALIZER
+#define OS_COND_INITIALIZER  PTHREAD_COND_INITIALIZER
+
 static inline void os_mutex_init(os_mutex_t *m) { pthread_mutex_init(m, NULL); }
 static inline void os_mutex_lock(os_mutex_t *m) { pthread_mutex_lock(m); }
 static inline int  os_mutex_trylock(os_mutex_t *m) { return pthread_mutex_trylock(m) == 0 ? 1 : 0; }

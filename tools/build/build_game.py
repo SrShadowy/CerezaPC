@@ -28,9 +28,11 @@ JOBS = int(os.environ.get("JOBS", os.cpu_count() or 4))
 OPTNONE_LIMIT = 4000
 
 INC_DIRS = [
+    f"--embed-dir={RUNTIME}",
     "-I", str(RUNTIME / "posix"),
     "-I", str(SRC / "platform"),
     "-I", str(RUNTIME),
+    "-I", str(RUNTIME / "nvn_vk"),
     "-I", str(GENRT),
     "-I", str(RUNTIME / "third_party"),
     "-I", str(GEN),
@@ -116,7 +118,7 @@ def compile_game_file(src_path: Path, obj_path: Path):
 def compile_host_file(src_path: Path, obj_path: Path):
     newest_mtime = src_path.stat().st_mtime
     if src_path.name == "nvn_vk.c":
-        for sub in src_path.parent.glob("nvn_vk_*.c"):
+        for sub in src_path.parent.glob("nvn_vk_*"):
             newest_mtime = max(newest_mtime, sub.stat().st_mtime)
     if obj_path.exists() and obj_path.stat().st_mtime >= newest_mtime:
         return False
@@ -204,15 +206,18 @@ def step_runtime():
     OBJ_HOST.mkdir(parents=True, exist_ok=True)
     ignore = {
         "game_shim.c", "game_shim_eh.c", "wt_tables.c", "wt_main.c",
-        "nvn_vk_dlss.c", "nvn_vk_draw.c", "nvn_vk_fg.c", "nvn_vk_flash.c",
-        "nvn_vk_fmt.c", "nvn_vk_tex.c", "nvn_vk_copy.c",
-        "nvn_vk_fsr4.c", "nvn_vk_fsr.c", "nvn_vk_m4.c", "nvn_vk_pcmenu.c",
-        "nvn_vk_store.c", "nvn_vk_wd.c", "lprof.c", "prof15.c"
+        "lprof.c", "prof15.c"
     }
     sources = [p for p in RUNTIME.glob("*.c") if p.name not in ignore]
+    sources.append(RUNTIME / "nvn_vk" / "nvn_vk.c")
     sources.append(RUNTIME / "plat_posix.c")
     sources.append(RUNTIME / "plat_audio_sdl.c")
     sources.append(RUNTIME / "sdkdata.c")
+    # QA: the runtime selftests (nnsdk2.c calls run_all_sdk_selftests under WT_SDK_SELFTEST). They live in tests/
+    # by rule (no *_selftest code in src/runtime) and link against the runtime units, so they are built here.
+    selftests = ROOT / "tests" / "runtime_selftests.c"
+    if selftests.exists():
+        sources.append(selftests)
 
     tasks = []
     seen = set()

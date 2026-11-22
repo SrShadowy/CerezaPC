@@ -58,3 +58,51 @@ Este documento registra as implementações estruturais, otimizações e correç
 - Módulos POD limpos com alinhamento SIMD garantido (`Vec2`, `Vec3`, `Vec4`, `Quat`, `Mat4`).
 - Suíte de validação empírica em `tools/qa/sdk_test.sh` aprovada com 100% de sucesso.
 - Auditoria de engenharia `./tools/qa/audit.sh` validada com 0 erros e 0 avisos em todos os 6 estágios.
+
+---
+
+## 7. Recompressão ASTC Correto e Vinheta sem Blocos
+
+### 7.1 Causa raiz
+O sintoma de "grade/blocos" sobre a vinheta escura da tela de título vinha de duas falhas independentes, ambas fora do decodificador ASTC (que já reportava `0 invalid blocks`):
+
+1. **`astc_recompression = bc1 | bc7` nunca funcionava** (`src/runtime/nvn_vk_tex.c`, `src/runtime/nvn_vk_fmt.c`).
+   `nvn_front_tex_read()` escolhe o *payload* a partir de `vt->bc7` e `vt->bw`:
+   `vt->bc7 ? 3 : (decode && bw == 4 ? 2 : decode)`. O `vt->bc7` só era ligado pelo pacote offline
+   (`nvn_front_tex_bc7`), nunca pelo modo `bc7` do `graphics.ini`. O resultado era o pior possível:
+   - `bc7` criava uma imagem `VK_FORMAT_BC7_*` (16 B/bloco) e enviava **RGBA8** (4 B/txel) para dentro dela —
+     bytes de tamanho errado virando blocos: grade visível sobre toda a textura;
+   - `bc1` criava uma imagem BC1 (8 B/bloco) mas o caminho de leitura não existe (não há encoder BC1) e caía no
+     mesmo descompasso de payload.
+   Só o modo `bc3` estava correto. O padrão (`uncompressed` → RGBA8) sempre esteve correto, o que explica por que
+   trocar a configuração não mudava nada.
+
+2. **`heal_video_plane()` reescrevia texturas R8 do jogo inteiro** (`src/runtime/nvn_vk_copy.c`).
+   A função, criada para remendar o plano Y de vídeo, testava apenas
+   `format == 0x1 && size == w*h && w >= 640 && h >= 360`. Esse teste **não distingue** o plano Y de um filme de
+   qualquer outra textura R8 do jogo (máscaras, LUTs, mapas de efeito, as próprias camadas da tela de título).
+   Toda textura R8 ≥ 640×360 tinha os valores de luminância `< 20` substituídos por interpolação dos vizinhos e do
+   frame anterior, o que aparece exatamente como uma grade de blocos sobre gradientes escuros.
+
+### 7.2 Correções
+- `src/runtime/nvn_vk_tex.c`: `vt->bc7` passa a ser derivado do próprio formato da imagem
+  (`VK_FORMAT_BC7_*`), de modo que imagem e payload sempre concordam; `bpb/bw/bh` consideram BC3 **e** BC7.
+- `src/runtime/nvn_vk_fmt.c`: modo `bc1` removido do mapeamento (não existe encoder BC1 no projeto); permanecem
+  `uncompressed` (padrão), `bc3` e `bc7`.
+- `src/runtime/gfx_options.c/.h`: `astc_recompression` aceita `uncompressed | bc3 | bc7`; `bc1` é resolvido para
+  `bc3` com aviso (`WARNING`) e o modo efetivo é registrado em log (`INFO`) na inicialização.
+- `src/runtime/nvn_vk_copy.c`: `heal_video_plane()` agora é **opt-in** (`WT_VK_HEAL_VIDEO=1`) e nunca roda por
+  padrão; o teste de formato continua documentado como incapaz de separar vídeo de outras texturas R8.
+  `realloc` sem checagem de falha corrigido nos dois pontos da função.
+- `config/graphics.ini` e `config/graphics.ini.example`: chave documentada com os modos reais e o custo de cada um.
+
+### 7.3 Validação empírica
+- **BC7 vs BC3 (gradiente escuro com ruído, o caso da vinheta):** BC7 **50,7 dB** contra BC3 **40,0 dB** — BC7 é a
+  escolha correta quando se quer economizar VRAM sem blocos visíveis.
+- **Execução real (RX 9070 XT / RADV):** `uncompressed` usa **1216 MB** de imagens; `bc7` usa **512 MB**
+  (−704 MB), com **0 falhas de chamada Vulkan** e **0 mensagens de validação** nos dois casos.
+- **`WT_SDK_SELFTEST=1`:** novo teste `astc_payload_selftest` roda os encoders reais e valida 16 B por bloco 4×4 e
+  o round-trip de cada modo (BC3 44,5 dB / BC7 99,0 dB). O teste foi verificado nos dois sentidos: passa com o
+  payload correto e **falha** (10,6 dB) quando os bytes de BC3 são lidos como BC7.
+- `tests/runtime_selftests.c` era **código morto** (não era compilado por nenhum alvo); passou a ser compilado em
+  `tools/build/build_game.py`, então a suíte roda de fato com `WT_SDK_SELFTEST=1`.

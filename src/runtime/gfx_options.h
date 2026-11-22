@@ -14,6 +14,8 @@ typedef struct {
     int overlay;             /* 1: frame time in the title bar and a "frame-time:" log line every second */
     int shader_skip;         /* shader_wait: 0 hold (a draw waits for its shader or pipeline: the frame is late), 1 skip (near a fight the draw is left out until they are ready; nvn_vk_m4.c skip_on; env WT_VK_NOHOLD wins) */
     int bc7_textures;       /* #54: 1 (default) = textures from `wtbuild textures`' pack where it has them (nvn_gl.c pack_on); env WT_BC7_TEXTURES wins */
+    int astc_recompression; /* [witchtime] 0 uncompressed (RGBA8 default), 2 bc3, 3 bc7; bc1 has no encoder and is resolved to 2 (astc_recompression_note); env WT_VK_ASTC_BC wins */
+    int astc_recompression_note; /* [witchtime] the file asked for bc1: it was resolved to bc3, reported once at load */
     int profile;            /* 0 custom (the keys as written), 1 low: scale, aniso and present are set by the profile (gfx_options.c) */
     int shader_prepare;     /* track V session 14 (appended: older objects keep their offsets): 0 first_run (the game is held at its first frame until every shader of the game's data is prepared, once per GPU + driver), 1 background (as before), 2 off;  env WT_VK_PREPARE wins */
     int aspect_stretch;     /* [Recomps#1] aspect = keep (0, default: the picture keeps its shape, black bars on a wider or taller

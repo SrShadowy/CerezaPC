@@ -1,0 +1,141 @@
+/* CerezaPC nn::hid input recording, replay and anchor timing
+ * Linux First: Pure POSIX / C11, zero <windows.h> leakage.
+ * Budget: <= 350 lines. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "nnhid_internal.h"
+
+static struct {
+    long long poll;
+    int anchor;
+    uint64_t buttons;
+    int lx, ly;
+} *g_play;
+
+static int g_play_count = -1, g_play_pos;
+static FILE *g_rec;
+static long long g_rec_poll, g_rec_mark = -1;
+static uint64_t g_rec_buttons = ~0ull;
+static int g_rec_lx, g_rec_ly;
+static int g_anchor = -1, g_anchor_class = -1, g_anchor_cand = -1, g_anchor_run;
+static long long g_anchor_poll, g_anchor_cand_poll;
+
+static int draw_class(long d) {
+    return (d <= 12) ? 0 : (d <= 60) ? 1 : (d <= 240) ? 2 : 3;
+}
+
+static void anchor_tick(void) {
+    if (g_anchor < 0) {
+        if (!nnhid_mark_seen("movie")) return;
+        g_anchor = 0;
+        g_anchor_poll = g_rec_poll;
+        g_anchor_class = -1;
+        g_anchor_cand = -1;
+        printf("input anchor 0 at poll %lld: opening movie created\n", g_rec_poll);
+        return;
+    }
+    int cls = draw_class(nnhid_frame_draws_seen());
+    if (cls == g_anchor_class) {
+        g_anchor_cand = -1;
+        return;
+    }
+    if (cls != g_anchor_cand) {
+        g_anchor_cand = cls;
+        g_anchor_run = 0;
+        g_anchor_cand_poll = g_rec_poll;
+    }
+    if (++g_anchor_run >= 30) {
+        static const char *const names[4] = {"black", "low", "mid", "high"};
+        g_anchor_class = cls;
+        g_anchor_cand = -1;
+        g_anchor++;
+        g_anchor_poll = g_anchor_cand_poll;
+        printf("input anchor %d at poll %lld: %s (%d draws per frame)\n",
+               g_anchor, g_anchor_poll, names[cls], nnhid_frame_draws_seen());
+    }
+}
+
+void nnhid_record_or_replay(uint64_t *buttons, int *lx, int *ly) {
+    if (g_play_count < 0) {
+        const char *play = getenv("WT_PLAY"), *rec = getenv("WT_REC");
+        g_play_count = 0;
+        FILE *f = play ? fopen(play, "r") : NULL;
+        if (f) {
+            char line[256];
+            int cap = 0;
+            while (fgets(line, sizeof(line), f)) {
+                long long poll;
+                unsigned long long b;
+                int x, y, anchor = -1;
+                if (line[0] == '#') continue;
+                if (sscanf(line, "a %d %lld %llx %d %d", &anchor, &poll, &b, &x, &y) != 5 &&
+                    (anchor = -1, sscanf(line, "%lld %llx %d %d", &poll, &b, &x, &y) != 4)) {
+                    continue;
+                }
+                if (g_play_count == cap) {
+                    cap = cap ? cap * 2 : 1024;
+                    g_play = (void *)realloc(g_play, (size_t)cap * sizeof(*g_play));
+                }
+                g_play[g_play_count].poll = poll;
+                g_play[g_play_count].anchor = anchor;
+                g_play[g_play_count].buttons = b;
+                g_play[g_play_count].lx = x;
+                g_play[g_play_count++].ly = y;
+            }
+            fclose(f);
+            printf("input replay: %d changes from %s\n", g_play_count, play);
+        } else if (play) {
+            printf("input replay: cannot open %s\n", play);
+        }
+        if (!g_play_count) {
+            g_rec = fopen(rec ? rec : "input_last.rec", "w");
+            if (g_rec) {
+                fprintf(g_rec, "# a <anchor> <polls since the anchor> <buttons hex> <lx> <ly>   "
+                               "(see nnhid.c; replay with WT_PLAY=<this file>)\n");
+            }
+        }
+    }
+
+    g_rec_poll++;
+    if (g_rec_mark < 0 && nnhid_mark_seen("movie")) g_rec_mark = g_rec_poll;
+    anchor_tick();
+
+    long long rel = (g_rec_mark < 0) ? g_rec_poll - 1000000 : g_rec_poll - g_rec_mark;
+    long long since = g_rec_poll - g_anchor_poll;
+
+    if (g_play_count > 0) {
+        while (g_play_pos < g_play_count) {
+            int due = (g_play[g_play_pos].anchor < 0)
+                ? (g_play[g_play_pos].poll <= rel)
+                : (g_anchor > g_play[g_play_pos].anchor ||
+                   (g_anchor == g_play[g_play_pos].anchor && since >= g_play[g_play_pos].poll));
+            if (!due) break;
+            if (g_play[g_play_pos].buttons || g_play[g_play_pos].lx || g_play[g_play_pos].ly) {
+                printf("input replay: poll %lld (anchor %d + %lld) buttons %llx stick %d %d\n",
+                       g_rec_poll, g_anchor, since,
+                       (unsigned long long)g_play[g_play_pos].buttons,
+                       g_play[g_play_pos].lx, g_play[g_play_pos].ly);
+            }
+            g_play_pos++;
+        }
+        if (g_play_pos > 0 && (g_play[g_play_pos - 1].anchor >= 0 || g_play[g_play_pos - 1].poll >= 0)) {
+            *buttons = g_play[g_play_pos - 1].buttons;
+            *lx = g_play[g_play_pos - 1].lx;
+            *ly = g_play[g_play_pos - 1].ly;
+        } else {
+            *buttons = 0;
+            *lx = 0;
+            *ly = 0;
+        }
+        return;
+    }
+
+    if (g_rec && g_anchor >= 0 && (*buttons != g_rec_buttons || *lx != g_rec_lx || *ly != g_rec_ly)) {
+        g_rec_buttons = *buttons;
+        g_rec_lx = *lx;
+        g_rec_ly = *ly;
+        fprintf(g_rec, "a %d %lld %llx %d %d\n", g_anchor, since, (unsigned long long)*buttons, *lx, *ly);
+        fflush(g_rec);
+    }
+}

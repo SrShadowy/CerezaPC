@@ -206,6 +206,13 @@ static const char *const k_default_ini =
 ";   Converted textures, Remove sets this to off and gives the space back. A mod's textures are always decoded.\r\n"
 "bc7_textures = on\r\n"
 "\r\n"
+"; astc_recompression = uncompressed | bc3 | bc7      (Vulkan, GPUs without ASTC)\r\n"
+";   uncompressed (default, Best Quality): ASTC textures are decoded to pristine RGBA8, no recompression loss.\r\n"
+";   bc3 / bc7: keep the decoded texture as compressed blocks to save video memory on small GPUs (GTX 1050 2GB);\r\n"
+";   bc7 looks closer to the source than bc3. Either can show blocky edges on dark gradients where the source has\r\n"
+";   fine detail (the title screen's vignette); uncompressed is the faithful one. Applies to textures made after it.\r\n"
+"astc_recompression = uncompressed\r\n"
+"\r\n"
 /* [Recomps#1] finding 147 */
 "; hdr = auto | off | on      (Vulkan)\r\n"
 ";   auto: while HDR is on for the monitor the game is on (Windows' HDR switch; on Linux a Wayland desktop with HDR on),\r\n"
@@ -331,6 +338,12 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         else if (!_stricmp(key, "hdr_peak")) { float v = (float)atof(val); o->hdr_peak = v >= 80.0f && v <= 10000.0f ? v : 0.0f; }      /* [witchtime] auto, or a value out of range */
         else if (!_stricmp(key, "cutscene_fps")) o->cutscene_fps = atoi(val) == 60 ? 60 : 30;      /* [witchtime] */
         else if (!_stricmp(key, "bc7_textures")) o->bc7_textures = !_stricmp(val, "on");      /* #54 */
+        else if (!_stricmp(key, "astc_recompression")) {
+            if (!_stricmp(val, "bc3")) o->astc_recompression = 2;
+            else if (!_stricmp(val, "bc7")) o->astc_recompression = 3;
+            else if (!_stricmp(val, "bc1")) { o->astc_recompression = 2; o->astc_recompression_note = 1; }      /* no BC1 encoder: see the key's note */
+            else o->astc_recompression = 0;
+        }
         else if (!_stricmp(key, "pause_hint")) {}      /* [witchtime] read by pcmenu.c (pcmenu_hint) */
         else if (!_stricmp(key, "discord_presence")) {}      /* [witchtime] read by presence.c */
         else if (!_stricmp(key, "hud_area")) o->hud_centre = !strcmp(val, "16:9");      /* [witchtime] */
@@ -369,6 +382,11 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
     if (o->aspect_ratio != -1.0f && (!(o->aspect_ratio >= 0.25f && o->aspect_ratio <= 8.0f) || fabsf(o->aspect_ratio - 16.0f / 9.0f) < 0.001f)) o->aspect_ratio = 0.0f;
     if (o->aspect_ratio > 0.0f && !getenv("RECOMPS_ASPECT")) { char n[32]; snprintf(n, sizeof n, "%.6f", o->aspect_ratio); _putenv_s("RECOMPS_ASPECT", n); }
     if (o->hud_centre && !getenv("RECOMPS_HUD_CENTRE")) _putenv_s("RECOMPS_HUD_CENTRE", "1");
+    if (getenv("WT_VK_ASTC_BC")) { int v = atoi(getenv("WT_VK_ASTC_BC")); o->astc_recompression = v ? 2 : 0; }
+    if (o->astc_recompression_note) printf("graphics options: WARNING: astc_recompression = bc1 has no encoder here, using bc3 (same 8:1 saving, better quality)\n");
+    if (o->astc_recompression && getenv("WT_VK_ASTC_BC") == NULL)
+        printf("graphics options: astc_recompression = %s: ASTC textures are stored as %s blocks (less VRAM, some recompression loss); uncompressed keeps them pristine\n",
+               o->astc_recompression == 3 ? "bc7" : "bc3", o->astc_recompression == 3 ? "BC7" : "BC3");
     if (getenv("RECOMPS_ASPECT")) printf("graphics options: aspect_ratio %s (the game's screen width / height; experimental, docs/STATUS.md \"Aspect ratios\")\n", getenv("RECOMPS_ASPECT"));
     /* [Recomps#1] frame_rate above 60: switch on the game library's uncapped clock (game_shim_eh.c h_frame_clock), which reads
      * RECOMPS_UNCAP with getenv the first time the game's clock runs (after this, at the first frame).

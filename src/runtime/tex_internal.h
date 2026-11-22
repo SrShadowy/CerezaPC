@@ -40,6 +40,7 @@ typedef struct { uint8_t bits, trits, quints; } AstcEnc;
 typedef struct { const uint8_t *p; int pos, end; } AstcRd;
 typedef struct { int kx[4], ky[4], add[4], count, shift; } AstcPart;
 
+size_t tex_bl_size_padded(int wbytes, int gobs_x, int hrows, int depth, int bh_log2, int bd_log2);
 AstcEnc astc_enc(int level);
 int astc_bit_cost(AstcEnc e, int n);
 void astc_bise(AstcRd *r, AstcEnc e, int n, uint8_t *out_m, uint8_t *out_tq);
