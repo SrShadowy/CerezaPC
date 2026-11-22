@@ -33,6 +33,7 @@ INC_DIRS = [
     "-I", str(SRC / "platform"),
     "-I", str(RUNTIME),
     "-I", str(RUNTIME / "nvn_vk"),
+    "-I", str(RUNTIME / "nvn_gl"),
     "-I", str(GENRT),
     "-I", str(RUNTIME / "third_party"),
     "-I", str(GEN),
@@ -122,6 +123,9 @@ def compile_host_file(src_path: Path, obj_path: Path):
             newest_mtime = max(newest_mtime, sub.stat().st_mtime)
     if src_path.name == "display.c":
         for sub in (src_path.parent / "display").glob("*"):
+            newest_mtime = max(newest_mtime, sub.stat().st_mtime)
+    if src_path.name == "nvn_gl.c":
+        for sub in (src_path.parent / "nvn_gl").glob("*"):
             newest_mtime = max(newest_mtime, sub.stat().st_mtime)
     if obj_path.exists() and obj_path.stat().st_mtime >= newest_mtime:
         return False
