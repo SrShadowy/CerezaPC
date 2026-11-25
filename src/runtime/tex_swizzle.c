@@ -33,8 +33,14 @@ int tex_rule_mip_block_depth_log2(int depth, int bd0) {
     return bd0;
 }
 
-static size_t bl_size(int wbytes, int gobs_x, int hrows, int depth, int bh_log2, int bd_log2) {
-    size_t pitch = gobs_x ? (size_t)gobs_x * 64 : ((size_t)wbytes + 63) / 64 * 64;
+static size_t bl_size(int wbytes, int gobs_x_in, int hrows, int depth, int bw_log2, int bh_log2, int bd_log2) {
+    size_t bw = bw_log2 > 0 && bw_log2 <= 5 ? (size_t)bw_log2 : 0;
+    size_t blk_gobs_x = (size_t)1 << bw;
+    size_t gobs_x = gobs_x_in ? (size_t)gobs_x_in : ((size_t)wbytes + 63) / 64;
+    if (bw > 0 && (gobs_x & (blk_gobs_x - 1))) {
+        gobs_x = (gobs_x + blk_gobs_x - 1) & ~(blk_gobs_x - 1);
+    }
+    size_t pitch = gobs_x * 64;
     size_t rows = 8 << bh_log2;
     size_t slices = (size_t)1 << bd_log2;
     rows = ((size_t)hrows + rows - 1) / rows * rows;
@@ -42,62 +48,96 @@ static size_t bl_size(int wbytes, int gobs_x, int hrows, int depth, int bh_log2,
     return pitch * rows * slices;
 }
 
-size_t tex_bl_size_padded(int wbytes, int gobs_x, int hrows, int depth, int bh_log2, int bd_log2) {
-    return bl_size(wbytes, gobs_x, hrows, depth, bh_log2, bd_log2);
+size_t tex_bl_size_padded(int wbytes, int gobs_x, int hrows, int depth, int bw_log2, int bh_log2, int bd_log2) {
+    return bl_size(wbytes, gobs_x, hrows, depth, bw_log2, bh_log2, bd_log2);
 }
 
 size_t tex_bl_size(int wbytes, int hrows, int depth, int bh_log2, int bd_log2) {
-    return tex_bl_size_padded(wbytes, 0, hrows, depth, bh_log2, bd_log2);
+    return tex_bl_size_padded(wbytes, 0, hrows, depth, 0, bh_log2, bd_log2);
+}
+
+size_t tex_bl_offset_ext(int x, int y, int z, int wbytes, int gobs_x_in, int hrows, int bw_log2, int bh_log2, int bd_log2) {
+    size_t bw = bw_log2 > 0 && bw_log2 <= 5 ? (size_t)bw_log2 : 0;
+    size_t bh = bh_log2 >= 0 && bh_log2 <= 5 ? (size_t)bh_log2 : 0;
+    size_t bd = bd_log2 >= 0 && bd_log2 <= 5 ? (size_t)bd_log2 : 0;
+    size_t blk_gobs_x = (size_t)1 << bw;
+    size_t gobs_x = gobs_x_in ? (size_t)gobs_x_in : ((size_t)wbytes + 63) / 64;
+    if (bw > 0 && (gobs_x & (blk_gobs_x - 1))) {
+        gobs_x = (gobs_x + blk_gobs_x - 1) & ~(blk_gobs_x - 1);
+    }
+    size_t block_bytes = (size_t)512 << (bw + bh + bd);
+    size_t blocks_x = gobs_x >> bw;
+    size_t rob = block_bytes * blocks_x;
+    size_t slice = rob * (((size_t)hrows + (8 << bh) - 1) >> (3 + bh));
+
+    size_t bz = (size_t)z >> bd;
+    size_t gz_in_blk = (size_t)z & (((size_t)1 << bd) - 1);
+    size_t by = (size_t)y >> (3 + bh);
+    size_t gy_in_blk = ((size_t)y >> 3) & (((size_t)1 << bh) - 1);
+    size_t gx = (size_t)x >> 6;
+    size_t bx = gx >> bw;
+    size_t gx_in_blk = gx & (blk_gobs_x - 1);
+
+    size_t block_offset = bz * slice + by * rob + bx * block_bytes;
+    size_t gob_in_blk = (((gz_in_blk << bh) + gy_in_blk) << bw) + gx_in_blk;
+
+    return block_offset + (gob_in_blk << 9) + gob_offset(x & 63, y & 7);
 }
 
 size_t tex_bl_offset(int x, int y, int z, int wbytes, int hrows, int bh_log2, int bd_log2) {
-    size_t gobs_x = ((size_t)wbytes + 63) / 64;
-    size_t block = (size_t)512 << (bh_log2 + bd_log2);
-    size_t rob = block * gobs_x;
-    size_t slice = rob * (((size_t)hrows + (8 << bh_log2) - 1) >> (3 + bh_log2));
-    int gy = y >> 3;
-    return (size_t)(z >> bd_log2) * slice + (size_t)(gy >> bh_log2) * rob + (size_t)(x >> 6) * block
-         + (size_t)(z & ((1 << bd_log2) - 1)) * ((size_t)512 << bh_log2)
-         + (size_t)(gy & ((1 << bh_log2) - 1)) * 512 + gob_offset(x & 63, y & 7);
+    return tex_bl_offset_ext(x, y, z, wbytes, 0, hrows, 0, bh_log2, bd_log2);
 }
 
-static void bl_row(uint8_t *lin, uint8_t *bl, int wbytes, int y, size_t block, int to_linear) {
-    int x = 0;
-    while (x < wbytes) {
-        int n = 16 - (x & 15);
-        if (n > wbytes - x) n = wbytes - x;
-        uint8_t *g = bl + (size_t)(x >> 6) * block + gob_offset(x & 63, y & 7);
-        if (to_linear) {
-            memcpy(lin + x, g, (size_t)n);
-        } else {
-            memcpy(g, lin + x, (size_t)n);
-        }
-        x += n;
-    }
-}
-
-static void bl_copy(void *linear, void *bl, int wbytes, int gobs_x_in, int hrows, int depth, int bh_log2, int bd_log2, int to_linear) {
+static void bl_copy(void *linear, void *bl, int wbytes, int gobs_x_in, int hrows, int depth, int bw_log2, int bh_log2, int bd_log2, int to_linear) {
+    size_t bw = bw_log2 > 0 && bw_log2 <= 5 ? (size_t)bw_log2 : 0;
+    size_t bh = bh_log2 >= 0 && bh_log2 <= 5 ? (size_t)bh_log2 : 0;
+    size_t bd = bd_log2 >= 0 && bd_log2 <= 5 ? (size_t)bd_log2 : 0;
+    size_t blk_gobs_x = (size_t)1 << bw;
     size_t gobs_x = gobs_x_in ? (size_t)gobs_x_in : ((size_t)wbytes + 63) / 64;
-    size_t block = (size_t)512 << (bh_log2 + bd_log2);
-    size_t rob = block * gobs_x;
-    size_t slice = rob * (((size_t)hrows + (8 << bh_log2) - 1) >> (3 + bh_log2));
+    if (bw > 0 && (gobs_x & (blk_gobs_x - 1))) {
+        gobs_x = (gobs_x + blk_gobs_x - 1) & ~(blk_gobs_x - 1);
+    }
+    size_t block_bytes = (size_t)512 << (bw + bh + bd);
+    size_t blocks_x = gobs_x >> bw;
+    size_t rob = block_bytes * blocks_x;
+    size_t slice = rob * (((size_t)hrows + (8 << bh) - 1) >> (3 + bh));
+
     for (int z = 0; z < depth; z++) {
+        size_t bz = (size_t)z >> bd;
+        size_t gz_in_blk = (size_t)z & (((size_t)1 << bd) - 1);
         for (int y = 0; y < hrows; y++) {
-            int gy = y >> 3;
-            uint8_t *b = (uint8_t *)bl + (size_t)(z >> bd_log2) * slice + (size_t)(gy >> bh_log2) * rob
-                       + (size_t)(z & ((1 << bd_log2) - 1)) * ((size_t)512 << bh_log2)
-                       + (size_t)(gy & ((1 << bh_log2) - 1)) * 512;
-            bl_row((uint8_t *)linear + ((size_t)z * hrows + y) * wbytes, b, wbytes, y, block, to_linear);
+            size_t by = (size_t)y >> (3 + bh);
+            size_t gy_in_blk = ((size_t)y >> 3) & (((size_t)1 << bh) - 1);
+            size_t base_row = bz * slice + by * rob + (((gz_in_blk << bh) + gy_in_blk) << (bw + 9));
+            uint8_t *lin_row = (uint8_t *)linear + ((size_t)z * hrows + y) * (size_t)wbytes;
+            int x = 0;
+            while (x < wbytes) {
+                int n = 16 - (x & 15);
+                if (n > wbytes - x) {
+                    n = wbytes - x;
+                }
+                size_t gx = (size_t)x >> 6;
+                size_t bx = gx >> bw;
+                size_t gx_in_blk = gx & (blk_gobs_x - 1);
+                size_t gob_ptr = base_row + bx * block_bytes + (gx_in_blk << 9);
+                uint8_t *g = (uint8_t *)bl + gob_ptr + gob_offset(x & 63, y & 7);
+                if (to_linear) {
+                    memcpy(lin_row + x, g, (size_t)n);
+                } else {
+                    memcpy(g, lin_row + x, (size_t)n);
+                }
+                x += n;
+            }
         }
     }
 }
 
 void tex_bl_to_linear(void *dst, const void *src, int wbytes, int hrows, int depth, int bh_log2, int bd_log2) {
-    bl_copy(dst, (void *)src, wbytes, 0, hrows, depth, bh_log2, bd_log2, 1);
+    bl_copy(dst, (void *)src, wbytes, 0, hrows, depth, 0, bh_log2, bd_log2, 1);
 }
 
 void tex_linear_to_bl(void *dst, const void *src, int wbytes, int hrows, int depth, int bh_log2, int bd_log2) {
-    bl_copy((void *)src, dst, wbytes, 0, hrows, depth, bh_log2, bd_log2, 0);
+    bl_copy((void *)src, dst, wbytes, 0, hrows, depth, 0, bh_log2, bd_log2, 0);
 }
 
 void tex_deswizzle_level(const TexLayout *L, int level, const void *src, void *dst) {
@@ -108,7 +148,8 @@ void tex_deswizzle_level(const TexLayout *L, int level, const void *src, void *d
         }
         return;
     }
-    bl_copy(dst, (void *)src, wbytes, L->lvl_gobs_x[level], L->lvl_hb[level], L->lvl_d[level], L->lvl_bh_log2[level], L->lvl_bd_log2[level], 1);
+    bl_copy(dst, (void *)src, wbytes, L->lvl_gobs_x[level], L->lvl_hb[level], L->lvl_d[level],
+            L->lvl_bw_log2[level], L->lvl_bh_log2[level], L->lvl_bd_log2[level], 1);
 }
 
 void tex_swizzle_level(const TexLayout *L, int level, const void *src, void *dst) {
@@ -119,5 +160,6 @@ void tex_swizzle_level(const TexLayout *L, int level, const void *src, void *dst
         }
         return;
     }
-    bl_copy((void *)src, dst, wbytes, L->lvl_gobs_x[level], L->lvl_hb[level], L->lvl_d[level], L->lvl_bh_log2[level], L->lvl_bd_log2[level], 0);
+    bl_copy((void *)src, dst, wbytes, L->lvl_gobs_x[level], L->lvl_hb[level], L->lvl_d[level],
+            L->lvl_bw_log2[level], L->lvl_bh_log2[level], L->lvl_bd_log2[level], 0);
 }

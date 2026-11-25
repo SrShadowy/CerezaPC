@@ -33,7 +33,7 @@ INC_DIRS = [
     "-I", str(SRC / "platform"),
     "-I", str(RUNTIME),
     "-I", str(RUNTIME / "nvn_vk"),
-    "-I", str(RUNTIME / "nvn_gl"),
+    "-I", str(RUNTIME / "cvk"),
     "-I", str(GENRT),
     "-I", str(RUNTIME / "third_party"),
     "-I", str(GEN),
@@ -54,8 +54,8 @@ HOST_FLAGS = [
 ] + INC_DIRS
 
 HOST_LIBS = [
-    "-L", str(BUILD), "-lgame", f"-Wl,-rpath,$ORIGIN",
-    "-lSDL3", "-lGL", "-lvulkan",
+    "-L", str(BUILD), "-lgame", "-leden_vulkan", f"-Wl,-rpath,$ORIGIN",
+    "-lSDL3", "-lvulkan",
     "-lavformat", "-lavcodec", "-lswscale", "-lswresample", "-lavutil",
     "-lglslang", "-lglslang-default-resource-limits",
     "-ldl", "-lpthread", "-lm",
@@ -222,13 +222,19 @@ def step_game_lib():
 
 
 def step_runtime():
+    eden_so = BUILD / "libeden_vulkan.so"
+    if not eden_so.exists():
+        print("libeden_vulkan.so not found, building Eden Vulkan engine...")
+        run_cmd([str(ROOT / "tools" / "build" / "build_eden.sh")])
+
     OBJ_HOST.mkdir(parents=True, exist_ok=True)
     ignore = {
         "game_shim.c", "game_shim_eh.c", "wt_tables.c", "wt_main.c",
-        "lprof.c", "prof15.c"
+        "lprof.c", "prof15.c", "nvn_gl.c"
     }
     sources = [p for p in RUNTIME.glob("*.c") if p.name not in ignore]
-    sources.append(RUNTIME / "nvn_vk" / "nvn_vk.c")
+    sources.extend(sorted((RUNTIME / "nvn_vk").glob("*.c")))
+    sources.extend(sorted((RUNTIME / "cvk").glob("*.c")))      # cvk: the project's own engine (renderer = cereza)
     sources.append(RUNTIME / "plat_posix.c")
     sources.append(RUNTIME / "plat_audio_sdl.c")
     sources.append(RUNTIME / "sdkdata.c")

@@ -773,7 +773,7 @@ class Fn:
                 if op:
                     return 'v_f1v(%s, %s, %s, %d, %d);' % (V(rd), V(rn), op, sz, fcount())
                 if (u, opc) == (0, 0x12) and not scalar and size < 3:
-                    return 'v_xtn(%s, %s, %d);' % (V(rd), V(rn), size)
+                    return 'v_xtn(%s, %s, %d, %d);' % (V(rd), V(rn), size, q)     # xtn{2}
                 if (u, opc) == (1, 0x12) and not scalar and size < 3:     # sqxtun{2}
                     return 'v_sqxtun(%s, %s, %d, %d);' % (V(rd), V(rn), size, q)
                 if (u, opc) == (1, 0x13) and not scalar and size < 3:     # shll{2} (by element size)

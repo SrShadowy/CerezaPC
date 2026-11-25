@@ -45,8 +45,8 @@ typedef struct {
 /* os_threads & nvn hooks */
 void os_init_event(uint64_t key, int autoclear);
 void os_signal_event(uint64_t key);
-void nvn_gl_start(void *hwnd);
-void nvn_gl_report(FILE *out);
+void nvn_vk_start(void *hwnd);
+void nvn_vk_report(FILE *out);
 void nvn_front_post_present_flush(void);
 void nvn_pf_pace(LONG64 ticks);
 void hitch_init(void);

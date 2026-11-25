@@ -35,7 +35,7 @@ int nvn_c5_selftest(Ctx *c) {
     static const char *const name[5] = {"nvnDeviceGetTextureHandle", "nvnDeviceGetTexelFetchHandle", "nvnDeviceGetImageHandle", "nvnDeviceGetSeparateTextureHandle", "nvnDeviceGetSeparateSamplerHandle"};
     int bad = 0, n = 0;
     for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) for (int k = 0; k < 5; k++) {
-        ImportFn fn = nvn_gl_pick(name[k]);
+        ImportFn fn = nvn_vk_pick(name[k]);
         uint64_t got = 0;
         n++;
         if (fn) {

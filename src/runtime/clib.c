@@ -469,7 +469,16 @@ static void c_fputs(Ctx *c) {
     RET((int64_t)r);
 }
 
+static void c_div(Ctx *c) {
+    int numer = (int)(int32_t)A0;
+    int denom = (int)(int32_t)A1;
+    int quot = denom ? (numer / denom) : 0;
+    int rem = denom ? (numer % denom) : 0;
+    RET((uint64_t)(uint32_t)quot | ((uint64_t)(uint32_t)rem << 32));
+}
+
 static const ImportDef clib_imports[] = {
+    {"div", c_div},
     {"sprintf", c_sprintf}, {"snprintf", c_snprintf}, {"vsnprintf", c_vsnprintf}, {"vsprintf", c_vsprintf}, {"printf", c_printf}, {"fprintf", c_fprintf},
     {"fputs", c_fputs},
     {"sscanf", c_sscanf},

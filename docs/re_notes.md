@@ -67,7 +67,7 @@ Toda constante, offset e abstração funcional descoberta é imediatamente conve
 Durante os testes de execução empírica do jogo, foram isolados e corrigidos 4 gargalos de renderização e reprodução:
 
 1. **Volume do Sistema de Áudio (`nn::audio`)**:
-   - `nnaudio.c`: A verificação de executável identificava apenas o binário legado `witch-time-game`. A adição do executável `cereza-game` e padronização do volume para 100% restabeleceu a reprodução completa do Wwise via SDL3.
+   - `nnaudio.c`: A verificação de executável identificava apenas um nome de binário legado. A adição do executável `cereza-game` e padronização do volume para 100% restabeleceu a reprodução completa do Wwise via SDL3.
 2. **Artefatos de Macroblocks na Vinheta da Tela de Título**:
    - `tex_decode.c`: A recompressão BC3 apresentava dois defeitos em blocos com alfa uniforme (`mx[3] == mn[3]`) e extremidades de cores equivalentes (`c0 == c1`), gerando códigos mapeados incorretamente para preto transparente. Corrigido o algoritmo de codificação e configurado o padrão `WT_VK_ASTC_BC=0` para manter fidelidade RGBA8 nativa.
 3. **Culling / Recorte de Geometria 3D no Driver NVIDIA**:

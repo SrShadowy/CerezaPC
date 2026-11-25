@@ -11,9 +11,10 @@ if str(LAUNCHER_DIR) not in sys.path:
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(1, str(ROOT_DIR))
 
+from PyQt6.QtGui import QFontDatabase
 from PyQt6.QtWidgets import QApplication
 from core.logger import setup_logger, get_logger
-from ui.theme import get_application_stylesheet
+from ui.theme import BODY_FONT_PX, get_application_stylesheet
 from ui.window import MainWindow
 
 
@@ -27,6 +28,12 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("CerezaPC Launcher")
     app.setApplicationDisplayName("CerezaPC")
+    font_file = ROOT_DIR / "src" / "runtime" / "third_party" / "Marcellus-pcmenu.ttf"
+    if QFontDatabase.addApplicationFont(str(font_file)) < 0:
+        logger.warning(f"Fonte Marcellus não carregada ({font_file}); usando serifa do sistema.")
+    base_font = app.font()
+    base_font.setPixelSize(BODY_FONT_PX)
+    app.setFont(base_font)
     app.setStyleSheet(get_application_stylesheet())
 
     logger.debug("Construindo janela principal do Launcher...")

@@ -293,6 +293,6 @@ void display_report(FILE *out) {
         pace_stat_line(out, "fight frames", 1, 0);
     }
     l1_report(out);
-    nvn_gl_report(out);
+    nvn_vk_report(out);
 }
 

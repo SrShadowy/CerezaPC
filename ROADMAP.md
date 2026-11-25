@@ -67,7 +67,15 @@ Planejamento arquitetural e técnico para a implementação do port nativo de **
 ---
 
 ### Fase 4: Camada Gráfica NVN sobre Vulkan 1.3 & Perfil Low-VRAM
-- [x] **Interceptação NVN e Bootstrap Vulkan 1.3**: Renderização direta na janela SDL3.
+- [x] **Reconstrução do Motor Gráfico Vulkan 1.3 Puro (Linux First / Zero OpenGL)**:
+  - Eliminação total e definitiva do legado OpenGL (`nvn_gl.c`) e remoção da dependência `-lGL`.
+  - Reescrita do motor gráfico a partir do zero em unidades modulares limpas (`src/runtime/nvn_vk/`): `nvn_vk_ctx.h`, `nvn_vk_device.c`, `nvn_vk_swapchain.c`, `nvn_vk_tex.c`, `nvn_vk_cmd.c`, `nvn_vk_pipeline.c`, `nvn_vk_bridge.c`.
+  - Renderização dinâmica nativa com **`VK_KHR_dynamic_rendering`** (dispensando `VkRenderPass` e `VkFramebuffer` obsoletos).
+  - Sincronização moderna com **`VK_KHR_synchronization2`** e controle de estado estendido (**Extended Dynamic State**).
+  - Apresentação de swapchain SDL3 de alta fidelidade com escalonamento bilinear em hardware (`vkCmdBlitImage`), garantindo imagens nítidas da resolução interna nativa (720p) para qualquer monitor (1080p, 1440p, 4K).
+- [x] **Tradução Limpa de Vídeo e Texturas**:
+  - Eliminação de hacks destrutivos em texturas R8 (removido `heal_video_plane`), preservando máscaras, vinhetas e gradientes da tela de título.
+  - Decodificação fiel de texturas ASTC para RGBA8 e deswizzling de blocos lineares Tegra direto para staging buffers.
 - [x] **Perfil Low-VRAM**: Mapeamento para transcodificação ASTC -> BC7 para placas de 2 GB (GTX 1050).
 - [x] **Correção de Áudio e Volume Hóspede**: Detecção de `cereza-game` no runtime `nnaudio.c` e volume padrão 100%.
 - [x] **Correção de Artefatos de Vinheta (Macroblocks)**: Correção de bordas e alpha uniforme no decodificador BC3, com fallback ASTC RGBA8 puro (`WT_VK_ASTC_BC=0`).

@@ -77,7 +77,7 @@ shader_prepare = first_run
 ;   custom: every key of this file as written. low: the set measured for a weak or integrated GPU (2026-10-12, Intel
 ;   integrated: 4.2 ms of GPU time per fight frame instead of 9.0): resolution_scale = 0.5, the game's own texture
 ;   filtering, vsync = clock; those keys of the file are then not used. The log says which profile is active.
-profile = auto
+profile = uncompressed
 
 ; aspect = keep | stretch      (Vulkan)
 ;   [Recomps#1] keep: the game's 16:9 picture keeps its shape; a wider or taller window (an ultrawide monitor in
@@ -125,7 +125,7 @@ model_lod = game
 
 ; film_grain = on | off      (Vulkan)
 ;   on: the game's moving noise over the picture. off: a clean picture; the vignette stays. Applies while the game runs.
-film_grain = on
+film_grain = off
 
 ; upscaler = off | fsr3 | fsr3_quality | fsr3_balanced | fsr3_performance | fsr3_ultra_performance      (Vulkan; experimental)
 ;   fsr3: AMD FSR 3.1 as anti-aliasing at the internal resolution: jagged edges, shimmer and the screen-door of fading
@@ -136,12 +136,12 @@ film_grain = on
 ;   across, never below 900p) and FSR 3.1 upscales it to the internal resolution: faster, a little softer. Above 900p only.
 ; upscaler = ... | dlaa | dlss_quality | dlss_balanced | dlss_performance | dlss_ultra_performance      (experimental, untested)
 ;   NVIDIA DLSS in FSR's place at the same scales (dlaa: at the internal resolution). NVIDIA RTX on Windows only, and it
-;   needs your own copy of nvngx_dlss.dll beside witch-time.exe (take it from a game that has DLSS; it is not shipped
+;   needs your own copy of nvngx_dlss.dll beside the game executable (take it from a game that has DLSS; it is not shipped
 ;   here). Without it, or on another GPU, the FSR 3.1 mode of the same name runs instead.
 ; upscaler = ... | fsr4 | fsr4_quality | fsr4_balanced | fsr4_performance | fsr4_ultra_performance      (experimental, untested)
 ;   AMD FSR 4 in FSR 3.1's place at the same scales (fsr4: at the internal resolution). AMD Radeon RX 6000 or newer on
 ;   Windows with Adrenalin 26.10.1 or newer, and it needs your own copies of amd_fidelityfx_loader_vk.dll and
-;   amd_fidelityfx_upscaler_vk.dll beside witch-time.exe (from AMD's FSR SDK 2.4.0 or newer, or a Vulkan game that has
+;   amd_fidelityfx_upscaler_vk.dll beside the game executable (from AMD's FSR SDK 2.4.0 or newer, or a Vulkan game that has
 ;   FSR 4; they are not shipped here; the driver's amdxcffx64.dll is for DirectX 12 and does not work). Without them,
 ;   or on another GPU, the FSR 3.1 mode of the same name runs instead.
 ;   Applies when the PC settings panel closes.
@@ -156,14 +156,14 @@ sharpness = 0
 ; frame_generation = off | on      (Vulkan, Windows; experimental, untested)
 ;   A generated picture is shown between every two frames of the game, so the screen gets twice the game's frame rate.
 ;   It needs an upscaler mode above (any but off: that is where the motion vectors come from), your own DLLs beside
-;   witch-time.exe, and a display that shows twice the game's frame rate (120 Hz for 60 fps) or vsync = off.
+;   the game executable, and a display that shows twice the game's frame rate (120 Hz for 60 fps) or vsync = off.
 ;   Menus, movies and anything without a 3D scene are shown as they are. It adds about half a frame of delay, and the
 ;   HUD can smear on generated pictures. Where it cannot run the game is shown as before and the log says why.
 ;   Applies while the game runs.
 frame_generation = off
 
 ; frame_generator = fsr | dlss      (with frame_generation = on)
-;   Whose frame generation makes the pictures, with your own DLLs beside witch-time.exe:
+;   Whose frame generation makes the pictures, with your own DLLs beside the game executable:
 ;   fsr: AMD's amd_fidelityfx_loader_vk.dll and amd_fidelityfx_framegeneration_vk.dll (FSR SDK 2.4.0 or newer).
 ;   dlss: NVIDIA's nvngx_dlss.dll and nvngx_dlssg.dll from a game that has DLSS frame generation (RTX 40 or newer).
 ;   Applies while the game runs.
@@ -180,12 +180,14 @@ frame_generation_hud = on
 ;   less work for the CPU, and a sharper picture. The launcher makes that folder after a build, about 16 GB: 12 minutes on 4
 ;   cores, roughly 25 on a Steam Deck. off, or a drive without the room: textures are decoded as they appear. Settings,
 ;   Converted textures, Remove sets this to off and gives the space back. A mod's textures are always decoded.
-bc7_textures = on
+bc7_textures = off
 
-; astc_recompression = uncompressed | bc1 | bc3 | bc7      (Vulkan, GPUs without ASTC)
-;   uncompressed (default, Best Quality): ASTC textures are decoded to pristine RGBA8.
-;   bc1 / bc3 / bc7: recompress to save VRAM on low-memory GPUs (e.g. GTX 1050 2GB).
-astc_recompression = bc7
+; astc_recompression = uncompressed | bc3 | bc7      (Vulkan, GPUs without ASTC)
+;   uncompressed (default, Best Quality): ASTC textures are decoded to pristine RGBA8, no recompression loss.
+;   bc3 / bc7: keep the decoded texture as compressed blocks to save video memory on small GPUs (GTX 1050 2GB);
+;   bc7 looks closer to the source than bc3. Either can show blocky edges on dark gradients where the source has
+;   fine detail (the title screen's vignette); uncompressed is the faithful one. Applies to textures made after it.
+astc_recompression = uncompressed
 
 ; hdr = auto | off | on      (Vulkan)
 ;   auto: while HDR is on for the monitor the game is on (Windows' HDR switch; on Linux a Wayland desktop with HDR on),
@@ -220,5 +222,5 @@ discord_presence = on
 
 window_mode = windowed
 target_fps = 60
-vram_profile = auto
+vram_profile = uncompressed
 anisotropic_filtering = 16

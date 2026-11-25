@@ -1,60 +1,14 @@
-"""Lógica de execução de processos, verificação de binários e rotinas de build/QA."""
+"""Verificação de binários, conversão NSO -> ELF e lançamento do jogo."""
 import os
 from pathlib import Path
 import subprocess
 import sys
-from typing import Callable, Optional, Tuple, List
-from PyQt6.QtCore import QObject, QProcess, pyqtSignal
+from typing import Callable, Optional, Tuple
 
+from .launch_options import LaunchOptions, build_launch
 from .logger import get_logger
 
 log = get_logger("Runner")
-
-
-class ScriptProcessRunner(QObject):
-    """Executa scripts bash de forma assíncrona emitindo sinais de stdout e stderr."""
-    stdout_received = pyqtSignal(str)
-    stderr_received = pyqtSignal(str)
-    finished = pyqtSignal(int)
-
-    def __init__(self, parent: Optional[QObject] = None):
-        super().__init__(parent)
-        self.process: Optional[QProcess] = None
-
-    def run_script(self, root_dir: Path, cmd_args: List[str]) -> None:
-        """Inicia um script em segundo plano emitindo saídas em tempo real."""
-        if self.process and self.process.state() == QProcess.ProcessState.Running:
-            log.warning("Encerrando processo anterior em execução antes de iniciar novo script.")
-            self.process.kill()
-
-        self.process = QProcess(self)
-        self.process.readyReadStandardOutput.connect(self._handle_stdout)
-        self.process.readyReadStandardError.connect(self._handle_stderr)
-        self.process.finished.connect(self._handle_finished)
-
-        script_path = str(root_dir / cmd_args[0])
-        args = [script_path] + cmd_args[1:]
-        log.info(f"Executando script assíncrono: bash {' '.join(args)}")
-        self.process.start("bash", args)
-
-    def _handle_stdout(self):
-        if not self.process:
-            return
-        data = self.process.readAllStandardOutput().data().decode("utf-8", errors="replace")
-        self.stdout_received.emit(data)
-
-    def _handle_stderr(self):
-        if not self.process:
-            return
-        data = self.process.readAllStandardError().data().decode("utf-8", errors="replace")
-        self.stderr_received.emit(data)
-
-    def _handle_finished(self, exit_code: int):
-        if exit_code == 0:
-            log.info(f"Processo finalizado com sucesso (código {exit_code}).")
-        else:
-            log.warning(f"Processo finalizado com código de encerramento: {exit_code}")
-        self.finished.emit(exit_code)
 
 
 class GameRunner:
@@ -66,25 +20,26 @@ class GameRunner:
         self.main_elf = self.exefs_dir / "main.elf"
         self.cereza_bin = self.root_dir / "build" / "cereza-game"
         self.romfs_dir = self.root_dir / "targets" / "romfs"
+        self.game_proc: Optional[subprocess.Popen] = None
 
     def check_status(self) -> Tuple[bool, str, bool, str]:
         """Retorna tupla indicando presença dos ELFs e do binário nativo com mensagens."""
         if self.main_elf.exists():
             dump_ok = True
-            dump_msg = "Dump do Jogo: ✅ ELFs prontos em targets/exefs/"
+            dump_msg = "Dump do Jogo: ✔ ELFs prontos em targets/exefs/"
             log.debug(f"Verificação de dump: {self.main_elf} [PRESENTE]")
         else:
             dump_ok = False
-            dump_msg = "Dump do Jogo: ⚠️ ELFs não encontrados. Converta os NSOs."
+            dump_msg = "Dump do Jogo: ✘ ELFs não encontrados. Converta os NSOs."
             log.debug(f"Verificação de dump: {self.main_elf} [AUSENTE]")
 
         if self.cereza_bin.exists():
             bin_ok = True
-            bin_msg = "Binário Nativo: ✅ Pronto para execução (build/cereza-game)!"
+            bin_msg = "Binário Nativo: ✔ Pronto para execução (build/cereza-game)."
             log.debug(f"Verificação de binário: {self.cereza_bin} [PRESENTE]")
         else:
             bin_ok = False
-            bin_msg = "Binário Nativo: ⚪ Aguardando compilação (build/cereza-game)."
+            bin_msg = "Binário Nativo: ✘ Aguardando compilação (build/cereza-game)."
             log.debug(f"Verificação de binário: {self.cereza_bin} [AUSENTE]")
 
         return dump_ok, dump_msg, bin_ok, bin_msg
@@ -131,8 +86,12 @@ class GameRunner:
         log.error(fail_msg)
         return False, fail_msg
 
-    def launch_game(self) -> Tuple[bool, str]:
-        """Inicia o executável nativo cereza-game gravando logs em logs/."""
+    def is_running(self) -> bool:
+        """True enquanto o processo do jogo iniciado por este launcher estiver vivo."""
+        return self.game_proc is not None and self.game_proc.poll() is None
+
+    def launch_game(self, opts: Optional[LaunchOptions] = None) -> Tuple[bool, str]:
+        """Inicia o executável nativo cereza-game (com as opções de lançamento) gravando logs em logs/."""
         log.info("Solicitação de início de jogo recebida.")
         if not self.cereza_bin.exists():
             msg = (
@@ -164,19 +123,24 @@ class GameRunner:
         env["WT_TRACE"] = str(trace_path)
         log.info(f"Configurado WT_TRACE={trace_path}")
 
-        cmd = [str(self.cereza_bin), str(self.main_elf)]
+        game_cmd = [str(self.cereza_bin), str(self.main_elf)]
+        cmd, extra_env = build_launch(opts or LaunchOptions(), game_cmd)
+        env.update(extra_env)
+        for key, value in extra_env.items():
+            log.info(f"Ambiente de lançamento: {key}={value}")
         log.info(f"Disparando subprocesso: {' '.join(cmd)}")
         log.info(f"Redirecionando stdout/stderr do jogo para: {game_log}")
 
         try:
-            log_fp = open(game_log, "w", encoding="utf-8")
-            proc = subprocess.Popen(
-                cmd,
-                cwd=str(self.root_dir),
-                env=env,
-                stdout=log_fp,
-                stderr=subprocess.STDOUT
-            )
+            with open(game_log, "w", encoding="utf-8") as log_fp:
+                proc = subprocess.Popen(
+                    cmd,
+                    cwd=str(self.root_dir),
+                    env=env,
+                    stdout=log_fp,
+                    stderr=subprocess.STDOUT
+                )
+            self.game_proc = proc
             log.info(f"Jogo iniciado com PID: {proc.pid}")
             return True, f"Jogo iniciado com sucesso! PID={proc.pid} | Logs em: {game_log}"
         except Exception as e:

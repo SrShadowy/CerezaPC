@@ -274,8 +274,8 @@ static int b3_main(int argc, char **argv) {
     HANDLE t = CreateThread(NULL, (SIZE_T)1 << 30, guest_main, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
     boot_prof_start(t, g_main_ctx);
     DWORD wr = WaitForSingleObject(t, seconds > 0 ? (DWORD)seconds * 1000 : INFINITE);
-    {   unsigned nvn_gl_held_ms(void);                   /* nvn_gl.c: time the presents were held for shader preparation is not run time */
-        for (unsigned done = 0, h; wr == WAIT_TIMEOUT && (h = nvn_gl_held_ms()) > done + 50; done = h) wr = WaitForSingleObject(t, h - done);
+    {   unsigned nvn_vk_held_ms(void);                   /* nvn_vk: time the presents were held for shader preparation is not run time */
+        for (unsigned done = 0, h; wr == WAIT_TIMEOUT && (h = nvn_vk_held_ms()) > done + 50; done = h) wr = WaitForSingleObject(t, h - done);
     }
     if (wr == WAIT_TIMEOUT) {
         boot_timeout_diag(t, seconds, g_main_ctx);

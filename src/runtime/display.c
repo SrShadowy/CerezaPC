@@ -145,7 +145,7 @@ void display_init(void) {
     CreateThread(NULL, 0, window_thread, NULL, 0, NULL);
 #endif
     while (!g_ready) Sleep(1);
-    nvn_gl_start(g_hwnd);
+    nvn_vk_start(g_hwnd);
     speed_init();
     if (!g_lockstep && !old_pacing()) {
         CreateThread(NULL, 0, vblank_thread, NULL, 0, NULL);

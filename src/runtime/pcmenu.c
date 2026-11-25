@@ -18,8 +18,8 @@
  * Rows with `optional` appear only when graphics.ini has their key (for keys of later builds; a frame-rate cap: one more row,
  * and its live field in gfx_option_set). Anisotropic filtering and the mip bias are fixed (16, -1; gfx_options.c) and have no rows since 2026-11-10.
  * The panel: drawn on the CPU (BGRA) when something changes, text with stb_truetype (third_party/, public domain / MIT) in
- * subsets of Marcellus and Source Sans 3 (SIL OFL 1.1, third_party/OFL-*.txt), embedded with #embed, the pictures from
- * runtime/art the same way; opaque, the whole window: the launcher's look (launcher/ui/witch.rcss). The same drawing
+ * subsets of Marcellus and Source Sans 3 (SIL OFL 1.1, third_party/OFL-*.txt), embedded with #embed;
+ * opaque, the whole window. The same drawing
  * makes the first-start screen (draw_prep) for nvn_vk_draw.c.
  * Some rows are not graphics.ini's: button_prompts, swap_confirm and layout, of controllers.ini, shown by the game when it runs on (prompts.c).
  * A second page, Controls, has the buttons of gameplay by character (docs/RE_NOTES.md section 9): A on a row, then the button
@@ -228,19 +228,17 @@ static void menu_init(void) {                              /* the first opening:
 }
 
 /* ---------------------------------------------------------------- drawing (BGRA, on the CPU) */
-/* The look (the launcher's too, launcher/ui/witch.rcss; the design page in the project files): a pearl ground crossed by an
- * indigo panel on a 22 degree diagonal with a runic stripe on its edge, settings as a staircase of rows stepping down the
- * diagonal, the chosen row a violet glow, a clockwork wheel behind, a dark message band and a pale hint band at the bottom.
- * The in-game panel (2026-11-02, Kevin's ask) is the pearl segment alone, right of the stripe, over the game's picture;
- * nothing of the indigo panel stays but the stripe on its edge (the CPU fallback, which cannot show the game there, fills
- * the left with flat indigo). Everything is laid out for 1280 x 720 and scaled by s = min(W / 1280, H / 720); the rows
+/* The look (the game's own menus): a lighter sheet of paper, its edge wobbling down a 22 degree diagonal over parchment with
+ * teal foliage, settings as a staircase of rows stepping down the diagonal, the chosen row a slate brush stroke, a soft
+ * message wash and the button hints at the bottom. The in-game panel is the sheet alone over the game's picture (the CPU
+ * fallback, which cannot show the game there, shows the parchment on the left). Everything is laid out for 1280 x 720 and scaled by s = min(W / 1280, H / 720); the rows
  * keep to the right edge. */
 static stbtt_fontinfo g_f_head, g_f_ui, g_f_uib;          /* Marcellus (titles); Source Sans 3 Regular and SemiBold */
 static uint8_t *g_px;                                      /* the panel */
 static int g_pw, g_ph, g_rect[4], g_for_w, g_for_h;
-/* A layer: the same size as the panel, premultiplied BGRA, with the box that was drawn in. While g_to is set, put() and
- * put_pre() draw into it instead of the panel; layer_over() composes it onto the panel. The panel's moving parts (the
- * wheels) are drawn each frame between a cached ground and the layers drawn once: the hubs, then the words. */
+/* A layer: the same size as the panel, premultiplied BGRA, with the box that was drawn in. While g_to is set, put()
+ * draws into it instead of the panel; layer_over() composes it onto the panel: the words are drawn once a version over
+ * a cached ground. */
 typedef struct { uint8_t *px; int n, x0, y0, x1, y1; } Layer;              /* n: the pixels allocated */
 static Layer *g_to;
 static void layer_clear(Layer *l) {
@@ -248,7 +246,6 @@ static void layer_clear(Layer *l) {
     else memset(l->px, 0, (size_t)g_pw * g_ph * 4);
     l->x0 = g_pw; l->y0 = g_ph; l->x1 = l->y1 = 0;
 }
-static void layer_free(Layer *l) { free(l->px); l->px = NULL; l->n = 0; }
 static void layer_over(const Layer *l) {
     if (!l->px) return;
     for (int j = l->y0; j < l->y1; j++) for (int i = l->x0; i < l->x1; i++) {
@@ -269,10 +266,7 @@ static void layer_blend(int x, int y, float b, float g, float r, float a) {   /*
 static unsigned g_drawn_ver = ~0u, g_gen;
 static int g_row_y[NROW], g_row_h, g_row_x0[NROW], g_row_x1[NROW], g_val_x0[NROW], g_val_x1[NROW], g_close_r[4];   /* row_x: a row's own span (hover, clicks) */
 typedef struct { uint8_t b, g, r; } Rgb;
-static const Rgb C_PEARL = {242, 237, 238}, C_PEARL_LO = {218, 209, 211}, C_INK = {46, 32, 36}, C_MUTE = {104, 88, 93},
-                 C_INDIGO = {40, 22, 27}, C_INDIGO0 = {28, 15, 18}, C_INDIGO1 = {54, 27, 34}, C_INDIGO2 = {66, 33, 42}, C_STRIPE0 = {72, 33, 43}, C_STRIPE1 = {98, 45, 58},
-                 C_VIOLET = {208, 73, 106}, C_VIOLET0 = {196, 60, 90}, C_LAV = {236, 144, 166}, C_LAV2 = {230, 117, 143}, C_LILAC = {247, 204, 215},
-                 C_WHITE = {255, 255, 255}, C_RED = {75, 51, 229}, C_BAND = {32, 18, 22}, C_FOOT = {222, 212, 214}, C_FOOT_DK = {44, 22, 28};
+static const Rgb C_WHITE = {255, 255, 255}, C_RED = {62, 80, 212};
 #define TAN22 0.4040f                                      /* the diagonal: 22 degrees from the vertical */
 static int fonts_init(void) {
     return stbtt_InitFont(&g_f_head, k_font_head, stbtt_GetFontOffsetForIndex(k_font_head, 0)) &&
@@ -295,26 +289,8 @@ static void put(int x, int y, Rgb c, float a) {
 }
 static Rgb mix(Rgb a, Rgb b, float t) { Rgb c = {(uint8_t)(a.b + (b.b - a.b) * t), (uint8_t)(a.g + (b.g - a.g) * t), (uint8_t)(a.r + (b.r - a.r) * t)}; return c; }
 static void rect(int x, int y, int w, int h, Rgb c, float a) { for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++) put(i, j, c, a); }
-static void hgrad(int x, int y, int w, int h, Rgb a, Rgb b) { for (int i = 0; i < w; i++) rect(x + i, y, 1, h, mix(a, b, (float)i / (w > 1 ? w - 1 : 1)), 1); }
-static void hgrad_a(int x, int y, int w, int h, Rgb a, Rgb b, float a0, float a1) {      /* with the alpha fading too */
+static void hgrad_a(int x, int y, int w, int h, Rgb a, Rgb b, float a0, float a1) {      /* a gradient with the alpha fading too */
     for (int i = 0; i < w; i++) { float t = (float)i / (w > 1 ? w - 1 : 1); rect(x + i, y, 1, h, mix(a, b, t), a0 + (a1 - a0) * t); }
-}
-/* a parallelogram leaning 22 degrees, skewed about its bottom left corner (row j of h is shifted right by (h - j) * TAN22),
- * filled left to right with c0 -> c1 -> c2 (c1 at t1) and the alpha a0 -> a2 */
-static void para(float x, float y, float w, float h, Rgb c0, Rgb c1, Rgb c2, float t1, float a0, float a2) {
-    for (int j = (int)y; j < (int)(y + h); j++) {
-        float off = (y + h - j) * TAN22, x0 = x + off;
-        int i0 = (int)floorf(x0), i1 = (int)ceilf(x0 + w);
-        for (int i = i0; i < i1; i++) {
-            float t = (i + 0.5f - x0) / w, cov = 1;
-            if (t < 0 || t > 1) { cov = t < 0 ? 1 + t * w : 1 - (t - 1) * w; if (cov <= 0) continue; t = t < 0 ? 0 : 1; }      /* the slanted ends smoothed */
-            Rgb c = t < t1 ? mix(c0, c1, t1 > 0 ? t / t1 : 1) : mix(c1, c2, t1 < 1 ? (t - t1) / (1 - t1) : 1);
-            put(i, j, c, (a0 + (a2 - a0) * t) * cov);
-        }
-    }
-}
-static void slant_line(float x_top, int H, float w, Rgb c, float a) {      /* a thin line down the diagonal */
-    for (int j = 0; j < H; j++) { float x = x_top + j * TAN22; int i = (int)floorf(x); float f = x - i; put(i, j, c, a * (1 - f) * w); put(i + 1, j, c, a * f * w); if (w > 1) for (int k = 1; k < (int)w; k++) put(i + k, j, c, a); }
 }
 static void disc(float cx, float cy, float r, Rgb c, float ring) {      /* ring > 0: only the outline */
     for (int y = (int)(cy - r - 1); y <= (int)(cy + r + 1); y++) for (int x = (int)(cx - r - 1); x <= (int)(cx + r + 1); x++) {
@@ -330,217 +306,79 @@ static void soft_disc(float cx, float cy, float r, Rgb c, float a) {     /* a gl
     }
 }
 
-/* ---- the art (runtime/art, made by the design's scripts): 8-bit BMPs whose palette carries alpha in its fourth byte,
- * colours premultiplied. The wheel in the pearl side's grey and in the indigo side's lilac, the two hands, the stripe. ---- */
-typedef struct { int w, h, stride; const uint8_t *pal, *px; int bx0, by0, bx1, by1; } Art;      /* px: the bottom row first, as a BMP is; b: the box with alpha */
-static Art art_load(const unsigned char *b, size_t n) {
-    Art a = {0};
-    if (n < 54 + 1024 || b[0] != 'B' || b[1] != 'M') return a;
-    uint32_t hs = b[14] | b[15] << 8 | b[16] << 16 | (uint32_t)b[17] << 24, off = b[10] | b[11] << 8 | b[12] << 16 | (uint32_t)b[13] << 24;
-    a.w = (int)(b[18] | b[19] << 8 | b[20] << 16 | (uint32_t)b[21] << 24); a.h = (int)(b[22] | b[23] << 8 | b[24] << 16 | (uint32_t)b[25] << 24);
-    a.stride = (a.w + 3) & ~3; a.pal = b + 14 + hs; a.px = b + off;
-    if (a.w <= 0 || a.h <= 0 || off + (size_t)a.stride * a.h > n) a.w = 0;
-    a.bx0 = a.w; a.by0 = a.h; a.bx1 = a.by1 = 0;
-    for (int y = 0; y < a.h; y++) for (int x = 0; x < a.w; x++)
-        if (a.pal[(size_t)a.px[(size_t)(a.h - 1 - y) * a.stride + x] * 4 + 3]) { if (x < a.bx0) a.bx0 = x; if (y < a.by0) a.by0 = y; if (x + 1 > a.bx1) a.bx1 = x + 1; if (y + 1 > a.by1) a.by1 = y + 1; }
-    if (a.bx1 <= a.bx0) a.w = 0;
-    return a;
+/* ---- the look, as the game's own menus: parchment, teal watercolour foliage, slate brush strokes (the panel, the first-start screen, the hint) ---- */
+static const Rgb P_PAPER = {223, 228, 233}, P_PAPER_LO = {213, 217, 224}, P_INK = {80, 79, 91}, P_INK2 = {97, 96, 112}, P_MUTE = {144, 143, 154},
+                 P_SLATE = {127, 104, 88}, P_BRUSH = {126, 101, 81}, P_TEAL = {174, 184, 139}, P_TEAL_D = {150, 154, 95}, P_TRACK = {198, 201, 211};
+static float hash01(unsigned n) { n ^= n >> 16; n *= 0x7feb352dU; n ^= n >> 15; n *= 0x846ca68bU; n ^= n >> 16; return (n & 0xFFFFFF) / 16777216.0f; }
+static float smooth_noise(float x, unsigned seed) {      /* 1D value noise, 0 .. 1 */
+    int i = (int)floorf(x);
+    float f = x - i;
+    f = f * f * (3 - 2 * f);
+    return hash01((unsigned)i * 2654435761u + seed) * (1 - f) + hash01((unsigned)(i + 1) * 2654435761u + seed) * f;
 }
-static void art_texel(const Art *a, int x, int y, float out[4]) {       /* B G R A premultiplied, 0..255; outside: nothing */
-    if (x < 0 || y < 0 || x >= a->w || y >= a->h) { out[0] = out[1] = out[2] = out[3] = 0; return; }
-    const uint8_t *e = a->pal + (size_t)a->px[(size_t)(a->h - 1 - y) * a->stride + x] * 4;
-    out[0] = e[0]; out[1] = e[1]; out[2] = e[2]; out[3] = e[3];
+static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+static void dot(float cx, float cy, float r, Rgb c, float a) {
+    for (int y = (int)(cy - r - 1); y <= (int)(cy + r + 1); y++) for (int x = (int)(cx - r - 1); x <= (int)(cx + r + 1); x++) {
+        float d = sqrtf((x + 0.5f - cx) * (x + 0.5f - cx) + (y + 0.5f - cy) * (y + 0.5f - cy));
+        put(x, y, c, clamp01(r - d + 0.5f) * a);
+    }
 }
-static const uint8_t k_clear[4];
-static inline const uint8_t *art_entry(const Art *a, int x, int y) {    /* the palette entry of a texel; clear outside */
-    if (x < 0 || y < 0 || x >= a->w || y >= a->h) return k_clear;
-    return a->pal + (size_t)a->px[(size_t)(a->h - 1 - y) * a->stride + x] * 4;
+static void leaf(float bx, float by, float len, float deg, Rgb c, float a) {      /* a pointed leaf from its base along deg */
+    float rad = deg * 3.14159265f / 180, co = cosf(rad), si = sinf(rad);
+    for (int y = (int)(by - len); y <= (int)(by + len); y++) for (int x = (int)(bx - len); x <= (int)(bx + len); x++) {
+        float dx = x + 0.5f - bx, dy = y + 0.5f - by, u = dx * co + dy * si, v = -dx * si + dy * co;
+        if (u < 0 || u > len) continue;
+        float half = 0.23f * len * sinf(3.14159265f * u / len);
+        put(x, y, c, clamp01(half - fabsf(v) + 0.5f) * a);
+    }
 }
-static inline void art_sample(const Art *a, float u, float v, float out[4]) {  /* bilinear at source coordinates (u, v) */
-    float fu = u - 0.5f, fv = v - 0.5f;
-    int x = (int)floorf(fu), y = (int)floorf(fv);
-    float fx = fu - x, fy = fv - y;
-    const uint8_t *e00 = art_entry(a, x, y), *e10 = art_entry(a, x + 1, y), *e01 = art_entry(a, x, y + 1), *e11 = art_entry(a, x + 1, y + 1);
-    if (!(e00[3] | e10[3] | e01[3] | e11[3])) { out[3] = 0; return; }   /* nothing here: most of a gear's box, a hand's */
-    float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
-    for (int k = 0; k < 4; k++) out[k] = e00[k] * w00 + e10[k] * w10 + e01[k] * w01 + e11[k] * w11;
+static void vine(float x, float y, float deg, float len, float s, unsigned seed) {      /* a curving stem with leaves on both sides */
+    float ang = deg * 3.14159265f / 180, step = 14 * s;
+    for (int i = 0; i * step < len; i++) {
+        ang += (hash01(seed + i * 7u) * 23 - 9) * 3.14159265f / 180;
+        float nx = x + cosf(ang) * step, ny = y + sinf(ang) * step;
+        for (int k = 0; k < 4; k++) dot(x + (nx - x) * k / 4, y + (ny - y) * k / 4, 2.0f * s, P_TEAL_D, 0.42f);
+        x = nx; y = ny;
+        if (i < 2) continue;
+        float side = (i & 1) ? 1.0f : -1.0f, size = (16 + hash01(seed + i * 13u) * 14) * s;
+        leaf(x, y, size, ang * 180 / 3.14159265f + side * (40 + hash01(seed + i * 17u) * 40), (i & 1) ? P_TEAL : P_TEAL_D, 0.35f + hash01(seed + i * 19u) * 0.25f);
+    }
 }
-static void put_pre(int x, int y, const float c[4], float a) {          /* premultiplied source over the opaque panel */
-    if (x < 0 || y < 0 || x >= g_pw || y >= g_ph) return;
-    if (g_to) { layer_blend(x, y, c[0] * a, c[1] * a, c[2] * a, c[3] * a / 255.0f); return; }
-    uint8_t *p = g_px + ((size_t)y * g_pw + x) * 4;
-    float k = 1 - c[3] * a / 255.0f;
-    p[0] = (uint8_t)(p[0] * k + c[0] * a + 0.5f); p[1] = (uint8_t)(p[1] * k + c[1] * a + 0.5f); p[2] = (uint8_t)(p[2] * k + c[2] * a + 0.5f);
+static void paper_ground(int W, int H, float s) {      /* parchment, watercolour fog in the corners, foliage, a fine grain */
+    for (int y = 0; y < H; y++) rect(0, y, W, 1, mix(P_PAPER, P_PAPER_LO, (float)y / H), 1);
+    soft_disc(0, 0, 420 * s, P_TEAL, 0.50f);
+    soft_disc(0, (float)H, 520 * s, P_TEAL, 0.55f);
+    soft_disc((float)W, 0, 380 * s, P_TEAL, 0.40f);
+    soft_disc((float)W, (float)H, 460 * s, (Rgb){156, 165, 185}, 0.40f);
+    vine(-10 * s, H - 20 * s, -28, 250 * s, s, 301);
+    vine(40 * s, H + 10 * s, -62, 150 * s, s, 407);
+    vine(W + 10 * s, 30 * s, 160, 280 * s, s, 509);
+    vine(330 * s, -10 * s, 70, 80 * s, s, 613);
 }
-/* the picture fitted to the box (x, y, w, h), turned by `deg` about the box's centre, at the opacity `alpha`; on the window,
- * only where x < xmax(y) when clip_top is not NOCLIP (a slanted edge: xmax = clip_top + y * TAN22; it may start left of the window) */
-static float g_ann0, g_ann1;                                /* set: only the ring between these fractions of the box's half is drawn */
-#define NOCLIP (-1e9f)                                         /* clip_top: no slanted edge (a real edge may start left of the window: the opening) */
-#define CLIPPED(c) ((c) > -1e8f)
-static int g_clip_right;                                     /* set: clip_top keeps what is right of the slanted edge instead */
-/* The GPU path (nvn_vk_pcmenu.c, pcmenu_gpu): the ground and the layers are still drawn here, once a version; the moving
- * parts are not drawn but listed as sprites (PcmSprite: the same box, turn, opacity, ring and slanted clip as art_blit's)
- * for the renderer to draw every frame with the art as textures. While g_emit is set, art_blit lists instead of drawing. */
+static void paper_grain(int W, int H) {      /* a fine grain over everything drawn so far */
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) put(x, y, P_INK, (hash01((unsigned)(y * W + x)) - 0.35f) * 0.035f);
+}
+/* a ragged brush stroke from (x, y), w wide at most (frac of it filled), h tall: wobbling edges, a rounded, rougher tip */
+static void brush_bar(float x, float y, float w, float h, float frac, Rgb c, float a, unsigned seed) {
+    float wf = w * frac, r = h / 2, cy = y + r;
+    for (int i = 0; i < (int)wf; i++) {
+        float half = r + (smooth_noise(i / 18.0f, seed) - 0.5f) * 0.22f * h;
+        if (i < r) half *= sqrtf(1 - (r - i) / r * (r - i) / r);
+        if (wf > 2 * r && i > wf - r) half *= sqrtf(1 - (i - (wf - r)) / r * (i - (wf - r)) / r) * (0.85f + 0.3f * smooth_noise(i / 4.0f, seed + 5u));
+        for (int j = (int)floorf(cy - half); j <= (int)ceilf(cy + half); j++) put((int)x + i, j, c, clamp01(fminf(j + 1 - (cy - half), cy + half - j)) * a);
+    }
+}
+
+/* The GPU path's list (pcmenu_gpu_scene): the panel's pieces as sprites for a renderer to draw every frame. */
+#define NOCLIP (-1e9f)                                         /* clip_top: no slanted edge */
 typedef struct {
-    int art;                                               /* pcmenu_art_pixels' id; -1 the hubs layer, -2 the words layer, -3 the ground, -4 a flat pearl */
+    int art;                                               /* -2 the words layer, -3 the ground, -4 a flat pearl */
     float x, y, w, h, deg, alpha, ann0, ann1;
-    float clip_top; int clip_right;                        /* the slanted edge, as art_blit's (NOCLIP: none) */
+    float clip_top; int clip_right;                        /* the slanted edge (NOCLIP: none) */
     float clip2_top; int clip2_right;                      /* a second slanted edge, both kept */
     float y0, y1;                                          /* set (y1 > y0): only this band of rows */
 } PcmSprite;
 static PcmSprite *g_emit; static int g_emit_n, g_emit_max, g_gpu;
-static int art_id(const Art *a);
-static void art_blit(const Art *a, float x, float y, float w, float h, float alpha, float deg, float clip_top) {
-    if (!a->w) return;
-    if (g_emit) {
-        if (g_emit_n < g_emit_max) { PcmSprite e = {art_id(a), x, y, w, h, deg, alpha, g_ann0, g_ann1, clip_top, g_clip_right, NOCLIP, 0, 0, 0}; g_emit[g_emit_n++] = e; }
-        return;
-    }
-    float cx = x + w / 2, cy = y + h / 2, cs = cosf(deg * 3.14159265f / 180), sn = sinf(deg * 3.14159265f / 180), sx = a->w / w, sy = a->h / h;
-    /* the window's box of the picture's alpha box, turned */
-    float bx[2] = {x + a->bx0 / sx, x + a->bx1 / sx}, by[2] = {y + a->by0 / sy, y + a->by1 / sy}, fx0 = 1e9f, fy0 = 1e9f, fx1 = -1e9f, fy1 = -1e9f;
-    for (int k = 0; k < 4; k++) {
-        float dx = bx[k & 1] - cx, dy = by[k >> 1] - cy, rx = cx + dx * cs - dy * sn, ry = cy + dx * sn + dy * cs;
-        if (rx < fx0) fx0 = rx; if (rx > fx1) fx1 = rx; if (ry < fy0) fy0 = ry; if (ry > fy1) fy1 = ry;
-    }
-    int x0 = (int)floorf(fx0) - 1, y0 = (int)floorf(fy0) - 1, x1 = (int)ceilf(fx1) + 1, y1 = (int)ceilf(fy1) + 1;
-    if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > g_pw) x1 = g_pw; if (y1 > g_ph) y1 = g_ph;
-    float r0 = g_ann0 * w / 2, r1 = g_ann1 * w / 2;
-    for (int j = y0; j < y1; j++) {
-        int jx0 = x0, jx1 = x1;
-        if (CLIPPED(clip_top)) { int e = (int)floorf(clip_top + j * TAN22); if (g_clip_right) { if (e > jx0) jx0 = e; } else if (e < jx1) jx1 = e; }
-        for (int i = jx0; i < jx1; i++) {
-            float dx = i + 0.5f - cx, dy = j + 0.5f - cy;
-            if (g_ann1 > 0) { float rr = dx * dx + dy * dy; if (rr < r0 * r0 || rr > r1 * r1) continue; }
-            float u = (dx * cs + dy * sn + w / 2) * sx, v = (-dx * sn + dy * cs + h / 2) * sy, c[4];
-            if (u < 0 || v < 0 || u >= a->w || v >= a->h) continue;
-            art_sample(a, u, v, c);
-            if (c[3] > 0) put_pre(i, j, c, alpha);
-        }
-    }
-}
-/* the runic stripe: the text picture down the slanted band (x_top, w) over the window's height */
-static void stripe_text(const Art *a, float x_top, float w, int H, float alpha) {
-    if (!a->w) return;
-    for (int j = 0; j < H; j++) {
-        float e = x_top + j * TAN22;
-        for (int i = (int)e; i < (int)(e + w) + 1; i++) {
-            float u = (i + 0.5f - e) / w * a->w, v = (float)j / H * a->h, c[4];
-            if (u < 0 || u >= a->w) continue;
-            art_sample(a, u, v, c);
-            if (c[3] > 0) put_pre(i, j, c, alpha);
-        }
-    }
-}
-/* the wheel in the design page's layers: two rings, the base, three gears, the hub; a light set and a dark one */
-static const unsigned char k_wl_ring1[] = {
-#embed "art/wheel-ring1.bmp"
-};
-static const unsigned char k_wl_ring2[] = {
-#embed "art/wheel-ring2.bmp"
-};
-static const unsigned char k_wl_base[] = {
-#embed "art/wheel-base.bmp"
-};
-static const unsigned char k_wl_gear1[] = {
-#embed "art/wheel-gear1.bmp"
-};
-static const unsigned char k_wl_gear2[] = {
-#embed "art/wheel-gear2.bmp"
-};
-static const unsigned char k_wl_gear3[] = {
-#embed "art/wheel-gear3.bmp"
-};
-static const unsigned char k_wl_top[] = {
-#embed "art/wheel-top.bmp"
-};
-static const unsigned char k_wd_ring1[] = {
-#embed "art/wheel-dark-ring1.bmp"
-};
-static const unsigned char k_wd_ring2[] = {
-#embed "art/wheel-dark-ring2.bmp"
-};
-static const unsigned char k_wd_base[] = {
-#embed "art/wheel-dark-base.bmp"
-};
-static const unsigned char k_wd_gear1[] = {
-#embed "art/wheel-dark-gear1.bmp"
-};
-static const unsigned char k_wd_gear2[] = {
-#embed "art/wheel-dark-gear2.bmp"
-};
-static const unsigned char k_wd_gear3[] = {
-#embed "art/wheel-dark-gear3.bmp"
-};
-static const unsigned char k_wd_top[] = {
-#embed "art/wheel-dark-top.bmp"
-};
-static const unsigned char k_art_hand_minute[] = {
-#embed "art/hand-minute.bmp"
-};
-static const unsigned char k_art_hand_hour[] = {
-#embed "art/hand-hour.bmp"
-};
-static const unsigned char k_art_stripe[] = {
-#embed "art/stripe.bmp"
-};
-typedef struct { Art ring1, ring2, base, gear1, gear2, gear3, top; } Wheel;
-static Wheel g_wheel, g_wheel_dark;
-static Art g_hand_minute, g_hand_hour, g_stripe;
-static void art_init(void) {
-    if (g_wheel.base.w) return;
-#define LOAD(dst, src) dst = art_load(src, sizeof src)
-    LOAD(g_wheel.ring1, k_wl_ring1); LOAD(g_wheel.ring2, k_wl_ring2); LOAD(g_wheel.base, k_wl_base); LOAD(g_wheel.top, k_wl_top);
-    LOAD(g_wheel.gear1, k_wl_gear1); LOAD(g_wheel.gear2, k_wl_gear2); LOAD(g_wheel.gear3, k_wl_gear3);
-    LOAD(g_wheel_dark.ring1, k_wd_ring1); LOAD(g_wheel_dark.ring2, k_wd_ring2); LOAD(g_wheel_dark.base, k_wd_base); LOAD(g_wheel_dark.top, k_wd_top);
-    LOAD(g_wheel_dark.gear1, k_wd_gear1); LOAD(g_wheel_dark.gear2, k_wd_gear2); LOAD(g_wheel_dark.gear3, k_wd_gear3);
-#undef LOAD
-    g_hand_minute = art_load(k_art_hand_minute, sizeof k_art_hand_minute); g_hand_hour = art_load(k_art_hand_hour, sizeof k_art_hand_hour);
-    g_stripe = art_load(k_art_stripe, sizeof k_art_stripe);
-}
-static int art_id(const Art *a) {                           /* the art's number for the GPU path: the light wheel's 7 layers, the dark wheel's, the two hands */
-    const Art *k[16] = {&g_wheel.ring1, &g_wheel.ring2, &g_wheel.base, &g_wheel.gear1, &g_wheel.gear2, &g_wheel.gear3, &g_wheel.top,
-                        &g_wheel_dark.ring1, &g_wheel_dark.ring2, &g_wheel_dark.base, &g_wheel_dark.gear1, &g_wheel_dark.gear2, &g_wheel_dark.gear3, &g_wheel_dark.top, &g_hand_minute, &g_hand_hour};
-    for (int i = 0; i < 16; i++) if (k[i] == a) return i;
-    return -3;
-}
-/* the art as premultiplied BGRA, the top row first, for the renderer's textures (malloc'd; NULL: no such art) */
-void *pcmenu_art_pixels(int id, int *w, int *h) {
-    const Art *k[16] = {&g_wheel.ring1, &g_wheel.ring2, &g_wheel.base, &g_wheel.gear1, &g_wheel.gear2, &g_wheel.gear3, &g_wheel.top,
-                        &g_wheel_dark.ring1, &g_wheel_dark.ring2, &g_wheel_dark.base, &g_wheel_dark.gear1, &g_wheel_dark.gear2, &g_wheel_dark.gear3, &g_wheel_dark.top, &g_hand_minute, &g_hand_hour};
-    art_init();
-    if (id == 16) { uint8_t *px = malloc(4); if (px) { px[0] = C_PEARL.b; px[1] = C_PEARL.g; px[2] = C_PEARL.r; px[3] = 255; *w = *h = 1; } return px; }      /* a flat pearl texel (the opening) */
-    if (id < 0 || id >= 16 || !k[id]->w) return NULL;
-    const Art *a = k[id];
-    uint8_t *px = malloc((size_t)a->w * a->h * 4);
-    if (!px) return NULL;
-    for (int y = 0; y < a->h; y++) for (int x = 0; x < a->w; x++) memcpy(px + ((size_t)y * a->w + x) * 4, art_entry(a, x, y), 4);
-    *w = a->w; *h = a->h;
-    return px;
-}
-/* The wheel of radius R at (cx, cy), in three passes, as the launcher's layers: wheel_still draws the base once into the
- * ground; wheel_turn draws, each frame, the rings (once round in 120 s, the inner one the other way in 160 s), the gears
- * (10 s and 14 s, about their own centres) and the hands at this PC's local time; wheel_hub draws the hub (into a layer
- * composed over the moving parts). The gears' centres and size are fractions of the 800 px drawing. */
-static void wheel_still(const Wheel *w, float cx, float cy, float R, float alpha, float clip_top) { art_blit(&w->base, cx - R, cy - R, 2 * R, 2 * R, alpha, 0, clip_top); }
-static void wheel_hub(const Wheel *w, float cx, float cy, float R, float alpha, float clip_top) { art_blit(&w->top, cx - R, cy - R, 2 * R, 2 * R, alpha, 0, clip_top); }
-static void wheel_turn(const Wheel *w, float cx, float cy, float R, float alpha, int hands, float clip_top, double t) {
-    float deg = (float)fmod(t * 3, 360), deg2 = (float)fmod(t * 360 / 160, 360), dg1 = (float)fmod(t * 36, 360), dg2 = (float)fmod(t * 360 / 14, 360);
-    g_ann0 = 0.78f; g_ann1 = 0.985f; art_blit(&w->ring1, cx - R, cy - R, 2 * R, 2 * R, alpha, deg, clip_top);
-    g_ann0 = 0.61f; g_ann1 = 0.73f; art_blit(&w->ring2, cx - R, cy - R, 2 * R, 2 * R, alpha, -deg2, clip_top);
-    g_ann0 = g_ann1 = 0;
-    static const float gc[3][2] = {{0.3726f, 0.3481f}, {0.6274f, 0.6519f}, {0.7254f, 0.4608f}};
-    const Art *g[3] = {&w->gear1, &w->gear2, &w->gear3};
-    float gs = 0.2f * 2 * R;
-    for (int k = 0; k < 3; k++) art_blit(g[k], cx - R + gc[k][0] * 2 * R - gs / 2, cy - R + gc[k][1] * 2 * R - gs / 2, gs, gs, alpha, k == 0 ? -dg1 : dg2, clip_top);
-    if (!hands) return;
-    time_t now = time(NULL);
-    struct tm *tm = localtime(&now);
-    float m = tm ? tm->tm_min + tm->tm_sec / 60.0f : 0, h = tm ? (tm->tm_hour % 12) + m / 60 : 0, hb = 2 * R;      /* the hand pictures are drawn in the wheel's box */
-    art_blit(&g_hand_hour, cx - hb / 2, cy - hb / 2, hb, hb, alpha, h * 30, clip_top);
-    art_blit(&g_hand_minute, cx - hb / 2, cy - hb / 2, hb, hb, alpha, m * 6, clip_top);
-}
-static double anim_t(void) { return (double)(GetTickCount64() % 3600000ull) / 1000.0; }     /* seconds, wrapping each hour (the turns divide an hour) */
 
 /* ---- text ---- */
 static int utf8(const char **s) {
@@ -664,89 +502,78 @@ static float hint_btn(float x, int base, float px, int b, const char *what, Rgb 
             }
         }
     }
-    if (draw) text(&g_f_ui, x + gw + px * 0.4f, base, what, px, text_c, 0);
-    return gw + px * 0.4f + text_w(&g_f_ui, what, px, 0);
+    if (draw) text(&g_f_head, x + gw + px * 0.4f, base, what, px, text_c, 0);
+    return gw + px * 0.4f + text_w(&g_f_head, what, px, 0);
 }
 static void alloc_panel(int pw, int ph) {
     if (pw * ph != g_pw * g_ph) { free(g_px); g_px = malloc((size_t)pw * ph * 4); }
     g_pw = pw; g_ph = ph;
 }
-/* the panel's stage: the pearl ground; left of the slanted edge (x_top at the top of the window) flat indigo, which only
- * the CPU fallback shows (the GPU path clips the ground at the edge and the game's picture is there); the runic stripe
- * and the rules right of the edge */
-static void stage_ground(int W, int H) {
-    for (int y = 0; y < H; y++) rect(0, y, W, 1, mix(C_PEARL, C_PEARL_LO, (float)y / H), 1);
-    soft_disc(W * 0.7f, H * 0.45f, H * 0.9f, C_WHITE, 0.9f);
-}
+/* the panel's stage: the parchment with its foliage; then the sheet right of the slanted edge (x_top at the top of the
+ * window): lighter paper, a wobbling edge, a soft shadow on the parchment; a fine grain over both */
+static void stage_ground(int W, int H, float s) { paper_ground(W, H, s); }
 static void stage_edge(int W, int H, float s, float x_top) {
-    (void)W;
-    for (int j = 0; j < H; j++) { float e = x_top + j * TAN22; int i1 = (int)ceilf(e); if (i1 > 0) rect(0, j, i1, 1, C_INDIGO0, 1); put(i1, j, C_INDIGO0, i1 - e); }
-    for (int j = 0; j < H; j++) { float e = x_top + j * TAN22; hgrad((int)e, j, (int)(40 * s) + 1, 1, C_STRIPE0, C_STRIPE1); }
-    stripe_text(&g_stripe, x_top, 40 * s, H, 1);
-    slant_line(x_top + 50 * s, H, 1, C_INK, 0.35f); slant_line(x_top + 55 * s, H, 1, C_INK, 0.35f);
+    const Rgb sheet = {234, 239, 243};
+    for (int j = 0; j < H; j++) {
+        float e = x_top + j * TAN22 + (smooth_noise(j / (46.0f * s), 77) - 0.5f) * 6 * s;
+        int i0 = (int)ceilf(e);
+        rect(i0, j, W - i0, 1, sheet, 0.94f);
+        put(i0 - 1, j, sheet, i0 - e);
+        for (int k = 1; k < (int)(18 * s); k++) { float f = 1 - k / (18 * s); put(i0 - k, j, P_INK, f * f * 0.16f); }
+    }
+    paper_grain(W, H);
 }
-static void bands(int W, int H, float s, Rgb band_c, float band_a, Rgb foot_c, float foot_a) {
-    rect(0, (int)(H - 126 * s), W, (int)(52 * s), band_c, band_a);
-    for (int j = 0; j < (int)(74 * s); j++) rect(0, (int)(H - 74 * s) + j, W, 1, mix(foot_c, mix(foot_c, C_INK, 0.06f), j / (74 * s)), foot_a);
+static void bands(int W, int H, float s) {      /* the message wash and the rule over the hint buttons */
+    rect(0, (int)(H - 126 * s), W, (int)(52 * s), P_BRUSH, 0.10f);
+    rect(0, (int)(H - 74 * s), W, 1, P_INK, 0.18f);
 }
 static void draw_panel_words(int W, int H, float s);
 static uint8_t *g_pbg; static int g_pbg_w, g_pbg_h; static unsigned g_pbg_ver = ~0u;     /* the panel's ground, once a size */
-static Layer g_hubs, g_words;                                                          /* over the wheels: the hubs, then the words, once a version */
+static Layer g_words;                                                                  /* over the ground: the words, once a version */
 static float scale_of(int W, int H) { float s = (float)W / 1280.0f < (float)H / 720.0f ? (float)W / 1280.0f : (float)H / 720.0f; return s < 0.45f ? 0.45f : s; }
-/* the panel's wheel (centre, radius), behind the rows, right of the slanted edge (edge: its x at the top of the window) */
-static void panel_wheel(int W, float s, float wl[3], float *edge) { wl[0] = W - 300 * s; wl[1] = 360 * s; wl[2] = 360 * s; *edge = 360 * s; }
+static float panel_edge(float s) { return 360 * s; }      /* the slanted edge's x at the top of the window */
 static void draw_panel(int W, int H) {
-    float s = scale_of(W, H), wl[3], edge;
-    art_init();
+    float s = scale_of(W, H);
     alloc_panel(W, H);
     if (!g_px) return;
     g_rect[0] = 0; g_rect[1] = 0; g_rect[2] = W; g_rect[3] = H;
-    panel_wheel(W, s, wl, &edge);
-    const float wl_x = wl[0], wl_y = wl[1], wl_r = wl[2];
     if (g_pbg && (g_pbg_w != W || g_pbg_h != H)) { free(g_pbg); g_pbg = NULL; }
     if (g_pbg && g_pbg_ver == g_ver) {
         memcpy(g_px, g_pbg, (size_t)W * H * 4);
     } else {
         if (!g_pbg) {
-            /* the stage: the ground, the base of the wheel on it, the edge */
-            stage_ground(W, H);
-            g_clip_right = 1; wheel_still(&g_wheel, wl_x, wl_y, wl_r, 0.34f, edge); g_clip_right = 0;
-            stage_edge(W, H, s, edge);
+            /* the stage: the ground, the edge */
+            stage_ground(W, H, s);
+            stage_edge(W, H, s, panel_edge(s));
             g_pbg = malloc((size_t)W * H * 4); g_pbg_w = W; g_pbg_h = H;
             if (g_pbg) memcpy(g_pbg, g_px, (size_t)W * H * 4);
         } else memcpy(g_px, g_pbg, (size_t)W * H * 4);
-        layer_clear(&g_hubs); layer_clear(&g_words);
-        g_to = &g_hubs;
-        g_clip_right = 1; wheel_hub(&g_wheel, wl_x, wl_y, wl_r, 0.34f, edge); g_clip_right = 0;
+        layer_clear(&g_words);
         g_to = &g_words;
         draw_panel_words(W, H, s);
         g_to = NULL;
         g_pbg_ver = g_ver;
     }
-    if (g_gpu) return;                             /* the renderer draws the moving parts and the layers over this ground */
-    double t = anim_t();
-    g_clip_right = 1; wheel_turn(&g_wheel, wl_x, wl_y, wl_r, 0.34f, 0, edge, t); g_clip_right = 0;
-    layer_over(&g_hubs);
+    if (g_gpu) return;                             /* the renderer draws the layers over this ground */
     layer_over(&g_words);
 }
 static void draw_panel_words(int W, int H, float s) {
     int nshow = 0;
     for (int i = 0; i < NROW; i++) nshow += row_on(i);
     /* where you are: the title at the top of the segment, by the stripe */
-    float edge = 360 * s;                                  /* (panel_wheel's) */
+    float edge = panel_edge(s);
     int ty = (int)(40 * s), tx = (int)(edge + 40 * TAN22 * s + 76 * s);
     float ttl = 32 * s;
-    if (g_page) text(&g_f_ui, tx, ty - (int)(14 * s), "PC Settings  \xE2\x80\xBA  Controls", 14 * s, C_VIOLET, 2 * s);
-    text(&g_f_head, tx, ty + (int)(ttl * 0.78f), g_page ? "Controls" : "PC Settings", ttl, C_INK, 0);
-    hgrad_a(tx, ty + (int)(ttl * 1.05f), (int)(190 * s), 1, C_VIOLET, C_VIOLET, 0.5f, 0.1f);
-    text(&g_f_ui, tx, ty + (int)(ttl * 1.05f + 22 * s), g_page ? "Each character keeps a layout." : "The game waits while this is open.", 15 * s, C_MUTE, 1 * s);
+    if (g_page) text(&g_f_head, tx, ty - (int)(14 * s), "PC Settings  \xE2\x80\xBA  Controls", 14 * s, P_SLATE, 2 * s);
+    text(&g_f_head, tx, ty + (int)(ttl * 0.78f), g_page ? "Controls" : "PC Settings", ttl, P_INK, 1.5f * s);
+    text(&g_f_head, tx, ty + (int)(ttl * 1.05f + 22 * s), g_page ? "Each character keeps a layout." : "The game waits while this is open.", 15 * s, P_SLATE, 1 * s);
     /* the rows: a staircase down the diagonal, both ends stepping as the launcher's rows do; the last ends 50 from the edge */
     float band_y = H - 126 * s, top = nshow > 9 ? 136 * s : 200 * s, rowh = 50 * s;
     if (top + nshow * rowh > band_y - 40 * s) rowh = (band_y - 40 * s - top) / nshow;
-    float st = 26 * s, w0 = 460 * s;
+    float st = 26 * s, w0 = 520 * s;
     if (nshow > 1 && st * (nshow - 1) > 200 * s) st = 200 * s / (nshow - 1);
     float x0 = W - 50 * s - w0 - st * (nshow > 1 ? nshow - 1 : 0);
-    float rpx = rowh * 0.46f, vpx = rowh * 0.44f;
+    float rpx = rowh * 0.40f, vpx = rowh * 0.38f;
     g_row_h = (int)rowh;
     int y = (int)top, k = 0;
     for (int i = 0; i < NROW; i++) {
@@ -756,56 +583,62 @@ static void draw_panel_words(int W, int H, float s) {
         float left = x0 + k * st, width = w0;
         g_val_x0[i] = (int)(left + width - 232 * s); g_val_x1[i] = (int)(left + width - 22 * s); g_row_x0[i] = (int)left; g_row_x1[i] = (int)(left + width);
         int sel = i == g_sel, base = y + (int)(rowh * 0.66f);
+        float cy = y + rowh / 2, bx = left + 24 * s;
         if (sel) {
-            para(left, (float)y, width, rowh, C_VIOLET0, C_LAV2, C_LAV, 0.55f, 1, 0.55f);
-            text(&g_f_ui, left + 6 * s, base + (int)(rowh * 0.02f), "\xC2\xBB", rowh * 0.6f, C_WHITE, 0);      /* inside the glow, where white shows */
-        } else hgrad_a((int)left, y + (int)rowh - 1, (int)width, 1, C_INK, C_INK, 0.28f, 0);
-        Rgb tc = g_lock_why[i] ? C_MUTE : sel ? C_WHITE : C_INK;
-        text(&g_f_ui, left + 30 * s, base, row_label(i), rpx, tc, 0.5f * s);
+            brush_bar(left, y + rowh * 0.06f, width, rowh * 0.88f, 1.0f, P_BRUSH, 1, 31u + (unsigned)i);
+            disc(bx, cy, 9 * s, C_WHITE, 0);
+            disc(bx, cy, 3.5f * s, P_BRUSH, 0);
+        } else {
+            hgrad_a((int)left, y + (int)rowh - 1, (int)width, 1, P_INK, P_INK, 0.16f, 0);
+            disc(bx, cy, 8 * s, P_TRACK, 0);
+            disc(bx, cy, 9 * s, P_MUTE, 1.6f * s);
+        }
+        Rgb tc = g_lock_why[i] ? P_MUTE : sel ? C_WHITE : P_INK;
+        text(&g_f_head, left + 46 * s, base, row_label(i), rpx, tc, 0.5f * s);
         const char *v = val_name(i);
-        float vx1 = left + width - 22 * s, vx0 = vx1 - 210 * s, vw = text_w(&g_f_uib, v, vpx, 0);
-        Rgb vc = g_lock_why[i] ? C_MUTE : sel ? C_WHITE : C_VIOLET;
-        text(&g_f_uib, (vx0 + vx1) / 2 - vw / 2, base, v, vpx, vc, 0);
+        float vx1 = left + width - 22 * s, vx0 = vx1 - 210 * s, vw = text_w(&g_f_head, v, vpx, 0);
+        Rgb vc = g_lock_why[i] ? P_MUTE : sel ? C_WHITE : P_SLATE;
+        text(&g_f_head, (vx0 + vx1) / 2 - vw / 2, base, v, vpx, vc, 0);
         if (!g_lock_why[i]) {
-            text_a(&g_f_ui, vx0, base, "\xE2\x80\xB9", vpx * 1.25f, sel ? C_WHITE : C_VIOLET, 0, sel ? 1 : 0.55f);
-            text_a(&g_f_ui, vx1 - text_w(&g_f_ui, "\xE2\x80\xBA", vpx * 1.25f, 0), base, "\xE2\x80\xBA", vpx * 1.25f, sel ? C_WHITE : C_VIOLET, 0, sel ? 1 : 0.55f);
+            text_a(&g_f_head, vx0, base, "\xE2\x80\xB9", vpx * 1.25f, vc, 0, sel ? 1 : 0.6f);
+            text_a(&g_f_head, vx1 - text_w(&g_f_head, "\xE2\x80\xBA", vpx * 1.25f, 0), base, "\xE2\x80\xBA", vpx * 1.25f, vc, 0, sel ? 1 : 0.6f);
         }
         if (row_restart(i)) disc(vx0 - 14 * s, base - rpx * 0.3f, 5 * s, C_RED, 0);
         y += (int)rowh; k++;
     }
     /* the state of the chosen row, under the rows at the right */
     char st_txt[160] = "";
-    Rgb sc = C_INK; int dot = 0;
-    if (g_lock_why[g_sel] == 1) { snprintf(st_txt, sizeof st_txt, "Set by the environment variable %s", k_rows[g_sel].env); sc = C_MUTE; }
-    else if (g_lock_why[g_sel] == 2) { snprintf(st_txt, sizeof st_txt, "Set by profile = low in graphics.ini"); sc = C_MUTE; }
+    Rgb sc = P_INK; int dot = 0;
+    if (g_lock_why[g_sel] == 1) { snprintf(st_txt, sizeof st_txt, "Set by the environment variable %s", k_rows[g_sel].env); sc = P_MUTE; }
+    else if (g_lock_why[g_sel] == 2) { snprintf(st_txt, sizeof st_txt, "Set by profile = low in graphics.ini"); sc = P_MUTE; }
     else if (row_restart(g_sel)) { snprintf(st_txt, sizeof st_txt, "Saved; applies %s", k_rows[g_sel].apply == A_SCALE ? "when this panel closes" : "at the next start"); dot = 1; }
     else if (g_cur[g_sel] != g_start[g_sel]) snprintf(st_txt, sizeof st_txt, "Applied and saved");
     if (st_txt[0]) {
-        float px = 16 * s, w = text_w(&g_f_ui, st_txt, px, 0.5f * s), xr = W - 50 * s - 22 * s;
+        float px = 16 * s, w = text_w(&g_f_head, st_txt, px, 0.5f * s), xr = W - 50 * s - 22 * s;
         int sb = y + (int)(28 * s);
         if (dot) disc(xr - w - 14 * s, sb - px * 0.3f, 5 * s, C_RED, 0);
-        text(&g_f_ui, xr - w, sb, st_txt, px, sc, 0.5f * s);
+        text(&g_f_head, xr - w, sb, st_txt, px, sc, 0.5f * s);
     }
     /* the message band: the chosen row's help, one line when it fits right of the stripe, else two; the hint band: the buttons */
-    bands(W, H, s, C_BAND, 0.78f, C_FOOT, 0.94f);
+    bands(W, H, s);
     const char *help = g_cap >= 0 ? "Press the button for this, on the pad. Esc leaves it as it is." : k_rows[g_sel].help;
-    float hpx = 20 * s, hw = text_w(&g_f_ui, help, hpx, 1.5f * s), bx = edge + (band_y + 26 * s) * TAN22 + 60 * s, bw = W - 40 * s - bx;
-    if (hw <= bw) text(&g_f_ui, bx + (bw - hw) / 2, (int)(band_y + 26 * s + hpx * 0.35f), help, hpx, C_WHITE, 1.5f * s);
+    float hpx = 20 * s, hw = text_w(&g_f_head, help, hpx, 1.5f * s), bx = edge + (band_y + 26 * s) * TAN22 + 60 * s, bw = W - 40 * s - bx;
+    if (hw <= bw) text(&g_f_head, bx + (bw - hw) / 2, (int)(band_y + 26 * s + hpx * 0.35f), help, hpx, P_INK, 1.5f * s);
     else {
         char ln[3][160];
         int n;                                             /* two lines, in smaller type until all of it fits; a narrow window (4:3): three */
-        for (hpx = 17 * s; (n = wrap(&g_f_ui, ln, 3, help, hpx, 1 * s, bw * 0.92f)) > 2 && hpx > 14 * s; hpx -= 0.5f * s) {}
-        for (int l = 0; l < n; l++) { float w = text_w(&g_f_ui, ln[l], hpx, 1 * s); text(&g_f_ui, bx + (bw - w) / 2, (int)(band_y + (n == 1 ? 26 * s : n == 2 ? 17 * s + l * 21 * s : 11 * s + l * 15 * s) + hpx * 0.35f), ln[l], hpx, C_WHITE, 1 * s); }
+        for (hpx = 17 * s; (n = wrap(&g_f_head, ln, 3, help, hpx, 1 * s, bw * 0.92f)) > 2 && hpx > 14 * s; hpx -= 0.5f * s) {}
+        for (int l = 0; l < n; l++) { float w = text_w(&g_f_head, ln[l], hpx, 1 * s); text(&g_f_head, bx + (bw - w) / 2, (int)(band_y + (n == 1 ? 26 * s : n == 2 ? 17 * s + l * 21 * s : 11 * s + l * 15 * s) + hpx * 0.35f), ln[l], hpx, P_INK, 1 * s); }
     }
     int fb = (int)(H - 37 * s + 7 * s);
     float fpx = 20 * s;
-    text(&g_f_ui, edge + fb * TAN22 + 70 * s, fb, "F1  \xC2\xB7  Start + Select", 15 * s, C_MUTE, 1 * s);
+    text(&g_f_head, edge + fb * TAN22 + 70 * s, fb, "F1  \xC2\xB7  Start + Select", 15 * s, P_MUTE, 1 * s);
     const char *close = g_page && !g_direct ? "Back" : "Close";
-    float wc = hint_btn(0, fb, fpx, g_swap ? 1 : 0, "Change", C_INK, C_PEARL, C_INK, 0), wb = hint_btn(0, fb, fpx, g_swap ? 0 : 1, close, C_INK, C_PEARL, C_INK, 0), x = W - 60 * s - wc - 30 * s - wb;
-    hint_btn(x, fb, fpx, g_swap ? 1 : 0, "Change", C_INK, C_PEARL, C_INK, 1);
+    float wc = hint_btn(0, fb, fpx, g_swap ? 1 : 0, "Change", P_BRUSH, C_WHITE, P_INK, 0), wb = hint_btn(0, fb, fpx, g_swap ? 0 : 1, close, P_BRUSH, C_WHITE, P_INK, 0), x = W - 60 * s - wc - 30 * s - wb;
+    hint_btn(x, fb, fpx, g_swap ? 1 : 0, "Change", P_BRUSH, C_WHITE, P_INK, 1);
     x += wc + 30 * s;
     g_close_r[0] = (int)(x - 10 * s); g_close_r[1] = fb - (int)(30 * s); g_close_r[2] = (int)(wb + 20 * s); g_close_r[3] = (int)(44 * s);
-    hint_btn(x, fb, fpx, g_swap ? 0 : 1, close, C_INK, C_PEARL, C_INK, 1);
+    hint_btn(x, fb, fpx, g_swap ? 0 : 1, close, P_BRUSH, C_WHITE, P_INK, 1);
 }
 
 /* The hint: a small slanted bar at the bottom right for a few seconds when the game's pause menu opens (nnfs.c sees it
@@ -815,77 +648,53 @@ static void draw_hint(int W, int H) {
     float s = (float)W / 1920.0f < (float)H / 1080.0f ? (float)W / 1920.0f : (float)H / 1080.0f;
     if (s < 0.45f) s = 0.45f;
     const char *t1 = "PC Settings", *t2 = "F1  \xC2\xB7  Start + Select";
-    float p1 = 24 * s, p2 = 17 * s, w1 = text_w(&g_f_head, t1, p1, 0), w2 = text_w(&g_f_ui, t2, p2, 1 * s);
-    int ph = (int)(78 * s), lean = (int)(ph * TAN22), pw = (int)((w1 > w2 ? w1 : w2) + 64 * s) + lean;
+    float p1 = 24 * s, p2 = 16 * s, w1 = text_w(&g_f_head, t1, p1, 1 * s), w2 = text_w(&g_f_head, t2, p2, 1 * s);
+    int ph = (int)(84 * s), pw = (int)((w1 > w2 ? w1 : w2) + 90 * s);
     alloc_panel(pw, ph);
     if (!g_px) return;
     g_rect[0] = W - pw - (int)(40 * s); g_rect[1] = H - ph - (int)(96 * s); g_rect[2] = pw; g_rect[3] = ph;
-    for (int y = 0; y < ph; y++) rect(0, y, pw, 1, C_PEARL, 1);      /* copied over the game opaque: a pale ground, the slanted bar on it */
-    para(0, 0, (float)(pw - lean - 1), (float)ph, C_INDIGO0, C_INDIGO1, C_INDIGO2, 0.7f, 1, 1);
-    text(&g_f_head, lean + 28 * s, (int)(34 * s), t1, p1, C_WHITE, 0);
-    text(&g_f_ui, lean + 28 * s, (int)(60 * s), t2, p2, C_LILAC, 1 * s);
+    rect(0, 0, pw, ph, P_PAPER, 1);      /* copied over the game opaque: a pale ground, the brush stroke on it */
+    brush_bar(8 * s, 8 * s, pw - 16 * s, ph - 16 * s, 1.0f, P_BRUSH, 1, 5);
+    text(&g_f_head, 38 * s, (int)(40 * s), t1, p1, C_WHITE, 1 * s);
+    text(&g_f_head, 38 * s, (int)(65 * s), t2, p2, P_PAPER, 1 * s);
 }
 
 /* The first-start screen (nvn_vk_draw.c prep_first_hold): the game is held at its first frame while every shader is
  * prepared; the render thread sets the numbers here about ten times a second and copies the panel over the frame. The
- * ground, the wheel and the words are drawn once a size (g_bg) and the numbers over a copy of it. */
+ * ground and the words are drawn once a size (g_bg) and the numbers over a copy of it. */
 static struct { int on, pct, eta, reading; long long done, total; char info[96]; } g_prep;
 static uint8_t *g_bg; static int g_bg_w, g_bg_h;
-static int g_bg_is_thumb;
 
-static int load_bmp_background(uint8_t *px, int W, int H) {
-    const char *paths[] = {
-        "src/resources/thumbnail.bmp",
-        "resources/thumbnail.bmp",
-        "../src/resources/thumbnail.bmp",
-        "launcher/resources/thumbnail.bmp"
-    };
+/* the game's picture (thumbnail.bmp) fitted to the box, its edge a soft, wobbling, ink-darkened blot; 0 if the file is missing */
+static int load_thumb_blot(int dx, int dy, int dw, int dh, float s) {
+    const char *paths[] = {"src/resources/thumbnail.bmp", "resources/thumbnail.bmp", "../src/resources/thumbnail.bmp", "launcher/resources/thumbnail.bmp"};
     FILE *f = NULL;
-    for (int i = 0; i < 4; i++) {
-        f = fopen(paths[i], "rb");
-        if (f) break;
-    }
+    for (int i = 0; i < 4 && !f; i++) f = fopen(paths[i], "rb");
     if (!f) return 0;
     uint8_t hdr[54];
-    if (fread(hdr, 1, 54, f) != 54 || hdr[0] != 'B' || hdr[1] != 'M') {
-        fclose(f);
-        return 0;
-    }
-    uint32_t off = *(uint32_t *)(hdr + 10);
-    int32_t bw = *(int32_t *)(hdr + 18);
-    int32_t bh = *(int32_t *)(hdr + 22);
-    uint16_t bpp = *(uint16_t *)(hdr + 28);
-    if (bw <= 0 || bh <= 0 || bpp != 24) {
-        fclose(f);
-        return 0;
-    }
-    uint32_t stride = (bw * 3 + 3) & ~3;
+    if (fread(hdr, 1, 54, f) != 54 || hdr[0] != 'B' || hdr[1] != 'M') { fclose(f); return 0; }
+    uint32_t off; int32_t bw, bh; uint16_t bpp;
+    memcpy(&off, hdr + 10, 4); memcpy(&bw, hdr + 18, 4); memcpy(&bh, hdr + 22, 4); memcpy(&bpp, hdr + 28, 2);
+    if (bw <= 0 || bh <= 0 || bpp != 24) { fclose(f); return 0; }
+    uint32_t stride = ((uint32_t)bw * 3 + 3) & ~3u;
     uint8_t *raw = malloc((size_t)stride * bh);
-    if (!raw) {
-        fclose(f);
-        return 0;
-    }
+    if (!raw) { fclose(f); return 0; }
     fseek(f, off, SEEK_SET);
-    if (fread(raw, 1, (size_t)stride * bh, f) != (size_t)stride * bh) {
-        free(raw);
-        fclose(f);
-        return 0;
-    }
+    int ok = fread(raw, 1, (size_t)stride * bh, f) == (size_t)stride * bh;
     fclose(f);
-    for (int y = 0; y < H; y++) {
-        int sy = (int)(((long long)y * bh) / H);
-        if (sy >= bh) sy = bh - 1;
-        const uint8_t *src_row = raw + (size_t)(bh - 1 - sy) * stride;
-        uint8_t *dst_row = px + (size_t)y * W * 4;
-        for (int x = 0; x < W; x++) {
-            int sx = (int)(((long long)x * bw) / W);
-            if (sx >= bw) sx = bw - 1;
-            const uint8_t *sp = src_row + sx * 3;
-            dst_row[x * 4 + 0] = sp[0];
-            dst_row[x * 4 + 1] = sp[1];
-            dst_row[x * 4 + 2] = sp[2];
-            dst_row[x * 4 + 3] = 255;
-        }
+    if (!ok) { free(raw); return 0; }
+    float scale = fmaxf((float)dw / bw, (float)dh / bh), rad = 46 * s, cx = dx + dw / 2.0f, cy = dy + dh / 2.0f;
+    for (int y = dy; y < dy + dh; y++) for (int x = dx; x < dx + dw; x++) {
+        float qx = fabsf(x + 0.5f - cx) - (dw / 2.0f - rad), qy = fabsf(y + 0.5f - cy) - (dh / 2.0f - rad);
+        float d = hypotf(fmaxf(qx, 0), fmaxf(qy, 0)) + fminf(fmaxf(qx, qy), 0) - rad;
+        float wobble = 7 * s * (smooth_noise(x / (22 * s), 11) + smooth_noise(y / (22 * s), 23) - 1);
+        float inside = -d - 6 * s - wobble, alpha = clamp01(inside / (10 * s));
+        if (alpha <= 0) continue;
+        int sx = (int)((x - dx) / scale + (bw - dw / scale) / 2), sy = (int)((y - dy) / scale + (bh - dh / scale) / 2);
+        if (sx < 0) sx = 0; if (sx >= bw) sx = bw - 1; if (sy < 0) sy = 0; if (sy >= bh) sy = bh - 1;
+        const uint8_t *sp = raw + (size_t)(bh - 1 - sy) * stride + sx * 3;
+        Rgb px = {sp[0], sp[1], sp[2]};
+        put(x, y, mix(P_INK, px, 0.45f + 0.55f * clamp01(inside / (24 * s))), alpha);
     }
     free(raw);
     return 1;
@@ -893,85 +702,37 @@ static int load_bmp_background(uint8_t *px, int W, int H) {
 
 static void draw_prep(int W, int H) {
     float s = scale_of(W, H);
-    art_init();
     alloc_panel(W, H);
     if (!g_px) return;
     g_rect[0] = 0; g_rect[1] = 0; g_rect[2] = W; g_rect[3] = H;
-    if (g_bg && (g_bg_w != W || g_bg_h != H)) { free(g_bg); g_bg = NULL; g_bg_is_thumb = 0; }
+    if (g_bg && (g_bg_w != W || g_bg_h != H)) { free(g_bg); g_bg = NULL; }
     if (!g_bg) {
-        g_bg_is_thumb = load_bmp_background(g_px, W, H);
-        if (g_bg_is_thumb) {
-            for (int y = (int)(H * 0.40f); y < H; y++) {
-                float a = ((float)y - H * 0.40f) / (H * 0.60f);
-                rect(0, y, W, 1, (Rgb){12, 10, 18}, a * 0.85f);
-            }
-            hgrad_a(0, (int)(30 * s), (int)(560 * s), (int)(44 * s), C_INDIGO0, C_INDIGO, 0.92f, 0);
-            float px = 14 * s, x = 44 * s;
-            int pb = (int)(30 * s + 44 * s * 0.66f);
-            x = text(&g_f_ui, x, pb, "BAYONETTA ORIGINS", px, C_LILAC, 2 * s) + 12 * s;
-            {
-                float r = 4 * s, cx = x + r, cy = pb - px * 0.33f;
-                for (int j = (int)(cy - r - 1); j <= (int)(cy + r + 1); j++) {
-                    for (int i = (int)(cx - r - 1); i <= (int)(cx + r + 1); i++) {
-                        float d = fabsf(i + 0.5f - cx) + fabsf(j + 0.5f - cy);
-                        float a = r - d + 0.5f, b = d - (r - 1.2f * s) + 0.5f;
-                        a = a < b ? a : b;
-                        put(i, j, C_LILAC, a > 1 ? 1 : a);
-                    }
-                }
-                x += 2 * r + 12 * s;
-            }
-            text(&g_f_uib, x, pb, "CEREZA AND THE LOST DEMON", 16 * s, C_WHITE, 1 * s);
-            float ttl = 46 * s;
-            text(&g_f_head, 72 * s, (int)(360 * s + ttl * 0.78f), "Preparing Shaders...", ttl, C_WHITE, 0);
-            hgrad_a((int)(72 * s), (int)(360 * s + ttl * 1.05f), (int)(320 * s), 1, C_LAV, C_LAV, 1, 0.1f);
-            text(&g_f_ui, 72 * s, (int)(572 * s + 14 * s), "FIRST START ONLY  \xC2\xB7  SHADERS ARE CACHED FOR NEXT LAUNCH", 13 * s, C_LILAC, 2 * s);
-            for (int j = 0; j < (int)(50 * s); j++) rect(0, (int)(H - 50 * s) + j, W, 1, (Rgb){8, 6, 12}, 0.92f);
-            text(&g_f_ui, 40 * s, (int)(H - 20 * s), g_prep.info, 14 * s, C_LILAC, 1 * s);
-        } else {
-            const Rgb c_in = {66, 33, 42}, c_mid = {31, 16, 21}, c_out = {20, 9, 12};
-            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
-                float dx = (x + 0.5f - 0.62f * W) / (0.55f * W), dy = (y + 0.5f - 0.48f * H) / (0.7f * H), d = sqrtf(dx * dx + dy * dy);
-                put(x, y, d < 0.55f ? mix(c_in, c_mid, d / 0.55f) : mix(c_mid, c_out, d > 1 ? 1 : (d - 0.55f) / 0.45f), 1);
-            }
-            wheel_still(&g_wheel_dark, 760 * s, 330 * s, 300 * s, 0.75f, NOCLIP);
-            float x_top = W - 200 * s;
-            for (int j = 0; j < H; j++) { float e = x_top + j * TAN22; int i0 = (int)e; for (int i = i0; i < W; i++) put(i, j, mix(C_PEARL, C_PEARL_LO, (float)(i - i0) / (W - x_top)), i == i0 ? 1 - (e - i0) : 1); }
-            for (int j = 0; j < H; j++) { float e = x_top - 40 * s + j * TAN22; hgrad((int)e, j, (int)(40 * s) + 1, 1, C_STRIPE0, C_STRIPE1); }
-            stripe_text(&g_stripe, x_top - 40 * s, 40 * s, H, 1);
-            slant_line(x_top + 18 * s, H, 1, C_LILAC, 0.35f); slant_line(x_top + 23 * s, H, 1, C_LILAC, 0.35f);
-            hgrad_a(0, (int)(30 * s), (int)(420 * s), (int)(44 * s), C_INDIGO0, C_INDIGO, 1, 0);
-            float px = 14 * s, x = 44 * s;
-            int pb = (int)(30 * s + 44 * s * 0.66f);
-            x = text(&g_f_ui, x, pb, "CERESA", px, C_LILAC, 3 * s) + 12 * s;
-            { float r = 4 * s, cx = x + r, cy = pb - px * 0.33f; for (int j = (int)(cy - r - 1); j <= (int)(cy + r + 1); j++) for (int i = (int)(cx - r - 1); i <= (int)(cx + r + 1); i++) { float d = fabsf(i + 0.5f - cx) + fabsf(j + 0.5f - cy), a = r - d + 0.5f, b = d - (r - 1.2f * s) + 0.5f; a = a < b ? a : b; put(i, j, C_LILAC, a > 1 ? 1 : a); } x += 2 * r + 12 * s; }
-            text(&g_f_uib, x, pb, "FIRST START", 22 * s, C_WHITE, 3 * s);
-            float ttl = 54 * s;
-            text(&g_f_head, 72 * s, (int)(150 * s + ttl * 0.78f), "Preparing shaders", ttl, C_WHITE, 0);
-            hgrad_a((int)(72 * s), (int)(150 * s + ttl * 1.05f), (int)(260 * s), 1, C_LAV, C_LAV, 1, 0.1f);
-            text(&g_f_ui, 72 * s, (int)(572 * s + 14 * s), "FIRST START ONLY  \xC2\xB7  CLOSING THE WINDOW KEEPS WHAT IS DONE", 14 * s, C_LILAC, 2 * s);
-            for (int j = 0; j < (int)(74 * s); j++) rect(0, (int)(H - 74 * s) + j, W, 1, mix(C_FOOT_DK, C_INDIGO0, j / (74 * s)), 0.94f);
-            text(&g_f_ui, 60 * s, (int)(H - 30 * s), g_prep.info, 15 * s, C_LILAC, 1 * s);
-            layer_clear(&g_hubs); g_to = &g_hubs; wheel_hub(&g_wheel_dark, 760 * s, 330 * s, 300 * s, 0.75f, NOCLIP); g_to = NULL;
-        }
+        paper_ground(W, H, s);
+        paper_grain(W, H);
+        load_thumb_blot((int)(W * 0.52f), (int)(H * 0.13f), (int)(W * 0.40f), (int)(H * 0.58f), s);
+        text(&g_f_head, 72 * s, (int)(78 * s), "BAYONETTA ORIGINS", 14 * s, P_SLATE, 3 * s);
+        text(&g_f_head, 72 * s, (int)(190 * s), "Preparing shaders", 58 * s, P_INK, 1 * s);
+        text(&g_f_head, 72 * s, (int)(232 * s), "First start only \xC2\xB7 shaders are cached for the next launch.", 18 * s, P_SLATE, 0.8f * s);
+        text(&g_f_head, 72 * s, (int)(588 * s), "Closing the window keeps what is done.", 15 * s, P_MUTE, 0.8f * s);
+        rect((int)(72 * s), (int)(H - 72 * s), (int)(W - 144 * s), 1, P_TRACK, 1);
+        text(&g_f_head, W - 72 * s - text_w(&g_f_head, g_prep.info, 15 * s, 1 * s), (int)(H - 30 * s), g_prep.info, 15 * s, P_INK2, 1 * s);
         g_bg = malloc((size_t)W * H * 4); g_bg_w = W; g_bg_h = H;
         if (g_bg) memcpy(g_bg, g_px, (size_t)W * H * 4);
     } else memcpy(g_px, g_bg, (size_t)W * H * 4);
-    if (!g_gpu && !g_bg_is_thumb) { wheel_turn(&g_wheel_dark, 760 * s, 330 * s, 300 * s, 0.75f, 1, NOCLIP, anim_t()); layer_over(&g_hubs); }
     char t[64];
-    float big = 84 * s, x = 72 * s;
-    int pb = (int)(430 * s + big * 0.78f);
+    float big = 96 * s, x = 72 * s;
+    int pb = (int)(480 * s);
     snprintf(t, sizeof t, "%d", g_prep.pct);
-    x = text(&g_f_head, x, pb, t, big, C_WHITE, 0);
-    x = text(&g_f_head, x + 2 * s, pb, "%", 36 * s, C_LILAC, 0) + 18 * s;
+    x = text(&g_f_head, x, pb, t, big, P_INK, 0);
+    x = text(&g_f_head, x + 2 * s, pb, "%", 38 * s, P_SLATE, 0) + 20 * s;
     if (g_prep.reading) snprintf(t, sizeof t, "reading shader archives...");
     else snprintf(t, sizeof t, "%lld of %lld stages", g_prep.done, g_prep.total);
-    text(&g_f_ui, x, pb - (int)(24 * s), t, 18 * s, C_LILAC, 1 * s);
+    text(&g_f_head, x, pb - (int)(30 * s), t, 18 * s, P_INK2, 1 * s);
     if (g_prep.eta >= 0) snprintf(t, sizeof t, "about %d:%02d left", g_prep.eta / 60, g_prep.eta % 60); else snprintf(t, sizeof t, "estimating time left...");
-    text(&g_f_ui, x, pb, t, 18 * s, C_LILAC, 1 * s);
-    para(72 * s, 548 * s, 560 * s, 10 * s, C_LILAC, C_LILAC, C_LILAC, 0.5f, 0.18f, 0.18f);
+    text(&g_f_head, x, pb, t, 18 * s, P_INK2, 1 * s);
+    brush_bar(72 * s, 520 * s, 560 * s, 16 * s, 1.0f, P_TRACK, 0.8f, 41);
     float f = g_prep.pct / 100.0f;
-    if (f > 0.005f) para(72 * s, 548 * s, 560 * s * f, 10 * s, C_VIOLET0, C_LAV2, C_LAV, 0.6f, 1, 1);
+    if (f > 0.005f) brush_bar(72 * s, 520 * s, 560 * s, 16 * s, f < 0.06f ? 0.06f : f, P_BRUSH, 1, 41);
 }
 /* the render thread (nvn_vk_draw.c): the first-start screen's numbers; reading: the game data is still being read */
 void pcmenu_prep_show(int pct, long long done, long long total, int eta, int reading, const char *info) {
@@ -985,7 +746,7 @@ void pcmenu_prep_show(int pct, long long done, long long total, int eta, int rea
 void pcmenu_prep_hide(void) {
     AcquireSRWLockExclusive(&g_lock);
     g_prep.on = 0; g_ver++;
-    free(g_bg); g_bg = NULL; g_bg_is_thumb = 0; layer_free(&g_hubs);
+    free(g_bg); g_bg = NULL;
     ReleaseSRWLockExclusive(&g_lock);
 }
 static int hint_on(void) {
@@ -1022,17 +783,12 @@ int pcmenu_settled(void) { return pcmenu_kind() != 1 || (!g_close_at && GetTickC
 int pcmenu_visible(void) { return pcmenu_kind() != 0; }
 int pcmenu_panel_size(int W, int H, int r[4], unsigned *gen) {
     static int drawn_kind = -1;
-    static ULONGLONG drawn_at;
     int kind = pcmenu_kind();
     if (!kind) return 0;
     AcquireSRWLockExclusive(&g_lock);
-    static ULONGLONG took = 33;
-    ULONGLONG now = GetTickCount64();
-    int turn = !g_gpu && (kind == 1 || kind == 3) && now - drawn_at >= (took > 33 ? took : 33);     /* the wheel turns: up to 30 frames a second, never more than half a core (the GPU path turns it every frame) */
-    if (g_drawn_ver != g_ver || g_for_w != W || g_for_h != H || drawn_kind != kind || turn) {
+    if (g_drawn_ver != g_ver || g_for_w != W || g_for_h != H || drawn_kind != kind) {
         if (kind == 1) draw_panel(W, H); else if (kind == 3) draw_prep(W, H); else draw_hint(W, H);
-        g_drawn_ver = g_ver; g_for_w = W; g_for_h = H; drawn_kind = kind; g_gen++; drawn_at = now;
-        took = GetTickCount64() - now;
+        g_drawn_ver = g_ver; g_for_w = W; g_for_h = H; drawn_kind = kind; g_gen++;
     }
     memcpy(r, g_rect, sizeof g_rect); *gen = g_gen;
     ReleaseSRWLockExclusive(&g_lock);
@@ -1044,10 +800,9 @@ void pcmenu_panel_read(void *dst, int w, int h) {
     ReleaseSRWLockExclusive(&g_lock);
 }
 int pcmenu_take_work(void) { InterlockedExchange(&g_job, 0); return (int)InterlockedExchange(&g_work, 0); }
-/* The GPU path (nvn_vk_pcmenu.c): on, the panel and the first-start screen stop composing their moving parts here; the
- * renderer draws them every frame from pcmenu_gpu_scene over the ground it copies, with the layers (pcmenu_layer_read:
- * 1 the hubs, 2 the words; premultiplied BGRA of the panel's size, drawn once a version) between. Changing the mode draws
- * the panel again. */
+/* The GPU path: on, the panel stops composing its layers here; a renderer draws them from pcmenu_gpu_scene over the
+ * ground it copies, with the words layer (pcmenu_layer_read 2; premultiplied BGRA of the panel's size, drawn once a
+ * version). Changing the mode draws the panel again. */
 void pcmenu_gpu(int on) {
     AcquireSRWLockExclusive(&g_lock);
     if (g_gpu != (on != 0)) { g_gpu = on != 0; g_drawn_ver = ~0u; free(g_pbg); g_pbg = NULL; }
@@ -1060,40 +815,27 @@ static void emit(int art, float x, float y, float w, float h, float alpha, float
     g_emit[g_emit_n++] = e;
 }
 /* The sprites to draw for the window (W, H) now, in order. The first-start screen, and the panel when the renderer cannot
- * start from the game's picture (over_game in): over the ground it copied, the wheel's moving parts with the hubs and the
- * words between (*over_game = 0). The panel otherwise (*over_game = 1): the segment as sprites over the game's picture,
- * clipped at its slanted edge, so the game shows left of it; while it opens (PCM_OPEN_MS) it slides in from the right
- * with its wheel, and the rows step in from the right one after another; closing (PCM_CLOSE_MS) slides it out, together. */
+ * start from the game's picture (over_game in): over the ground it copied, the words (*over_game = 0). The panel otherwise (*over_game = 1): the segment as sprites over the game's picture,
+ * clipped at its slanted edge, so the game shows left of it; while it opens (PCM_OPEN_MS) it slides in from the right,
+ * and the rows step in from the right one after another; closing (PCM_CLOSE_MS) slides it out, together. */
 int pcmenu_gpu_scene(int W, int H, PcmSprite *out, int max, int *over_game) {
     int kind = pcmenu_kind(), can = *over_game;
     *over_game = 0;
     if (kind != 1 && kind != 3) return 0;
     AcquireSRWLockExclusive(&g_lock);
     float s = scale_of(W, H);
-    double t = anim_t();
     ULONGLONG now = GetTickCount64();
     g_emit = out; g_emit_n = 0; g_emit_max = max;
-    PcmSprite hubs = {-1, 0, 0, (float)W, (float)H, 0, 1, 0, 0, NOCLIP, 0, NOCLIP, 0, 0, 0}, words = hubs;
-    words.art = -2;
-    if (kind == 3) {
-        if (!g_bg_is_thumb) {
-            wheel_turn(&g_wheel_dark, 760 * s, 330 * s, 300 * s, 0.75f, 1, NOCLIP, t);
-            if (g_emit_n < max) out[g_emit_n++] = hubs;
-        }
-    } else {
-        float wl[3], edge;
-        panel_wheel(W, s, wl, &edge);
+    PcmSprite words = {-2, 0, 0, (float)W, (float)H, 0, 1, 0, 0, NOCLIP, 0, NOCLIP, 0, 0, 0};
+    if (kind == 1) {
+        float edge = panel_edge(s);
         if (!can) {
-            g_clip_right = 1; wheel_turn(&g_wheel, wl[0], wl[1], wl[2], 0.34f, 0, edge, t); g_clip_right = 0;
-            if (g_emit_n < max) out[g_emit_n++] = hubs;
             if (g_emit_n < max) out[g_emit_n++] = words;
         } else {
             *over_game = 1;
             float open = g_close_at ? 1 - ease_out((float)(now - g_close_at) / PCM_CLOSE_MS) : ease_out((float)(now - g_open_at) / PCM_OPEN_MS);      /* 0 away .. 1 in place */
             float dx = (1 - open) * (W - edge), ex = edge + dx, fw = (float)W, fh = (float)H;
             emit(-3, dx, 0, fw, fh, 1, ex, 1, NOCLIP, 0, 0, 0);
-            g_clip_right = 1; wheel_turn(&g_wheel, wl[0] + dx, wl[1], wl[2], 0.34f, 0, ex, t); g_clip_right = 0;
-            emit(-1, dx, 0, fw, fh, 1, ex, 1, NOCLIP, 0, 0, 0);
             if (open >= 1 && !g_close_at) emit(-2, 0, 0, fw, fh, 1, edge, 1, NOCLIP, 0, 0, 0);
             else {                                 /* the rows one after another from the right, within the segment; the rest with it */
                 float rows_top = fh, rows_bot = 0;
@@ -1119,7 +861,7 @@ int pcmenu_gpu_scene(int W, int H, PcmSprite *out, int max, int *over_game) {
     return n;
 }
 int pcmenu_layer_read(int which, void *dst, int w, int h) {          /* the layer's pixels (w x h, the panel's size): 0 when there are none */
-    const Layer *l = which == 1 ? &g_hubs : which == 2 ? &g_words : NULL;
+    const Layer *l = which == 2 ? &g_words : NULL;
     int ok = 0;
     AcquireSRWLockExclusive(&g_lock);
     if (l && l->px && w == g_pw && h == g_ph && l->n == w * h && l->x1 > l->x0) { memcpy(dst, l->px, (size_t)w * h * 4); ok = 1; }

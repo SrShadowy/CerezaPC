@@ -177,6 +177,7 @@ int tex_layout(TexLayout *L, int target, int nf, int width, int height, int dept
     L->levels = levels > 0 ? (levels < maxl ? levels : maxl) : 1;
     L->bh_log2 = packaged_bh_log2 >= 0 ? packaged_bh_log2 : (L->is3d ? 0 : tex_rule_block_height_log2((L->height + L->bh - 1) / L->bh));
     L->bd_log2 = L->is3d ? tex_rule_block_depth_log2(L->depth) : 0;
+    L->bw_log2 = packaged_bw_log2 > 0 && packaged_bw_log2 <= 5 ? packaged_bw_log2 : 0;
     size_t offset = 0;
     for (int l = 0; l < L->levels; l++) {
         int w = mipdim(L->width, l), h = mipdim(L->height, l), d = L->is3d ? mipdim(L->depth, l) : 1;
@@ -186,19 +187,22 @@ int tex_layout(TexLayout *L, int target, int nf, int width, int height, int dept
         int bh = tex_rule_mip_block_height_log2(hb, L->bh_log2);
         int bd = L->is3d ? tex_rule_mip_block_depth_log2(d, L->bd_log2) : 0;
         L->lvl_bh_log2[l] = bh; L->lvl_bd_log2[l] = bd;
-        int gw = ((size_t)wb * L->bpb + 63) / 64;
-        if (packaged_bw_log2 > 0) {
-            int block_gobs = 1 << packaged_bw_log2;
-            if (gw >= block_gobs) gw = (gw + block_gobs - 1) / block_gobs * block_gobs;
-            L->lvl_gobs_x[l] = gw;
+        int gobs = ((size_t)wb * L->bpb + 63) / 64;
+        int bw = L->bw_log2;
+        if (bw > 0 && gobs >= (1 << bw)) {
+            L->lvl_bw_log2[l] = bw;
+            L->lvl_gobs_x[l] = (gobs + (1 << bw) - 1) / (1 << bw) * (1 << bw);
+        } else {
+            L->lvl_bw_log2[l] = 0;
+            L->lvl_gobs_x[l] = 0;
         }
-        size_t sz = tex_bl_size_padded(wb * L->bpb, L->lvl_gobs_x[l], hb, d, bh, bd);
+        size_t sz = tex_bl_size_padded(wb * L->bpb, L->lvl_gobs_x[l], hb, d, L->lvl_bw_log2[l], bh, bd);
         L->lvl_offset[l] = offset; L->lvl_size[l] = sz;
         L->lvl_linear_size[l] = (size_t)wb * L->bpb * hb * d;
         offset += sz;
     }
     L->layer_size = offset;
-    size_t blk = (size_t)512 << (L->bh_log2 + L->bd_log2);
+    size_t blk = (size_t)512 << (L->bh_log2 + L->bd_log2 + (L->lvl_gobs_x[0] ? L->bw_log2 : 0));
     L->layer_stride = (offset + blk - 1) / blk * blk;
     L->size = L->layer_stride * (size_t)L->layers;
     L->data_size = L->layers == 1 ? L->layer_size : L->size;

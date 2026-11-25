@@ -1,73 +1,115 @@
-"""Componentes visuais reutilizáveis para o Launcher CerezaPC."""
-from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QFont
+"""Componentes visuais reutilizáveis (tema livro de histórias) para o Launcher CerezaPC."""
+from html import escape
+from pathlib import Path
+from PyQt6.QtCore import Qt, QSize, QRectF
+from PyQt6.QtGui import QImageReader, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGroupBox, QTextEdit, QComboBox
+    QWidget, QVBoxLayout, QLabel, QGroupBox, QTextEdit, QComboBox
 )
+from .brush import spaced_font
 from .theme import THEME_COLORS
 
-
 class HeaderWidget(QWidget):
-    """Cabeçalho visual com o título e subtítulo do projeto."""
+    """Título do jogo no alto do menu lateral, em letras espaçadas como na tela de título."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 10)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 0, 0, 0)
+        layout.setSpacing(0)
 
-        vbox = QVBoxLayout()
-        title_label = QLabel("Bayonetta Origins: Cereza and the Lost Demon")
-        title_font = QFont()
-        title_font.setPointSize(16)
-        title_font.setBold(True)
-        title_label.setFont(title_font)
-        title_label.setStyleSheet(f"color: {THEME_COLORS['accent_rose']};")
+        series = QLabel("BAYONETTA ORIGINS")
+        series.setFont(spaced_font(self.font(), 3.0, 13))
+        series.setStyleSheet(f"color: {THEME_COLORS['heading']};")
 
-        sub_label = QLabel("PC Native Port (Vulkan 1.3 / SDL3)")
-        sub_label.setStyleSheet(f"color: {THEME_COLORS['text_muted']}; font-style: italic;")
+        title = QLabel("Cereza")
+        title.setFont(spaced_font(self.font(), 2.0, 40))
+        title.setStyleSheet(f"color: {THEME_COLORS['ink']};")
 
-        vbox.addWidget(title_label)
-        vbox.addWidget(sub_label)
-        layout.addLayout(vbox)
-        layout.addStretch()
+        sub = QLabel("and the Lost Demon")
+        sub.setFont(spaced_font(self.font(), 1.5, 19))
+        sub.setStyleSheet(f"color: {THEME_COLORS['text_secondary']};")
+
+        edition = QLabel("edição para PC · Vulkan 1.3")
+        edition.setFont(spaced_font(self.font(), 1.0, 13))
+        edition.setStyleSheet(f"color: {THEME_COLORS['text_muted']};")
+
+        for widget in (series, title, sub, edition):
+            layout.addWidget(widget)
+
+
+class CoverWidget(QLabel):
+    """Ilustração da capa com cantos suaves, se a imagem local existir (arquivo fora do git)."""
+
+    def __init__(self, image_path: Path, height: int = 200, parent=None):
+        super().__init__(parent)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        if not image_path.exists():
+            self.hide()
+            return
+        reader = QImageReader(str(image_path))
+        size = reader.size()
+        if size.isValid():
+            reader.setScaledSize(QSize(int(height * size.width() / size.height()), height))
+        image = reader.read()
+        if image.isNull():
+            self.hide()
+            return
+        self.setPixmap(self._rounded(QPixmap.fromImage(image), 16))
+
+    @staticmethod
+    def _rounded(src: QPixmap, radius: int) -> QPixmap:
+        out = QPixmap(src.size())
+        out.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(out)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(src.rect()), radius, radius)
+        painter.setClipPath(clip)
+        painter.drawPixmap(0, 0, src)
+        painter.end()
+        return out
 
 
 class StatusCard(QGroupBox):
     """Cartão de estado da instalação e binários."""
 
-    def __init__(self, title="Estado da Instalação", parent=None):
+    def __init__(self, title="Estado do Reino", parent=None):
         super().__init__(title, parent)
         layout = QVBoxLayout(self)
         layout.setSpacing(6)
 
-        self.lbl_dump = QLabel("Dump do Jogo: Verificando...")
-        self.lbl_bin = QLabel("Binário Nativo: Verificando...")
-
+        self.lbl_dump = QLabel("Dump do Jogo: verificando...")
+        self.lbl_bin = QLabel("Binário Nativo: verificando...")
         layout.addWidget(self.lbl_dump)
         layout.addWidget(self.lbl_bin)
 
     def set_dump_status(self, ok: bool, message: str):
-        color = THEME_COLORS["status_ok"] if ok else THEME_COLORS["status_warn"]
-        self.lbl_dump.setText(message)
-        self.lbl_dump.setStyleSheet(f"color: {color};")
+        self._style(self.lbl_dump, ok, message)
 
     def set_bin_status(self, ok: bool, message: str):
-        color = THEME_COLORS["status_ok"] if ok else THEME_COLORS["text_muted"]
-        self.lbl_bin.setText(message)
-        self.lbl_bin.setStyleSheet(f"color: {color};")
+        self._style(self.lbl_bin, ok, message)
+
+    @staticmethod
+    def _style(label: QLabel, ok: bool, message: str):
+        label.setText(message)
+        if ok:
+            label.setStyleSheet(f"color: {THEME_COLORS['status_ok']};")
+        else:
+            label.setStyleSheet(f"color: {THEME_COLORS['status_warn']};")
 
 
 class ConsoleWidget(QWidget):
-    """Console de saída de texto para ferramentas, builds e logs."""
+    """Console de saída de texto para ferramentas e builds (página escura)."""
 
-    def __init__(self, title="Saída de Logs e Ferramentas:", parent=None):
+    def __init__(self, title="Anotações à margem:", parent=None):
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 5, 0, 0)
 
         if title:
             lbl_title = QLabel(title)
-            lbl_title.setStyleSheet(f"color: {THEME_COLORS['accent_purple']}; font-weight: bold;")
+            lbl_title.setStyleSheet(f"color: {THEME_COLORS['heading']};")
             layout.addWidget(lbl_title)
 
         self.text_edit = QTextEdit()
@@ -75,12 +117,11 @@ class ConsoleWidget(QWidget):
         layout.addWidget(self.text_edit)
 
     def append_text(self, text: str):
-        self.text_edit.append(text)
+        self.text_edit.append(escape(text))
         self._scroll_to_bottom()
 
     def append_error(self, text: str):
-        color = THEME_COLORS["status_error"]
-        self.text_edit.append(f"<span style='color:{color}'>{text}</span>")
+        self.text_edit.append(f"<span style='color:{THEME_COLORS['status_error']};'><b>{escape(text)}</b></span>")
         self._scroll_to_bottom()
 
     def clear(self):

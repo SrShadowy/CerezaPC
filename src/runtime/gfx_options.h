@@ -1,9 +1,10 @@
 /* Track O (options), first set: config\graphics.ini. See gfx_options.c and plan\phases\O1_options.md. */
 #ifndef GFX_OPTIONS_H
 #define GFX_OPTIONS_H
+#define GFX_RENDERER_CEREZA 2      /* renderer = cereza: the project's own engine (src/runtime/cvk) */
 typedef struct {
     char path[260];
-    int renderer;            /* 0 Vulkan (default), 1 OpenGL                               env WT_RENDERER=vk|gl wins */
+    int renderer;            /* 0 Vulkan (Eden bridge, default), 1 OpenGL, 2 cereza (cvk)   env WT_RENDERER=vk|gl wins */
     int window_mode;         /* 0 windowed, 1 borderless (desktop size), 2 fullscreen (borderless, topmost, covering the monitor) */
     int width, height;       /* client size of the windowed mode */
     int present;             /* 0 clock (mailbox, else immediate, paced by our 60 Hz clock), 1 vsync on (fifo), 2 vsync off (immediate), 3 mailbox;   env WT_VK_PRESENT wins */

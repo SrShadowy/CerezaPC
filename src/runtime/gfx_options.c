@@ -26,8 +26,9 @@ static const char *const k_default_ini =
 "; goes to graphics.ini.bak, which is where your own comments are then.\r\n"
 "; Every value below is the default; the defaults draw exactly what the game draws on the console.\r\n"
 "\r\n"
-"; renderer = vulkan | opengl\r\n"
-";   vulkan: the default since 2026-10-09. opengl: the first renderer (NVIDIA only), kept as a fallback.\r\n"
+"; renderer = vulkan | cereza | opengl\r\n"
+";   vulkan: the default (Eden bridge). cereza: the project's own engine (src/runtime/cvk), in development.\r\n"
+";   opengl: the first renderer (NVIDIA only), kept as a fallback.\r\n"
 "renderer = vulkan\r\n"
 "\r\n"
 "; window = windowed | borderless | fullscreen\r\n"
@@ -160,12 +161,12 @@ static const char *const k_default_ini =
 ";   across, never below 900p) and FSR 3.1 upscales it to the internal resolution: faster, a little softer. Above 900p only.\r\n"
 "; upscaler = ... | dlaa | dlss_quality | dlss_balanced | dlss_performance | dlss_ultra_performance      (experimental, untested)\r\n"
 ";   NVIDIA DLSS in FSR's place at the same scales (dlaa: at the internal resolution). NVIDIA RTX on Windows only, and it\r\n"
-";   needs your own copy of nvngx_dlss.dll beside witch-time.exe (take it from a game that has DLSS; it is not shipped\r\n"
+";   needs your own copy of nvngx_dlss.dll beside the game executable (take it from a game that has DLSS; it is not shipped\r\n"
 ";   here). Without it, or on another GPU, the FSR 3.1 mode of the same name runs instead.\r\n"
 "; upscaler = ... | fsr4 | fsr4_quality | fsr4_balanced | fsr4_performance | fsr4_ultra_performance      (experimental, untested)\r\n"
 ";   AMD FSR 4 in FSR 3.1's place at the same scales (fsr4: at the internal resolution). AMD Radeon RX 6000 or newer on\r\n"
 ";   Windows with Adrenalin 26.10.1 or newer, and it needs your own copies of amd_fidelityfx_loader_vk.dll and\r\n"
-";   amd_fidelityfx_upscaler_vk.dll beside witch-time.exe (from AMD's FSR SDK 2.4.0 or newer, or a Vulkan game that has\r\n"
+";   amd_fidelityfx_upscaler_vk.dll beside the game executable (from AMD's FSR SDK 2.4.0 or newer, or a Vulkan game that has\r\n"
 ";   FSR 4; they are not shipped here; the driver's amdxcffx64.dll is for DirectX 12 and does not work). Without them,\r\n"
 ";   or on another GPU, the FSR 3.1 mode of the same name runs instead.\r\n"
 ";   Applies when the PC settings panel closes.\r\n"
@@ -180,14 +181,14 @@ static const char *const k_default_ini =
 "; frame_generation = off | on      (Vulkan, Windows; experimental, untested)\r\n"
 ";   A generated picture is shown between every two frames of the game, so the screen gets twice the game's frame rate.\r\n"
 ";   It needs an upscaler mode above (any but off: that is where the motion vectors come from), your own DLLs beside\r\n"
-";   witch-time.exe, and a display that shows twice the game's frame rate (120 Hz for 60 fps) or vsync = off.\r\n"
+";   the game executable, and a display that shows twice the game's frame rate (120 Hz for 60 fps) or vsync = off.\r\n"
 ";   Menus, movies and anything without a 3D scene are shown as they are. It adds about half a frame of delay, and the\r\n"
 ";   HUD can smear on generated pictures. Where it cannot run the game is shown as before and the log says why.\r\n"
 ";   Applies while the game runs.\r\n"
 "frame_generation = off\r\n"
 "\r\n"
 "; frame_generator = fsr | dlss      (with frame_generation = on)\r\n"
-";   Whose frame generation makes the pictures, with your own DLLs beside witch-time.exe:\r\n"
+";   Whose frame generation makes the pictures, with your own DLLs beside the game executable:\r\n"
 ";   fsr: AMD's amd_fidelityfx_loader_vk.dll and amd_fidelityfx_framegeneration_vk.dll (FSR SDK 2.4.0 or newer).\r\n"
 ";   dlss: NVIDIA's nvngx_dlss.dll and nvngx_dlssg.dll from a game that has DLSS frame generation (RTX 40 or newer).\r\n"
 ";   Applies while the game runs.\r\n"
@@ -308,7 +309,7 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         if (!line[0] || line[0] == ';' || line[0] == '#' || line[0] == '[' || !(eq = strchr(line, '='))) continue;
         *eq = 0; val = eq + 1;
         trim(key); trim(val);
-        if (!_stricmp(key, "renderer")) o->renderer = !_stricmp(val, "opengl") || !_stricmp(val, "gl");
+        if (!_stricmp(key, "renderer")) o->renderer = !_stricmp(val, "cereza") ? GFX_RENDERER_CEREZA : (!_stricmp(val, "opengl") || !_stricmp(val, "gl"));
         else if (!_stricmp(key, "window")) o->window_mode = !_stricmp(val, "borderless") ? 1 : !_stricmp(val, "fullscreen") ? 2 : 0;
         else if (!_stricmp(key, "width")) { int v = atoi(val); if (v >= 320 && v <= 16384) o->width = v; }
         else if (!_stricmp(key, "height")) { int v = atoi(val); if (v >= 180 && v <= 16384) o->height = v; }
@@ -352,6 +353,9 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
     }
     if (f) fclose(f);
     if (!o->frame_rate) o->frame_rate = 60;
+    {   const char *e = getenv("WT_RENDERER");      /* test runs: vulkan (Eden) | cereza (cvk) | opengl, over the file */
+        if (e) o->renderer = !_stricmp(e, "cereza") ? GFX_RENDERER_CEREZA : (!_stricmp(e, "opengl") || !_stricmp(e, "gl"));
+    }
     if (getenv("WT_UPSCALER")) o->upscaler = upscaler_of(getenv("WT_UPSCALER"));      /* [witchtime] issue 118 */
     if (getenv("WT_SHARPNESS")) { float v = (float)atof(getenv("WT_SHARPNESS")) / 100.0f; o->sharpness = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
     {   const char *e = getenv("WT_FRAMEGEN");      /* [witchtime] issue 119 */
@@ -407,12 +411,12 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
                                                      : "custom (every key of graphics.ini as written; 'profile = low' is the set for a weak or integrated GPU)");
     static const char *const k_win[3] = {"windowed", "borderless", "fullscreen"}, *const k_vs[6] = {"clock", "on", "off", "mailbox", "display", "auto"};
     printf("graphics options: %s (%s): renderer=%s window=%s %dx%d vsync=%s gpu=%s console_mode=%s resolution_scale=%.2f anisotropic_filtering=%d frame_time_overlay=%s aspect=%s%s\n", o->path,
-           written ? "written with the defaults" : f ? "read" : "NOT readable, defaults used", o->renderer ? "opengl" : "vulkan", k_win[o->window_mode], o->width, o->height, k_vs[o->present],
+           written ? "written with the defaults" : f ? "read" : "NOT readable, defaults used", o->renderer == GFX_RENDERER_CEREZA ? "cereza" : o->renderer ? "opengl" : "vulkan", k_win[o->window_mode], o->width, o->height, k_vs[o->present],
            o->gpu[0] ? o->gpu : "auto", o->handheld ? "handheld" : "docked", o->scale, o->aniso, o->overlay ? "on" : "off", o->aspect_stretch ? "stretch" : "keep", unknown ? " (lines with an unknown key were ignored)" : "");
     {   char pw[16]; static const char *const k_hdr[3] = {"auto", "off", "on"};      /* [Recomps#1] finding 147 */
         if (o->hdr_paper_white > 0) snprintf(pw, sizeof pw, "%.0f", o->hdr_paper_white); else snprintf(pw, sizeof pw, "auto");
         printf("graphics options: hdr=%s hdr_format=%s hdr_paper_white=%s hdr_gamma=%s hdr_peak=%.0f (0 = auto)\n", k_hdr[o->hdr], o->hdr_scrgb ? "scrgb" : "hdr10", pw, o->hdr_srgb ? "srgb" : "2.2", o->hdr_peak); }
-    if (o->scale != 1.0f && o->renderer) printf("graphics options: resolution_scale=%.2f is ignored by the OpenGL renderer (Vulkan only)\n", o->scale);
+    if (o->scale != 1.0f && o->renderer == 1) printf("graphics options: resolution_scale=%.2f is ignored by the OpenGL renderer (Vulkan only)\n", o->scale);
     if (o->scale != 1.0f && (o->scale < 0.25f || o->scale > 3.0f)) printf("graphics options: resolution_scale=%.2f is outside 0.25 .. 3.0: the nearest of the two is used\n", o->scale);      /* PR #8 (stephenjayakar): above 1.0 allowed (nvn_vk_draw.c RS_MAX = 2.0) */
     fflush(stdout);
     return TRUE;

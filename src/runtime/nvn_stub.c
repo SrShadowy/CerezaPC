@@ -9,6 +9,8 @@
 #include <windows.h>
 #include "runtime.h"
 #include "hostrt.h"
+#include "gfx_options.h"
+#include "cvk/cvk.h"                 /* renderer = cereza: the project's own engine */
 
 #define A0 (c->x[0])
 #define A1 (c->x[1])
@@ -163,9 +165,11 @@ int nvn_stub_buffer_still(uint64_t key, uint64_t base, uint64_t size) {      /* 
         if (__atomic_load_n(&o->key, __ATOMIC_RELAXED) == key) return o->pool && o->memory == base && o->size == size;
     return 0;
 }
-void nvn_label_set(uint64_t obj, const char *text);                    /* nvn_gl.c */
-void nvn_label_drop(uint64_t obj);
-void nvn_gl_memory_written(uint64_t addr, uint64_t size);
+void nvn_label_set(uint64_t obj, const char *text) { (void)obj; (void)text; }
+void nvn_label_drop(uint64_t obj) { (void)obj; }
+void nvn_vk_memory_written(uint64_t addr, uint64_t size);
+int eden_vk_is_active(void);
+void eden_vk_notify_cpu_write(uint64_t addr, uint64_t size);
 static uint64_t g_device;
 static void builder_defaults(Ctx *c) { NvnObj *b = nobj(A0); b->memory = b->size = b->pool = b->offset = b->flags = 0; }      /* nvnMemoryPoolBuilderSetDefaults / nvnBufferBuilderSetDefaults */
 static void builder_set_device(Ctx *c) { if (A1) g_device = A1; }      /* (builder, device): there is one device */
@@ -175,9 +179,12 @@ static void pool_builder_get_size(Ctx *c) { RET(nobj(A0)->size); }
 static void pool_builder_get_flags(Ctx *c) { RET(nobj(A0)->flags); }
 static void pool_finalize(Ctx *c) { nvn_label_drop(A0); nobj_drop(A0); }
 static void obj_set_label(Ctx *c) { nvn_label_set(A0, A1 ? (const char *)(uintptr_t)A1 : ""); }
-/* FlushMappedRange(object, offset, size): the CPU wrote this range and the GPU must see it. Pool memory is ordinary host memory here,
- * so what has to be told is the backend, which keeps copies of textures. */
-static void obj_flush_range(Ctx *c) { NvnObj *o = nobj(A0); if (o->memory) nvn_gl_memory_written(o->memory + A1, A2); }
+static void obj_flush_range(Ctx *c) {
+    NvnObj *o = nobj(A0);
+    if (!o->memory) return;
+    nvn_vk_memory_written(o->memory + A1, A2);
+    if (eden_vk_is_active()) eden_vk_notify_cpu_write(o->memory + A1, A2);
+}
 static void buffer_builder_get_pool(Ctx *c) { RET(nobj(A0)->pool); }
 static void buffer_builder_get_offset(Ctx *c) { RET(nobj(A0)->offset); }
 static void buffer_builder_get_size(Ctx *c) { RET(nobj(A0)->size); }
@@ -187,8 +194,22 @@ static void buffer_finalize(Ctx *c) { nvn_label_drop(A0); nobj_drop(A0); }
 static void obj_debug_id(Ctx *c) { RET(A0); }
 static void pool_builder_storage(Ctx *c) { log_call(c); NvnObj *b = nobj(A0); b->memory = A1; b->size = A2; }   /* (builder, memory, size) */
 static void pool_builder_flags(Ctx *c) { nobj(A0)->flags = A1; }                                               /* (builder, flags) */
-void nvn_front_pool_made(uint64_t memory, uint64_t size);      /* nvn_gl.c: V1 session 6, a pool laid over the code section of a shader container announces the container */
-static void pool_initialize(Ctx *c) { log_call(c); NvnObj *p = nobj(A0), *b = nobj(A1); p->memory = b->memory; p->size = b->size; p->flags = b->flags; nvn_front_pool_made((uint64_t)p->memory, (uint64_t)p->size); RET(1); }
+void nvn_front_pool_made(uint64_t memory, uint64_t size);
+void eden_vk_map_memory(uint64_t cpu_addr, uint64_t size);
+static void pool_initialize(Ctx *c) {
+    log_call(c);
+    NvnObj *p = nobj(A0), *b = nobj(A1);
+    p->memory = b->memory;
+    p->size = b->size;
+    p->flags = b->flags;
+    if (A0 >= 0x1000) {
+        memcpy((void *)(uintptr_t)A0, &p->memory, sizeof(uint64_t));
+        memcpy((void *)(uintptr_t)(A0 + 8), &p->size, sizeof(uint64_t));
+    }
+    eden_vk_map_memory((uint64_t)p->memory, (uint64_t)p->size);
+    nvn_front_pool_made((uint64_t)p->memory, (uint64_t)p->size);
+    RET(1);
+}
 static void pool_flags(Ctx *c) { RET(nobj(A0)->flags); }
 /* nvnMemoryPoolMapVirtual(pool, numRequests, const NVNmappingRequest *requests) [sdk 0x41ec70]: takes the NVN lock and calls the
  * pool's method +0x60. Which class a pool is, is decided at nvnMemoryPoolInitialize by flag bit 9 (0x200, "virtual")
@@ -229,7 +250,8 @@ static void buffer_map(Ctx *c) { log_call(c); RET(nobj(A0)->memory); }
 static void buffer_address(Ctx *c) { log_call(c); RET(nobj(A0)->memory); }   /* GPU address: the same value for now */
 static void buffer_size(Ctx *c) { log_call(c); RET(nobj(A0)->size); }
 
-ImportFn nvn_gl_pick(const char *name);     /* nvn_gl.c: the OpenGL backend */
+ImportFn eden_vk_pick(const char *name);    /* Eden Vulkan 1.3 engine */
+ImportFn nvn_vk_pick(const char *name);     /* nvn_vk: the Vulkan 1.3 backend */
 static ImportFn pick(const char *name);
 static void nvn_get_proc(Ctx *c) {                                   /* (device, const char *name) */
     const char *name = (const char *)(uintptr_t)A1;
@@ -261,8 +283,15 @@ static ImportFn pick(const char *name) {
     };
     for (size_t i = 0; i < sizeof special / sizeof special[0]; i++)
         if (strcmp(name, special[i].name) == 0) return special[i].fn;
-    ImportFn gl = nvn_gl_pick(name);
-    if (gl) return gl;
+    if (gfx_options()->renderer == GFX_RENDERER_CEREZA) {        /* cvk, then nvn_vk's shared helpers; never Eden */
+        ImportFn cvk = cvk_pick(name);
+        if (cvk) return cvk;
+    } else {
+        ImportFn evk = eden_vk_pick(name);
+        if (evk) return evk;
+    }
+    ImportFn vk = nvn_vk_pick(name);
+    if (vk) return vk;
     (void)n;
     printf("nvn: MISSING at fetch: the game obtained %s, which has no implementation (calling it stops the game)%c", name, 10);
     fflush(stdout);

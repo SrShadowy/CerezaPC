@@ -122,11 +122,11 @@ typedef struct TexLayout {
     int linear;                    /* 1: pitch-linear (TEX_FLAG_LINEAR*), a single level, rows of `stride` bytes */
     size_t stride;                 /* linear only: row pitch in bytes */
     int is3d;                      /* depth is a dimension (TEX_TARGET_3D), not a layer count */
-    int bh_log2, bd_log2;          /* GOB block height / depth (log2) of level 0, each 0..4  */
+    int bh_log2, bd_log2, bw_log2;          /* GOB block height / depth / width (log2) of level 0, each 0..5  */
     /* per level, inside one layer */
     int lvl_w[TEX_MAX_LEVELS], lvl_h[TEX_MAX_LEVELS], lvl_d[TEX_MAX_LEVELS];          /* texels / slices */
     int lvl_wb[TEX_MAX_LEVELS], lvl_hb[TEX_MAX_LEVELS];                               /* blocks (compressed footprint) */
-    int lvl_bh_log2[TEX_MAX_LEVELS], lvl_bd_log2[TEX_MAX_LEVELS];                     /* block height / depth of the level */
+    int lvl_bh_log2[TEX_MAX_LEVELS], lvl_bd_log2[TEX_MAX_LEVELS], lvl_bw_log2[TEX_MAX_LEVELS]; /* block height / depth / width of the level */
     int lvl_gobs_x[TEX_MAX_LEVELS];                 /* [witchtime] GOBs in a row of the level (its width padded to the block width), 0 = the width in GOBs */
     size_t lvl_offset[TEX_MAX_LEVELS], lvl_size[TEX_MAX_LEVELS];                       /* swizzled bytes */
     size_t lvl_linear_size[TEX_MAX_LEVELS];                                           /* wb * bpb * hb * d: output of tex_deswizzle_level */
@@ -165,6 +165,7 @@ void tex_bl_to_linear(void *dst, const void *src, int wbytes, int hrows, int dep
 void tex_linear_to_bl(void *dst, const void *src, int wbytes, int hrows, int depth, int bh_log2, int bd_log2);
 /* Byte offset of linear byte (x, y, z) inside a block-linear level. */
 size_t tex_bl_offset(int x, int y, int z, int wbytes, int hrows, int bh_log2, int bd_log2);
+size_t tex_bl_offset_ext(int x, int y, int z, int wbytes, int gobs_x_in, int hrows, int bw_log2, int bh_log2, int bd_log2);
 /* The rules. hrows is the height of level 0 in blocks (texels / bh of the format). */
 int tex_rule_block_height_log2(int hrows);
 int tex_rule_block_depth_log2(int depth);                  /* 0..4 */

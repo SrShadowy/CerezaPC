@@ -33,7 +33,7 @@ Este documento registra as implementações estruturais, otimizações e correç
 
 ## 4. Tela de Loading / Splash com Thumbnail do Jogo (`pcmenu.c`)
 - Implementada rotina `load_bmp_background` em `src/runtime/pcmenu.c` para carregar a arte oficial em alta resolução (`src/resources/thumbnail.bmp`, 1200x675) e dimensionar de forma bilinear/proporcional para qualquer resolução nativa da janela.
-- Substituída a engrenagem e textos legados de Bayonetta 3 ("WITCH TIME") por:
+- Substituída a engrenagem e textos legados do jogo anterior por:
   - Banner superior estilizado: "BAYONETTA ORIGINS: CEREZA AND THE LOST DEMON".
   - Overlay de vinheta translúcida escura no terço inferior para máximo contraste e legibilidade.
   - Indicador numérico de progresso em tempo real (`%`, contagem de stages concluídos de ~8.000, tempo estimado restante ETA).
@@ -106,3 +106,193 @@ O sintoma de "grade/blocos" sobre a vinheta escura da tela de título vinha de d
   payload correto e **falha** (10,6 dB) quando os bytes de BC3 são lidos como BC7.
 - `tests/runtime_selftests.c` era **código morto** (não era compilado por nenhum alvo); passou a ser compilado em
   `tools/build/build_game.py`, então a suíte roda de fato com `WT_SDK_SELFTEST=1`.
+
+
+---
+
+## 8. Integração do Motor Gráfico Vulkan do Eden (`eden_vk` / `libeden_vulkan.so`)
+- **Motivação**: O backend gráfico anterior apresentava incompatibilidades severas de renderização, shaders stubados (`c_nop`) e falta de um recompilador de shaders Maxwell para Vulkan. O emulador Eden corrigiu esses problemas mesmo nas versões iniciais do jogo.
+- **Implementação "Linux First" (Modo Integrado Direto)**:
+  - Compilação dos componentes de GPU do Eden (`video_core`, `shader_recompiler`, `sirit`, `bc_decoder`, `common`, etc.) em biblioteca compartilhada autocontida `build/libeden_vulkan.so` (22 MB).
+  - Implementação da camada de ponte em `src/runtime/eden_vk/`:
+    - `eden_vk_bridge.h` (38 linhas $\le 120$): Interface pública C11 para o runtime (`eden_vk_init`, `eden_vk_shutdown`, `eden_vk_present_texture`, `eden_vk_pick`).
+    - `eden_vk_host.hpp` (75 linhas $\le 120$): Abstração de host (`VideoCore::Host`) e acesso à memória guest (`GuestMemoryAccess`), conectando o espaço virtual do processo (`0x7100000000`) diretamente ao motor do Eden.
+    - `eden_vk_window.hpp` (60 linhas $\le 120$): Janela `EmuWindowSDL3` extraindo superfícies Wayland/X11 nativas do SDL3.
+    - `eden_vk_state.hpp` (50 linhas $\le 120$): Estado global sincronizado (`GPU`, `MemoryManager`, `ChannelState`).
+    - `eden_vk_cmd.h` (35 linhas) / `eden_vk_cmd.cpp` (290 linhas $\le 300$): Gravação e despacho de comandos NVN (`SetRenderTargets`, `ClearColor`, `SetViewport`, `SetScissor`, `BindProgram`, `BindVertexBuffer`, `BindUniformBuffer`, `DrawArrays`, `DrawElements`) mapeando para registradores e métodos do Maxwell3D.
+    - `eden_vk_dispatch.cpp` (234 linhas $\le 300$): Tabela de despacho NVN interligada com `nvn_stub.c`.
+    - `tools/build/build_eden.sh`: Script de build automatizado e incremental da biblioteca gráfica.
+    - `tools/build/build_game.py`: Vinculação de `build/cereza-game` com `-leden_vulkan`.
+- **Resultados de QA**:
+  - `tools/qa/audit.sh`: 100% verde (0 erros, 0 avisos).
+  - `tools/qa/sdk_test.sh`: 100% dos testes empíricos aprovados.
+  - Binário final gerado e linkado com suporte nativo ao Vulkan 1.3 do Eden.
+
+### 8.1 Diagnóstico e Resolução de Execução Estável
+1. **Falha de MMU / Null Base Pointer em `DeviceMemoryManager`**:
+   - `DeviceMemoryBase()` no `VideoHost` retornava `nullptr`. Foi atualizado para retornar `reinterpret_cast<const u8*>(0x7100000000ULL)`, permitindo que o `MaxwellDeviceMemoryManager` compute ponteiros físicos relativos ao base guest com aritmética de ponteiros direta.
+2. **SMMU & Limite de Endereçamento de 34 Bits**:
+   - `compressed_device_addr` indexa até 8 GB de memória de dispositivo física (`physical_max_bits = 33`).
+   - Pré-mapeada a faixa de 6 GB guest (`[0x7100000000, 0x7280000000)`) em tempo de boot no `Host1x.MemoryManager()` e no `Tegra::MemoryManager`.
+   - Adicionado hint de alocação fixa em `src/runtime/r2_imports.c` para o heap do jogo (`0x7120000000ull`), garantindo que todos os 3.2 GB do heap e pools do NVN permaneçam na faixa guest pré-mapeada.
+3. **Conflito de Swapchain Wayland (`wp_fifo_manager_v1`)**:
+   - `nvn_vk_start` em `src/runtime/nvn_vk/nvn_vk_device.c` estava inicializando simultaneamente o backend legado e a janela SDL3 do Eden, gerando superfícies FIFO concorrentes na mesma `wl_surface`.
+   - Refatorado para condicionar a inicialização: se `eden_vk_init` for bem-sucedido, o Eden assume o controle total do ciclo de vida gráfico, sem duplicidade de instâncias Vulkan.
+4. **Verificação em Tempo Real**:
+   - O binário `./build/cereza-game` agora executa de ponta a ponta sem qualquer crash, abrindo a janela gráfica no Wayland, configurando 3 texturas de swapchain no Eden, inicializando áudio/Opus e mantendo a renderização estável.
+
+### 8.2 Resolução de Crash em `cmd_viewport` e Ciclo Completo de Apresentação (60 FPS)
+1. **Diferenciação de ABI em Viewport & Scissor (`nvnCommandBufferSetViewport` vs `SetViewports`)**:
+   - `nvnCommandBufferSetViewport(cmd, x, y, w, h)` passa coordenadas escalares inteiras nos registradores `x1..x4`, enquanto `nvnCommandBufferSetViewports(cmd, first, count, ptr)` passa um ponteiro para vetor nos argumentos.
+   - O dispatcher anterior tratava incorretamente `x1` como ponteiro em ambas as funções, causando SIGSEGV ao tentar desreferenciar inteiros como endereços de memória.
+   - Implementadas rotinas dedicadas (`cmd_viewport`, `cmd_viewports`, `cmd_scissor`, `cmd_scissors`) com validação estrita de limites (`< 0x1000`).
+2. **Resolução de Handles de Textura em `CmdSetRenderTargets`**:
+   - Corrigida a extração de propriedades de textura: em vez de leitura direta de memória guest bruta, as texturas são resolvidas via `hobj(tex, K_NVN_TEX)` recuperando o objeto `BridgeTexture*` com endereço GPU real, formato e dimensões.
+3. **Alinhamento de Espaço de Endereçamento de Dispositivo (`DAddr` vs `GPUVAddr`) na Apresentação**:
+   - O `DeviceMemoryManager` do Eden indexa endereços de dispositivo (`DAddr`) no intervalo `[0, 0x180000000)`, baseados no `physical_base = 0x7100000000ULL`.
+   - Ao apresentar o framebuffer em `eden_vk_present_texture`, o endereço guest (`0x71cb610000`) foi normalizado para `d_addr = gpu_addr - 0x7100000000ULL` (`0xcb610000`), eliminando o estouro de índice de página em `Vulkan::Layer::UpdateRawImage`.
+4. **Validação e Rendimento**:
+   - Execução contínua e sem falhas a **60 FPS** cravados com triple-buffering de swapchain (`1600x900`).
+   - Mais de 145 frames apresentados consecutivamente com 113+ `DrawElements` e áudio PulseAudio 48 kHz sincronizado.
+   - Auditoria (`tools/qa/audit.sh`) e suíte de testes (`tools/qa/sdk_test.sh`) mantidos em **100% verde**.
+
+---
+
+## 9. Blocos 8×8 no vídeo da tela de título: `XTN2` traduzido como `XTN` pelo lifter
+- **Sintoma**: blocos escuros 8×8 sobre o fundo do título, alinhados à grade da tela, presentes no backend antigo e no
+  Eden. O fundo do título é vídeo **Bink 2** (`romfs/movie/title/*.bk2`, 1600×900, 30 fps), decodificado pelo código
+  ARM64 recompilado (biblioteca RAD estática em `main`, região `0x7100160000..0x7100190000`); a GPU só recebe a imagem
+  pronta, por isso nenhuma mudança no motor gráfico afetava o defeito.
+- **Causa**: `tools/lifter/recomp.py` ignorava o bit `Q` de `XTN`; `XTN2` (Q=1) zerava a metade alta e escrevia na
+  baixa, em vez de manter a baixa e escrever na alta. O jogo inteiro tem 5 `XTN2`; 2 estão em `f_71001744c0`, a
+  função mais quente do decoder Bink (perfil `WT_LPROF` da thread `MainDraw` durante o título).
+- **Correção**: `src/runtime/neon.h` `v_xtn(d, n, sz, q)` grava na metade alta e preserva a baixa quando `q = 1`;
+  `recomp.py` passa `q`. Exige re-lift (`build_game.py --lift`); as 1649 chamadas `v_xtn` de `build/gen` mudam só
+  no argumento novo.
+- **Validação**:
+  - Teste diferencial (fora do repositório): 1466 instruções SIMD/FP distintas da região Bink, 48 entradas aleatórias
+    cada, código do lifter contra `qemu-aarch64`. Antes: 3 divergências (`xtn2` ×2 em 48/48 entradas, `fnmul` só com
+    NaN na entrada). Depois: só `fnmul` com NaN.
+  - Jogo real, captura `CEREZA_SHOT_FRAME`: antes, 103–185 células 8×8 escuras em 9 execuções; depois, título limpo
+    em 3 capturas (frames 900 e 1100).
+- **Pendente**: divergência de sinal de NaN em `fnmul` (`0x710018bdfc`), sem efeito visível conhecido.
+
+---
+
+## 10. Gameplay e cutscenes pretos (só a UI aparecia): `PTEKind::INVALID` anulava todos os storage buffers
+- **Sintoma**: no gameplay só o prompt "Move" era visível; a cutscene de New Game mostrava só o texto sobre preto.
+- **Diagnóstico** (trace de um frame + visualização dos render targets + instrumentação temporária do Eden):
+  - a cena 3D era renderizada (pré-passe, shadow map, G-buffer, iluminação); o passo de tonemap escrevia **preto**
+    (um pré-clear magenta era sobrescrito);
+  - o tonemap lê a exposição de um storage buffer (`fragment SSBO 5`), escrito pelo compute de auto-exposição
+    (histograma `13×7` → redução `1×1`);
+  - no Eden, **todo** storage buffer resolvia para `NULL_BINDING`: `StorageBufferBinding` calcula o tamanho com
+    `MemoryManager::GetMemoryLayoutSize` → `kind_map`, cujo valor "vazio" é `PTEKind::INVALID`. A ponte mapeava a
+    memória do jogo justamente com `INVALID`, então o tamanho dava 0. O compute escrevia em lugar nenhum e o
+    tonemap lia exposição 0.
+- **Correção**: `src/runtime/eden_vk/eden_vk_bridge.cpp`, as duas chamadas `memory_manager->Map` usam
+  `Tegra::PTEKind::GENERIC_16BX2`. No Eden o kind só é consultado por esse cálculo de tamanho e pelo motor de DMA
+  (pitch vs. block-linear), que a ponte não usa.
+- **Ferramentas de teste** (mesmo arquivo): `CEREZA_SHOT_EVERY=N` salva um frame a cada N (`<CEREZA_SHOT_PATH>.<frame>.ppm`);
+  `CEREZA_EXIT_FRAME=N` encerra após o frame N. Com `WT_SEQ="300:AS 50:AS 50:Z 50:Z"` o gameplay começa por volta
+  do frame 750 (New Game: `"300:AS 50:AS 50:uI 50:Z"`), ~50 s por execução.
+- **Validação**: gameplay e cutscene de New Game renderizados nas capturas (frames 900 e 1500), build limpo, sem
+  diagnósticos no código.
+- **Pendente (resolvido na seção 11)**: listras horizontais na névoa e nas paredes.
+
+---
+
+## 11. Launcher: tema "livro de histórias", Crônica do Jogo e Preparativos
+- **Tema** (`launcher/ui/theme.py`, `paper.py`, `book_tabs.py`, `components.py`): segue os menus do jogo — pergaminho
+  quente com grão de papel, névoa e folhagem verde-água aquarelada nos cantos (desenhadas em código), tinta marrom-acinzentada,
+  títulos em azul-ardósia e menu vertical à esquerda com bolinhas e **pincelada irregular** na seleção. Fonte Marcellus
+  (`src/runtime/third_party/Marcellus-pcmenu.ttf`, OFL, a mesma do jogo), letras espaçadas. Logs: erro em vermelho, aviso em
+  azul-ardósia, debug apagado. A capa usa `launcher/resources/thumbnail.jpg`, se existir (fora do git).
+- **Controle** (`core/gamepad.py`, `ui/gamepad_nav.py`): SDL3 via `ctypes` (sem dependência Python nova), hotplug. A confirma,
+  B volta ao menu, LB/RB trocam de seção, Start joga. Direcionais e analógico esquerdo usam **navegação espacial** (vão ao
+  controle mais próximo naquele sentido, na mesma linha/coluna primeiro); sem vizinho, esquerda/direita num combo troca o valor
+  e esquerda volta ao menu. O **analógico direito rola** consoles/logs (↑/↓ nunca ficam presos num campo rolável).
+  Ignora o controle quando o launcher não está em foco (jogo rodando).
+- **Aba Crônica do Jogo** (`ui/tab_game_log.py`): acompanha `logs/game.log` em tempo real (leitura incremental a cada 300 ms,
+  no máximo 256 KB por ciclo, 5000 linhas em memória), com filtro de nível, busca, pausar/acompanhar e estado do processo.
+- **Aba Preparativos** (`ui/tab_launch.py`, `core/launch_options.py`): MangoHud (3 predefinições), GameMode, Gamescope,
+  PRIME offload NVIDIA, driver de vídeo SDL, prefixo de comando e variáveis de ambiente. Ferramentas ausentes ficam
+  desabilitadas. Persistido em `config/launcher.ini` (ignorado pelo git). Ordem: prefixo → gamescope → gamemoderun → mangohud → jogo.
+- **Textos legados**: removidas menções ao projeto anterior em comentários do `graphics.ini`/`controllers.ini` gerados
+  (`gfx_options.c`, `nnpad_sdl.c`) e na documentação. Créditos de terceiros em `README.md`/`NOTICE.md` foram mantidos.
+
+---
+
+## 11. Listras horizontais na névoa e nas paredes: view de stencil lida como profundidade
+- **Sintoma**: faixas horizontais de 2 linhas sobre a névoa, as paredes e o portão do primeiro nível.
+- **Diagnóstico**:
+  - dump dos render targets pela própria GPU (`FlushRegion` + `UnswizzleTexture`): as listras nascem no alvo R8 de
+    meia resolução `71d1de1000` (máscara de névoa); profundidade linear e G-buffer estão limpos;
+  - pular o draw desse passe (`ps defd3e30`) eliminava as listras e nenhum outro passe da cena tinha esse efeito;
+  - o SPIR-V do shader (extraído do Eden e lido com `spirv-cross`) testa
+    `floatBitsToUint(texelFetch(depth_stencil, ...).x) & 16u`, ou seja, o **bit 4 do stencil**;
+  - `FillTicEntry` ignorava o `DepthStencilMode` do NVN (`nvnTextureViewSetDepthStencilMode` /
+    `nvnTextureBuilderSetDepthStencilMode`): o descritor amostrava a **profundidade**, e o bit 4 da representação float
+    da profundidade alterna ao longo de Y num chão inclinado.
+- **Correção**: `src/runtime/eden_vk/eden_vk_tex.cpp` (`FillTicEntry`): com modo STENCIL (1) em D24S8 (`0x35`) ou
+  D32FS8 (`0x36`), as fontes `R` do swizzle passam a `G`. O Eden cria a view com o aspecto stencil quando nenhum
+  componente é `R` (`ImageViewAspectMask`: R = depth, G = stencil).
+- **Validação**: zigue-zague entre pares de linhas no quadro final de **6,08 para 0,19**, brilho da cena preservado
+  (212 contra 215); campo de névoa, portão, pilares e a cena das criaturas de sombra limpos; cutscene de New Game
+  inalterada. Instrumentação temporária da ponte e do Eden removida.
+
+---
+
+## 12. PC menu (`pcmenu.c`): arte do projeto anterior removida
+- Removidos a roda de engrenagens (claro/escuro), os ponteiros de relógio e o texto rúnico da faixa, com os 17 BMPs de
+  `src/runtime/art/` (4 MB, embutidos por `#embed`), o carregador de arte (`Art`, `art_load`, `art_blit`, `art_sample`),
+  o layer dos "hubs" e a animação por tempo (`anim_t`).
+- O painel agora só é redesenhado quando algo muda (antes redesenhava a ~30 fps para girar a roda na CPU).
+- A faixa diagonal (gradiente) e as linhas do painel permanecem. O caminho `pcmenu_gpu_scene` perdeu os sprites da roda;
+  `pcmenu_art_pixels` e o layer 1 de `pcmenu_layer_read` deixaram de existir (sem chamadores na árvore atual).
+- Verificado: `pcmenu.c` 1358 -> ~1130 linhas; `build_game.py` compila e linka. Não verificado visualmente em jogo.
+
+---
+
+## 13. Launcher: refatoração para legibilidade (sem mudança de comportamento)
+- `ui/theme.py` virou o pacote `ui/theme/` (`palette.py`: cores/fontes/medidas; `stylesheet.py`: QSS). Importar `from .theme import ...` continua igual.
+- `ui/paper.py` ficou só com o fundo (papel, névoa, folhagem); a pincelada (`brush_path`, `spaced_font`, `BrushButton`) foi para `ui/brush.py`.
+- `ui/tabs.py` virou o pacote `ui/tabs/`, uma aba por arquivo: `play`, `graphics`, `controls`, `tools`, `diary`, `launch`, `game_log`.
+- `core/runner.py` manteve só o `GameRunner`; o `ScriptProcessRunner` foi para `core/script_runner.py`.
+- Verificado: capturas das abas iguais, navegação por controle (simulada) igual, `audit.sh` 0 erros.
+
+---
+
+## 14. Tela de primeira execução (shaders) no tema do launcher
+- `draw_prep` (`pcmenu.c`) refeito: pergaminho com grão, névoa e folhagem verde-água, textos em Marcellus (tinta/ardósia),
+  barra de progresso em pincelada azul-ardósia e a arte do jogo num recorte de bordas suaves (como a tela "Load" do jogo).
+  Funciona sem a imagem (só fica a folhagem). Sai o fundo índigo/roxo e o erro de grafia "CERESA".
+- A arte vem de `launcher/resources/thumbnail.bmp` (ignorado pelo git; gerar a partir do `.jpg`, 1200 px de largura, 24 bits).
+- Verificado com um harness que inclui `pcmenu.c` e grava o frame em PPM (1280x720, 1920x1080, 900x520; 0%, 43%, 100%).
+
+---
+
+## 15. Painel "PC Settings" e dica de pausa no mesmo tema
+- `pcmenu.c`: fundo e painel refeitos como as telas do jogo. O painel é uma folha de papel clara com borda ondulada em
+  diagonal (22°) e sombra suave sobre o pergaminho com folhagem; a linha selecionada é uma pincelada azul-ardósia com
+  bolinha branca; as outras têm bolinha cinza e filete; valores em azul-ardósia com setas; faixa de mensagem e rodapé
+  viraram um lavado suave e uma linha; botões de dica em disco ardósia. Fonte Marcellus em todo o painel.
+- A dica de pausa (canto inferior direito) virou uma pincelada azul-ardósia sobre papel.
+- Os helpers de papel/folhagem/pincelada (`paper_ground`, `paper_grain`, `vine`, `brush_bar`) são compartilhados com a tela
+  de shaders. Removidos `para`, `hgrad`, `slant_line` e as cores índigo/lilás. Layout, hit-boxes e lógica das linhas intactos.
+- Verificado com o harness (inclui `pcmenu.c`, grava o frame): painel com 21 e 9 linhas, dica de pausa, 1280x720 e 1920x1080.
+
+---
+
+## 12. Motor gráfico próprio `cvk` — M0 (estrutura e seleção)
+Plano: reescrever o motor NVN → Vulkan como código nosso, independente do Eden, aplicando desde o início as lições das
+seções 9–11 (storage buffers dimensionados pelo descritor, coerência do compute, views de stencil, orientação
+viewport/face, layout único de textura, write-watch). O Eden fica como referência até o `cvk` empatar (etapas M1–M8).
+- `src/runtime/cvk/cvk.h` (contrato) e `cvk_entry.c` (`cvk_start`, `cvk_pick`, `cvk_report`); tabela de entradas
+  vazia nesta etapa.
+- `renderer = cereza` no `graphics.ini` (ou `WT_RENDERER=cereza`, agora implementado) seleciona o `cvk`;
+  `renderer = vulkan` continua sendo o Eden (padrão). Com `cereza`, nenhuma função vem do Eden (`nvn_stub.c` `pick`).
+- `gfx_options`: `GFX_RENDERER_CEREZA` (2); o aviso "resolution_scale ignorado" passa a valer só para OpenGL.
+- `nvn_vk_start` / `nvn_vk_report` delegam ao `cvk` quando selecionado; `build_game.py` compila `cvk/*.c`.
+- **Validação**: com `cereza`, 137 entradas NVN distintas faltam (lista de trabalho das etapas seguintes) e o jogo para
+  na primeira chamada, como esperado; com `vulkan` o gameplay segue idêntico. `audit.sh` 0 erros/0 avisos.

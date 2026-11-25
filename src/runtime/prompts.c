@@ -170,7 +170,7 @@ void prompts_paint(uint8_t *mem, int format, int bh_log2, int family, int by_let
 /* ---- the atlas in use. It can change at any time: prompts_tick (from player 1's pad poll) repaints it when the device in use,
  * the bindings or the settings change. A set once painted is kept, so going back and forth is one copy. The renderers are
  * told after the copy is complete (nvn_gl_memory_written), so they cannot keep half of it. */
-void nvn_gl_memory_written(uint64_t addr, uint64_t size);
+void nvn_vk_memory_written(uint64_t addr, uint64_t size);
 static int g_lock;                                  /* spin: a repaint is short and rare */
 static uint8_t *g_mem, *g_shown;                    /* the texture's memory; which of the buffers below it holds */
 static uint8_t *g_pic[5];                           /* by family; [1] the game's own */
@@ -210,7 +210,7 @@ void prompts_tick(void) {
     }
     memcpy(g_mem, g_pic[family], ATLAS_SIZE);
     g_shown = g_pic[family]; g_family = family;
-    nvn_gl_memory_written((uint64_t)(uintptr_t)g_mem, ATLAS_SIZE);
+    nvn_vk_memory_written((uint64_t)(uintptr_t)g_mem, ATLAS_SIZE);
     unlock_();
     printf("button prompts: %s%s\n", family == 1 ? "Switch" : family == 2 ? "PlayStation" : family == 3 ? "Xbox" : "keyboard", by_letter ? ", face buttons by printed letter" : "");
 }
