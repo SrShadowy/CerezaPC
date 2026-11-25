@@ -284,7 +284,7 @@ O sintoma de "grade/blocos" sobre a vinheta escura da tela de título vinha de d
 
 ---
 
-## 16. Motor gráfico próprio `cvk` — M0 (estrutura e seleção), M1 (device, swapchain, clear, apresentação) e M2 (texturas)
+## 16. Motor gráfico próprio `cvk` — M0 (estrutura e seleção), M1 (device, swapchain, clear, apresentação), M2 (texturas) e M3 (shaders)
 Plano: reescrever o motor NVN → Vulkan como código nosso, independente do Eden, aplicando desde o início as lições das
 seções 9–11 (storage buffers dimensionados pelo descritor, coerência do compute, views de stencil, orientação
 viewport/face, layout único de textura, write-watch). O Eden fica como referência até o `cvk` empatar (etapas M1–M8).
@@ -335,3 +335,23 @@ viewport/face, layout único de textura, write-watch). O Eden fica como referên
   (fontes, normal maps, atlas de UI, folhagem). Métrica de descontinuidade nas bordas de GOB: antes 4,7–41,5 nos atlas
   BC1, depois ≈1,0 (o único alto é o padrão de cores de teste, que é assim). `WT_RENDERER=cereza` até o quadro 900:
   0 MISSING, 666 WriteTexels, 94 samplers, 0 falhas de imagem/view. Eden igual; `audit.sh` 0/0.
+- **M3 (shaders)**:
+  - `cvk_shader.c`: Maxwell → GLSL (`mx_translate`, alvo Vulkan) → SPIR-V (`wt_glsl_to_spirv`) → `VkShaderModule`, um
+    por chave (hash do código, das constantes, das entradas da tradução e do tradutor). Bindings fixos por estágio s
+    (`cvk_sh.h`): set 0 cbuf n em 40s+n, SSBO k em 40s+20+k; set 1 textura u em 40s+u, imagem k em 40s+32+k.
+  - Cache em disco `cache/cvk_spirv/<chave>.spv` (MxOut + SPIR-V; falhas também ficam gravadas). O `build_game.py`
+    compila no `cvk_shader.c` o hash das fontes do tradutor e do shim (`CVK_MX_STAMP`): mudar o tradutor invalida o
+    cache sozinho. `CVK_SHADER_CACHE=0` ignora o cache; `CVK_DUMP_GLSL=<dir>` grava o GLSL dos estágios que falham.
+  - `cvk_shq.c`: `nvnProgramSetShaders` copia os estágios e retorna; metade dos threads da CPU (máx. 8, `nice`)
+    traduz e compila. Programa reaproveitado ganha nova geração; `cvk_shq_wait` (para a M4) espera a geração atual.
+    `SetShaders` agora limpa todos os estágios do programa antes de ler os novos.
+  - `cvk_prep.c`: com ≥ 200 estágios na fila, a apresentação mostra a tela de preparação do `pcmenu.c` (a do usuário,
+    sem alteração: `pcmenu_prep_show/hide`, `pcmenu_panel_size/read`) com o progresso do lote; some quando a fila esvazia.
+    `CVK_PREP_SHOT=<arquivo>` grava a tela na metade do lote (teste).
+- **Validação M3**: execução fria: 6894 estágios distintos (2174 vértice, 4646 fragmento, 74 compute; o jogo usa um
+  estágio por programa) de 11 836 `SetShaders`; **0 falhas** de tradução, de GLSL e de módulo; tela de preparação
+  mostrada (2056 na fila) e terminada em 38 s (compilar o GLSL é quase todo o custo: 218 s de CPU em 8 workers;
+  traduzir, 1,7 s). Execução quente: os 6894 vieram do cache, 0 traduzidos, sem tela. Eden igual; `audit.sh` 0/0.
+- Limites conhecidos: o cache ocupa 827 MB (o SPIR-V do tradutor é grande; zlib só reduziria 2,2×: um otimizador de
+  SPIR-V fica para depois). Como cada programa tem um estágio, as saídas do vértice que o fragmento lê (`force_out`)
+  só se conhecem no draw: variante do vértice por par na M4.

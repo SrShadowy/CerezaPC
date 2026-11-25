@@ -56,10 +56,14 @@ extern CvkDevice g_cvk;
 typedef struct { int count, interval, active, crop[4]; CvkTex *tex[8]; } CvkWindow;
 typedef struct {
     uint64_t code, cdata;           /* guest addresses: program header + code (compute: code), constant section (c1) */
-    uint32_t code_size, cdata_size, local[3], smem, lmem;
+    uint32_t code_size, cdata_size, local[3], smem, lmem, tess[4];
     int valid;
 } CvkStage;
-typedef struct { CvkStage st[6]; } CvkProgram;     /* NVN stages: 0 vertex 1 fragment 2 geometry 3 tess ctl 4 tess eval 5 compute */
+typedef struct {
+    CvkStage st[6];
+    struct CvkShader *sh[6];        /* the translated stages (cvk_shq.c), valid once ready == gen */
+    uint32_t gen, ready;            /* SetShaders count; the count whose stages are in sh */
+} CvkProgram;     /* NVN stages: 0 vertex 1 fragment 2 geometry 3 tess ctl 4 tess eval 5 compute */
 typedef struct { uint64_t mem; uint32_t count; CvkTex **tex; NvnVkTexView *view; } CvkTexPool;
 typedef struct { uint64_t mem; uint32_t count; uint8_t (*params)[48]; VkSampler *vk; } CvkSmpPool;
 

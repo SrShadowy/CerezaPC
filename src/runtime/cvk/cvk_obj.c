@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cvk_internal.h"
+#include "cvk_sh.h"
 
 static void o_nop(Ctx *c) { (void)c; }
 static void o_one(Ctx *c) { RET(1); }
@@ -155,12 +155,13 @@ static void sync_wait(Ctx *c) {
     RET(0);                                              /* NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED */
 }
 
-/* ---- programs: the stages are kept for the shader translation (milestone M3) */
+/* ---- programs: the stages are read here and made into modules by the shader workers */
 static void prog_initialize(Ctx *c) { nvn_hnew(A0, CVK_K_PROG, sizeof(CvkProgram)); RET(1); }
 
 static void prog_set(Ctx *c, uint64_t stride) {          /* (program, count, NVNshaderData *) */
     CvkProgram *p = nvn_hobj(A0, CVK_K_PROG);
     if (!p) p = nvn_hnew(A0, CVK_K_PROG, sizeof(CvkProgram));
+    memset(p->st, 0, sizeof p->st);                      /* SetShaders replaces every stage of the program */
     for (int i = 0; i < (int)A1 && i < 6 && A2 >= 0x1000; i++) {
         uint64_t data = rd64(A2 + (uint64_t)i * stride), ctl = rd64(A2 + (uint64_t)i * stride + 8);
         if (!ctl || rd32(ctl) != 0x98761234u) continue;   /* NVN shader control section magic */
@@ -178,11 +179,13 @@ static void prog_set(Ctx *c, uint64_t stride) {          /* (program, count, NVN
             s->lmem = rd32(ctl + 0x758);
         } else {
             s->code = (data && rd32(data) == 0x12345678u) ? data + 0x30 : data;
+            for (int k = 0; k < 4 && stage == 4; k++) s->tess[k] = rd32(ctl + 0x738 + (uint64_t)k * 4);   /* GLSLC tess info */
         }
         s->cdata = (data && csize && coff < (4u << 20)) ? data + coff : 0;
         s->cdata_size = csize < (1u << 20) ? csize : 0;
         s->valid = s->code != 0;
     }
+    cvk_shq_submit(p);                                   /* the stages are made by the shader workers (cvk_shq.c) */
     RET(1);
 }
 static void prog_set_shaders(Ctx *c) { prog_set(c, 16); }

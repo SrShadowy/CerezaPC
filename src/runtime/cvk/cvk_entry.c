@@ -8,7 +8,7 @@
  */
 #include <string.h>
 
-#include "cvk_internal.h"
+#include "cvk_sh.h"
 
 static int g_active;
 
@@ -46,5 +46,7 @@ void cvk_report(FILE *out) {
     cvk_texels_report(out);
     cvk_watch_report(out);
     cvk_smp_report(out);
+    cvk_shq_report(out);
+    cvk_shader_report(out);
     cvk_pending_report(out);
 }

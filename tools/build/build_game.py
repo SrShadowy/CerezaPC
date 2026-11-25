@@ -5,6 +5,7 @@ Usage:
     python tools/build/build_game.py [--lift] [--game-only] [--runtime-only] [--jobs N]
 """
 import concurrent.futures
+import hashlib
 import os
 import re
 import shutil
@@ -52,6 +53,11 @@ HOST_FLAGS = [
     "-Dfn_table=(*game_fn_table_p)", "-Dfn_table_count=(*game_fn_table_count_p)",
     "-Ddyn_syms=(*game_dyn_syms_p)", "-Ddyn_sym_count=(*game_dyn_sym_count_p)",
 ] + INC_DIRS
+
+# cvk's shader cache (cvk_shader.c) is valid for one translator: its sources' hash is part of every cache key
+CVK_MX_SOURCES = [RUNTIME / n for n in ("mx_translate.c", "mx_translate.h", "mx_ops.h", "vk_glslang_shim.c")]
+CVK_MX_STAMP = hashlib.sha1(b"".join(f.read_bytes() for f in CVK_MX_SOURCES)).hexdigest()[:16]
+HOST_FLAGS.append(f"-DCVK_MX_STAMP=0x{CVK_MX_STAMP}ull")
 
 HOST_LIBS = [
     "-L", str(BUILD), "-lgame", "-leden_vulkan", f"-Wl,-rpath,$ORIGIN",
@@ -129,6 +135,9 @@ def compile_host_file(src_path: Path, obj_path: Path):
             newest_mtime = max(newest_mtime, sub.stat().st_mtime)
     if src_path.parent.name == "cvk":                    # cvk: its headers are shared by every module
         for sub in src_path.parent.glob("*.h"):
+            newest_mtime = max(newest_mtime, sub.stat().st_mtime)
+    if src_path.name == "cvk_shader.c":                  # the translator's stamp (CVK_MX_STAMP) is compiled in there
+        for sub in CVK_MX_SOURCES:
             newest_mtime = max(newest_mtime, sub.stat().st_mtime)
     if obj_path.exists() and obj_path.stat().st_mtime >= newest_mtime:
         return False

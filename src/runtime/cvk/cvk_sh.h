@@ -1,0 +1,48 @@
+/*
+ * CerezaPC cvk — shaders: Maxwell stages -> GLSL (mx_translate.c, target 1) -> SPIR-V (vk_glslang_shim.c) -> VkShaderModule.
+ * Linux First: POSIX / C11. Budget: <= 120 lines.
+ *
+ * Bindings of NVN stage s (0 vertex 1 fragment 2 geometry 3 tess control 4 tess eval 5 compute), the same in every
+ * module so a pipeline layout can hold all of them:
+ *   set 0: constant buffer n at 40*s + n (n < 18), storage buffer k at 40*s + 20 + k (k < 16)
+ *   set 1: texture unit u at 40*s + u (a second sampler type on the unit: 40*s + 240 + u), image k at 40*s + 32 + k
+ */
+#ifndef CEREZA_CVK_SH_H
+#define CEREZA_CVK_SH_H
+
+#include "cvk_internal.h"
+#include "mx_translate.h"
+
+#define CVK_SH_STRIDE 40u
+#define CVK_SH_SSBO 20u
+#define CVK_SH_IMAGE 32u
+
+enum { CVK_SH_BUILDING = 0, CVK_SH_READY = 1, CVK_SH_FAILED = -1 };
+
+typedef struct CvkShader {
+    uint64_t key;                   /* hash of the stage's code, constants, translation inputs and translator */
+    int stage;
+    volatile int state;             /* CVK_SH_* */
+    VkShaderModule module;
+    MxOut meta;                     /* what the stage uses (samplers, buffers, attributes); meta.glsl is NULL */
+    struct CvkShader *next;
+} CvkShader;
+
+/* cvk_shader.c: one module per distinct key, made once (from the disk cache when it has it) */
+void cvk_shader_input(MxIn *in, const CvkStage *st, const uint8_t *code, const uint8_t *cdata);
+uint64_t cvk_shader_key(const MxIn *in);
+CvkShader *cvk_shader_get(uint64_t key, int stage, int *mine);   /* *mine = 1: the caller builds it */
+void cvk_shader_build(CvkShader *sh, const MxIn *in);
+void cvk_shader_wait(CvkShader *sh);                             /* until it is ready or failed */
+void cvk_shader_report(FILE *out);
+
+/* cvk_shq.c: nvnProgramSetShaders queues the program's stages to worker threads */
+void cvk_shq_submit(CvkProgram *p);
+int cvk_shq_wait(CvkProgram *p);                                 /* 1: p->sh holds the program's current stages */
+void cvk_shq_progress(long *done, long *total);                  /* stages finished / queued since the start */
+void cvk_shq_report(FILE *out);
+
+/* cvk_prep.c: the first-start screen (pcmenu.c draws it) shown while a large batch of stages is being made */
+int cvk_prep_record(VkCommandBuffer cmd, VkImage dst, VkExtent2D ext);   /* 1: the screen was drawn into dst */
+
+#endif /* CEREZA_CVK_SH_H */

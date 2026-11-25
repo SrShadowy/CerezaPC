@@ -7,7 +7,7 @@
  */
 #include <stdlib.h>
 
-#include "cvk_internal.h"
+#include "cvk_sh.h"
 
 static void destroy_swapchain(void) {
     if (g_cvk.swapchain) vkQueueWaitIdle(g_cvk.queue);      /* its images may still be read by the queue */
@@ -104,8 +104,12 @@ static void sc_barrier(VkCommandBuffer cmd, VkImage img, VkImageLayout from, VkI
 }
 
 static void record_blit(VkCommandBuffer cmd, CvkTex *t, VkImage dst) {
-    cvk_tex_layout(cmd, t, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    if (cvk_prep_record(cmd, dst, g_cvk.sc_extent)) {           /* the shader preparation screen instead of the game */
+        sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+        return;
+    }
+    cvk_tex_layout(cmd, t, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     VkImageBlit r = {
         .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
         .srcOffsets = {{0, 0, 0}, {t->width, t->height, 1}},
