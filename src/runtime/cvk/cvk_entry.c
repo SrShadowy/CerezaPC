@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "cvk_draw.h"
+#include "cvk_post.h"
 
 static int g_active;
 
@@ -57,6 +58,7 @@ void cvk_report(FILE *out) {
     cvk_bind_report(out);
     cvk_xfer_report(out);
     cvk_scale_report(out);
+    cvk_post_report(out);
     cvk_buf_report(out);
     cvk_pending_report(out);
 }

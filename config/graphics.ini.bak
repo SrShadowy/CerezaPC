@@ -4,8 +4,8 @@
 ; goes to graphics.ini.bak, which is where your own comments are then.
 ; Every value below is the default; the defaults draw exactly what the game draws on the console.
 
-; renderer = vulkan | opengl
-;   vulkan: the default since 2026-10-09. opengl: the first renderer (NVIDIA only), kept as a fallback.
+; renderer = vulkan      (the project's own Vulkan 1.3 engine, src/runtime/cvk; the only one: older files may say
+;   cereza or opengl, read as vulkan)
 renderer = vulkan
 
 ; window = windowed | borderless | fullscreen

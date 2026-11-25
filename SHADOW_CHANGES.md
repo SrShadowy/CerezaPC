@@ -284,7 +284,7 @@ O sintoma de "grade/blocos" sobre a vinheta escura da tela de título vinha de d
 
 ---
 
-## 16. Motor gráfico próprio `cvk` — M0 (estrutura e seleção), M1 (device, swapchain, clear, apresentação), M2 (texturas), M3 (shaders), M4 (draws gráficos), M5 (compute e coerência), M6 (cópias, consultas, nenhum MISSING) e M7 (escala, upscaler, vsync)
+## 16. Motor gráfico próprio `cvk` — M0 (estrutura e seleção), M1 (device, swapchain, clear, apresentação), M2 (texturas), M3 (shaders), M4 (draws gráficos), M5 (compute e coerência), M6 (cópias, consultas, nenhum MISSING), M7 (escala, upscaler, vsync) e M8 (Eden removido)
 Plano: reescrever o motor NVN → Vulkan como código nosso, independente do Eden, aplicando desde o início as lições das
 seções 9–11 (storage buffers dimensionados pelo descritor, coerência do compute, views de stencil, orientação
 viewport/face, layout único de textura, write-watch). O Eden fica como referência até o `cvk` empatar (etapas M1–M8).
@@ -438,3 +438,60 @@ viewport/face, layout único de textura, write-watch). O Eden fica como referên
   do Eden num harness (blocos reais do jogo): antes 1594 de 65 536 blocos diferentes numa textura 8x8; depois **0
   diferenças** em 12 texturas (≈1,08 milhão de blocos 4x4, 6x6 e 8x8). Quadros 370–460 (menu e virada de página):
   diferença para o Eden 0,03–0,05 (antes 1,25). Vale para todo uso de `tex_decode_rgba8` com ASTC.
+- **M8 (Eden removido; o `cvk` é o motor)**:
+  - Removidos `src/runtime/eden_vk/` (ponte), `tools/build/build_eden.sh` e o `-leden_vulkan` do `build_game.py`
+    (e o passo que construía a biblioteca). O executável não depende mais de `libeden_vulkan.so`.
+  - `nvn_vk_start` / `nvn_vk_report` sempre o `cvk`; `nvn_stub.c` `pick`: `cvk`, depois só os helpers de structs do
+    `nvn_vk`; nome sem implementação → relatório MISSING (o fallback do esqueleto antigo `nvn_vk_pick` saiu).
+    `nvn_vk_memory_written` não faz nada: o `cvk` vê as escritas da CPU pelo write-watch.
+  - `graphics.ini`: `renderer` continua aceito (arquivos antigos dizem `vulkan`, `cereza` ou `opengl`) e todo valor
+    significa o `cvk`; `WT_RENDERER` saiu. O `graphics.ini` do usuário não foi alterado.
+  - Validação: rota até o portão com o `graphics.ini` do usuário, sem variável de ambiente: `cvk` ativo, 0 MISSING,
+    nenhum pendente chamado, quadros iguais às últimas capturas do Eden (0,07 na virada de página; 1,6–2,6 no
+    gameplay). Compilação sem declaração implícita; `audit.sh` 0/0.
+  - O esqueleto antigo do `nvn_vk` (device/swapchain/cmd/pipeline próprios, sem uso agora) continua compilado: só os
+    helpers de structs (`nvn_vk_state.c`, `nvn_vk_builder.c`) e a entrada `nvn_vk_start` são usados.
+
+---
+
+## 16. F1 / Start+Select: o PC menu voltou a aparecer
+- **Causa**: ao abrir o menu o jogo é congelado (`g_guest_frozen`), então nenhum `present` do jogo acontece; o apresentador do
+  painel (`nvn_vk_pcmenu.c`) e o pedido da `menu_thread` (`nvn_front_post_pcmenu`) foram removidos/viraram stub no commit
+  `45f069a`. O painel era desenhado, mas nunca chegava à janela.
+- **Correção**: `src/runtime/pcmenu_vk.c/.h` (novo) copia o painel (menu, dica ou tela de shaders) para a imagem do swapchain,
+  só no retângulo do painel. `cvk_swap.c`: `cvk_swap_present_menu()` apresenta só o painel com o jogo parado (chamada a
+  ~60 Hz por `nvn_front_post_pcmenu`, agora ligada ao cvk em `nvn_vk_bridge.c`) e a dica de pausa é sobreposta ao frame
+  do jogo no caminho de blit normal.
+- **Limite**: com o pós-processamento do `cvk_post` ligado a dica de pausa (não o menu) ainda não é sobreposta; o menu
+  aberto funciona nos dois casos porque apresenta sozinho.
+
+---
+
+## 17. Filtros de escala, anti-aliasing e FSR 1 no `cvk`
+- `graphics.ini` ganhou duas chaves (lidas a cada apresentação, então o painel PC Settings aplica na hora; `WT_SCALE_FILTER`
+  e `WT_AA` para testes):
+  - `scaling_filter = bilinear | nearest | bicubic | zero_tangent | bspline | mitchell | gaussian | lanczos | area | fsr1`
+  - `antialiasing = off | fxaa | smaa`; `sharpness` (já existente) controla o RCAS do FSR 1.
+- `cvk_post.c` (cadeia na apresentação): anti-aliasing na resolução interna (FXAA em um passe; SMAA 1x em três: bordas,
+  pesos, mistura) → filtro de escala para o retângulo da janela (barras pretas com `aspect = keep`), ou FSR 1: EASU
+  para uma imagem do tamanho do retângulo e RCAS para a janela. Bilinear sem anti-aliasing continua no blit antigo.
+- Shaders em `src/runtime/cvk/post/` (GLSL, embutidos com `#embed`, compilados pelo glslang do executável), com
+  `cvk_post_src.c` resolvendo os `#include` e criando os pipelines. `scale.frag`: todos os filtros num shader (família
+  cúbica de Mitchell-Netravali, Gaussiano σ = 0,5, Lanczos 3, área exata); ao reduzir (escala > 1) o núcleo alarga
+  pela razão, virando supersampling. `fxaa.frag`: FXAA clássico direcional, escrito aqui.
+- Terceiros (licença MIT, sem código do Eden): `third_party/smaa/` (biblioteca SMAA de Jimenez et al. + tabelas de área
+  e busca em binário, `LICENSE.txt`) e `third_party/ffx_fsr1/` (`ffx_a.h`, `ffx_fsr1.h` da AMD; as constantes do
+  EASU/RCAS vêm do próprio código de CPU do cabeçalho, `cvk_fsr.c`).
+- `cvk_swap.c`: views das imagens da swapchain; a espera do semáforo de aquisição cobre todos os estágios (os passes
+  escrevem como color attachment). `CEREZA_SHOT_WINDOW=1` captura a imagem da janela (depois dos filtros) em vez da
+  textura do jogo.
+- Validação: todos os 11 shaders compilam (glslangValidator e em tempo de execução); quadro 750 com cada filtro na
+  escala 0,5 (800x450 → 1280x720) e cada anti-aliasing na 1,0: nearest em blocos, bilinear suave, bicúbico/Lanczos
+  mais nítidos, área nítida, FSR 1 com bordas limpas; FXAA mudou 0,35 % dos pixels (bordas), SMAA 0,16 %. Sem avisos
+  com `-Wall -Wextra` (fora o cabeçalho da AMD); `audit.sh` 0/0.
+- O `gfx_ini_refresh` do próprio projeto acrescenta as duas chaves novas (com comentários) ao `graphics.ini` do
+  usuário na próxima execução, mantendo os valores dele.
+- **Verificado**: harness headless com Vulkan real (RADV, RX 9070 XT) que desenha o painel de `pcmenu.c`, passa por
+  `pcmenu_vk_record` para uma imagem 1280x720 e lê de volta: o menu cobre a janela; a dica (1920x1080) aparece no canto
+  sobre o "frame do jogo", e 3 apresentações seguidas reaproveitam a imagem de staging. **Não verificado**: o fluxo completo
+  com o jogo aberto (a janela do jogo aberta pelo teste foi mexida em paralelo e as capturas só pegaram o boot).

@@ -8,10 +8,16 @@
 #include <stdlib.h>
 
 #include "cvk_sh.h"
+#include "cvk_post.h"
 #include "gfx_options.h"
+#include "pcmenu_vk.h"
 
 static void destroy_swapchain(void) {
     if (g_cvk.swapchain) vkQueueWaitIdle(g_cvk.queue);      /* its images may still be read by the queue */
+    for (uint32_t i = 0; i < g_cvk.sc_count && i < 8; i++) {
+        if (g_cvk.sc_views[i]) vkDestroyImageView(g_cvk.dev, g_cvk.sc_views[i], NULL);
+        g_cvk.sc_views[i] = VK_NULL_HANDLE;
+    }
     if (g_cvk.swapchain) vkDestroySwapchainKHR(g_cvk.dev, g_cvk.swapchain, NULL);
     g_cvk.swapchain = VK_NULL_HANDLE;
     g_cvk.sc_count = 0;
@@ -74,7 +80,8 @@ static int create_swapchain(void) {
         .imageColorSpace = sf.colorSpace,
         .imageExtent = ext,
         .imageArrayLayers = 1,
-        .imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+        .imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                      (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT),   /* TRANSFER_SRC: window captures */
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .preTransform = caps.currentTransform,
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
@@ -93,6 +100,12 @@ static int create_swapchain(void) {
     g_cvk.sc_extent = ext;
     g_cvk.sc_count = 8;
     vkGetSwapchainImagesKHR(g_cvk.dev, sc, &g_cvk.sc_count, g_cvk.sc_images);
+    for (uint32_t i = 0; i < g_cvk.sc_count; i++) {                     /* for the post-processing passes */
+        VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = g_cvk.sc_images[i],
+                                    .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = sf.format,
+                                    .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+        vkCreateImageView(g_cvk.dev, &vi, NULL, &g_cvk.sc_views[i]);
+    }
     LOG_I("CVK", "swapchain %ux%u, present mode %d (graphics.ini vsync %d)", ext.width, ext.height, (int)ci.presentMode,
           gfx_options()->present);
     return 1;
@@ -127,21 +140,39 @@ static void sc_barrier(VkCommandBuffer cmd, VkImage img, VkImageLayout from, VkI
                          1, &b);
 }
 
-static void record_blit(VkCommandBuffer cmd, CvkTex *t, VkImage dst) {
+/* The PC menu's panel (the hint over the picture, the menu alone) into dst, which is in TRANSFER_DST layout. */
+static void record_panel(VkCommandBuffer cmd, VkImage dst) {
+    PcmVk pv = {g_cvk.gpu, g_cvk.dev, g_cvk.queue};
+    pcmenu_vk_record(&pv, cmd, dst, g_cvk.sc_extent);
+}
+
+/* The menu with the game held: nothing of the game is drawn, the panel fills the window. */
+static void record_menu(VkCommandBuffer cmd, VkImage dst) {
+    sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    record_panel(cmd, dst);
+    sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+}
+
+static void record_blit(VkCommandBuffer cmd, CvkTex *t, uint32_t idx) {
+    VkImage dst = g_cvk.sc_images[idx];
     sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     if (cvk_prep_record(cmd, dst, g_cvk.sc_extent)) {           /* the shader preparation screen instead of the game */
         sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
         return;
     }
+    if (cvk_post_wanted() && g_cvk.sc_views[idx]) {           /* filters, anti-aliasing (cvk_post.c) */
+        cvk_post_present(cmd, t, idx);
+        return;
+    }
     cvk_tex_layout(cmd, t, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     VkExtent2D se = {(uint32_t)t->iw, (uint32_t)t->ih};
     cvk_scale_present(cmd, t->image, se, dst, g_cvk.sc_extent);  /* the upscaler of graphics.ini (cvk_scale.c) */
+    record_panel(cmd, dst);                                      /* the PC menu's hint, when it is shown (not with cvk_post yet) */
     sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 }
 
-/* Called with g_cvk.lock held (cvk_obj.c queue_present). */
-void cvk_swap_present(CvkTex *t) {
-    if (!t || !cvk_tex_image(t)) return;
+/* One acquire / record / submit / present, with g_cvk.lock held; t == NULL: the PC menu alone (no game picture). */
+static void present_image(CvkTex *t) {
     if (!g_cvk.swapchain && !create_swapchain()) return;
     vkWaitForFences(g_cvk.dev, 1, &g_cvk.present_fence, VK_TRUE, UINT64_MAX);
     uint32_t idx = 0;
@@ -160,9 +191,9 @@ void cvk_swap_present(CvkTex *t) {
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                    .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     vkBeginCommandBuffer(cmd, &bi);
-    record_blit(cmd, t, g_cvk.sc_images[idx]);
+    if (t) record_blit(cmd, t, idx); else record_menu(cmd, g_cvk.sc_images[idx]);
     vkEndCommandBuffer(cmd);
-    VkPipelineStageFlags wait = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    VkPipelineStageFlags wait = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;     /* a blit or the post-processing passes */
     VkSubmitInfo si = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .waitSemaphoreCount = 1,
@@ -174,6 +205,7 @@ void cvk_swap_present(CvkTex *t) {
         .pSignalSemaphores = &g_cvk.sem_done,
     };
     vkQueueSubmit(g_cvk.queue, 1, &si, g_cvk.present_fence);
+    cvk_diag_window(g_cvk.sc_images[idx], g_cvk.sc_extent, g_cvk.sc_format);   /* CEREZA_SHOT_WINDOW: the picture as shown */
     VkPresentInfoKHR pi = {
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
         .waitSemaphoreCount = 1,
@@ -184,4 +216,20 @@ void cvk_swap_present(CvkTex *t) {
     };
     r = vkQueuePresentKHR(g_cvk.queue, &pi);
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) create_swapchain();
+}
+
+/* Called with g_cvk.lock held (cvk_obj.c queue_present). */
+void cvk_swap_present(CvkTex *t) {
+    if (!t || !cvk_tex_image(t)) return;
+    present_image(t);
+}
+
+/* The PC menu is open and the game is held, so nothing of the game presents: pcmenu's menu thread asks for the panel
+ * alone, about 60 times a second (nvn_front_post_pcmenu). 1 = presented. */
+int cvk_swap_present_menu(void) {
+    if (!g_cvk.swapchain || pcmenu_kind() != 1) return 0;
+    pthread_mutex_lock(&g_cvk.lock);
+    present_image(NULL);
+    pthread_mutex_unlock(&g_cvk.lock);
+    return 1;
 }

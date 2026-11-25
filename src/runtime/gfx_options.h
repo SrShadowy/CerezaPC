@@ -1,10 +1,9 @@
 /* Track O (options), first set: config\graphics.ini. See gfx_options.c and plan\phases\O1_options.md. */
 #ifndef GFX_OPTIONS_H
 #define GFX_OPTIONS_H
-#define GFX_RENDERER_CEREZA 2      /* renderer = cereza: the project's own engine (src/runtime/cvk) */
 typedef struct {
     char path[260];
-    int renderer;            /* 0 Vulkan (Eden bridge, default), 1 OpenGL, 2 cereza (cvk)   env WT_RENDERER=vk|gl wins */
+    int renderer;            /* always 0: the project's own Vulkan engine (src/runtime/cvk); the key of older files is read and kept */
     int window_mode;         /* 0 windowed, 1 borderless (desktop size), 2 fullscreen (borderless, topmost, covering the monitor) */
     int width, height;       /* client size of the windowed mode */
     int present;             /* 0 clock (mailbox, else immediate, paced by our 60 Hz clock), 1 vsync on (fifo), 2 vsync off (immediate), 3 mailbox;   env WT_VK_PRESENT wins */
@@ -44,7 +43,13 @@ typedef struct {
     int frame_gen_on, frame_gen_kind;      /* [witchtime] the file's frame_generation = off | on and frame_generator = fsr (1) | dlss (2) */
     int frame_gen;          /* [witchtime] what runs: 0 off | 1 fsr | 2 dlss (frame_generation on: the frame_generator): a generated picture between two frames, with the player's own DLLs (nvn_vk_fg.c); env WT_FRAMEGEN = off | on | fsr | dlss | test (3) wins */
     float hdr_peak;         /* [witchtime] hdr_peak: the scene's brightest parts in nits with HDR on (80 .. 10000); 0 = auto (nvn_vk_draw.c hdr_var) */
+    int scale_filter;       /* scaling_filter (cvk_post.c): GFX_FILTER_*; env WT_SCALE_FILTER wins */
+    int antialiasing;       /* antialiasing = off (0) | fxaa (1) | smaa (2) (cvk_post.c); env WT_AA wins */
 } GfxOptions;
+/* scaling_filter = nearest | bilinear | bicubic | zero_tangent | bspline | mitchell | gaussian | lanczos | area | fsr1 */
+enum { GFX_FILTER_NEAREST, GFX_FILTER_BILINEAR, GFX_FILTER_BICUBIC, GFX_FILTER_ZERO_TANGENT, GFX_FILTER_BSPLINE,
+       GFX_FILTER_MITCHELL, GFX_FILTER_GAUSSIAN, GFX_FILTER_LANCZOS, GFX_FILTER_AREA, GFX_FILTER_FSR1, GFX_FILTER_COUNT };
+const char *gfx_filter_name(int filter);
 const GfxOptions *gfx_options(void);      /* any thread; read once (the file is written with defaults when it does not exist) */
 int gfx_pace_rate(void);                  /* [Recomps#1] the rate display.c paces the game at: 60, or frame_rate above 60 (WT_PACE_120=0: 60 and the lifted limiter) */
 int gfx_ini_refresh(const char *path);                   /* [witchtime] a new version's comments and keys in the player's file, values kept; 1 = rewritten */

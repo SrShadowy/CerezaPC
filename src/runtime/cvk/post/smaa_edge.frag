@@ -1,0 +1,15 @@
+#version 460
+// CerezaPC cvk post-processing: SMAA 1x (reference library: third_party/smaa/SMAA.glsl, MIT), pass 1 of 3, luma edges (no edge: discarded, the target is cleared).
+#define SMAA_GLSL_4
+#define SMAA_PRESET_HIGH
+#define SMAA_INCLUDE_VS 0
+layout(push_constant) uniform PC { vec2 src_size; vec2 dst_size; int mode; float sharp; };
+#define SMAA_RT_METRICS vec4(1.0 / src_size, src_size)
+#include "SMAA.glsl"
+layout(location = 0) in vec2 uv;
+layout(location = 1) in vec4 offset[3];
+layout(location = 0) out vec4 edges;
+layout(set = 0, binding = 0) uniform sampler2D color_tex;
+void main() {
+    edges = vec4(SMAALumaEdgeDetectionPS(uv, offset, color_tex), 0.0, 0.0);
+}

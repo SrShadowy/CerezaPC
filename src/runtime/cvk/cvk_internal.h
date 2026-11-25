@@ -44,6 +44,7 @@ typedef struct {
     VkExtent2D sc_extent;
     uint32_t sc_count;
     VkImage sc_images[8];
+    VkImageView sc_views[8];        /* the post-processing passes draw into them (cvk_post.c) */
     VkSemaphore sem_acquired, sem_done;
     VkFence present_fence;
     VkCommandBuffer present_cmd;
@@ -85,6 +86,7 @@ int cvk_device_init(SDL_Window *window);
 uint32_t cvk_memory_type(uint32_t bits, VkMemoryPropertyFlags want);
 int cvk_swap_init(void);
 void cvk_swap_present(CvkTex *t);
+int cvk_swap_present_menu(void);                       /* the PC menu alone, the game being held */
 /* cvk_fmt.c */
 VkFormat cvk_vkformat(int nvn_format);
 VkImageAspectFlags cvk_aspect(VkFormat f);
@@ -100,6 +102,7 @@ void cvk_exec_submit(CvkCmdBuf *cb);
 void cvk_pending_report(FILE *out);
 ImportFn cvk_pick_pending(const char *name);
 void cvk_diag_present(CvkTex *t);
+void cvk_diag_window(VkImage img, VkExtent2D ext, VkFormat fmt);   /* CEREZA_SHOT_WINDOW: before vkQueuePresentKHR */
 void cvk_diag_texture(CvkTex *t, const NvnVkTexView *v);   /* CVK_DUMP_TEX: at its registration in a texture pool */
 
 /* display pacing (display.c) and pools (nvn_stub.c) */

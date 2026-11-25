@@ -2,9 +2,8 @@
  * CerezaPC cvk — the project's own NVN -> Vulkan 1.3 graphics engine (public contract).
  * Linux First: POSIX / C11. Budget: <= 120 lines.
  *
- * Selected with `renderer = cereza` in config/graphics.ini (gfx_options()->renderer == GFX_RENDERER_CEREZA).
- * While it is being built the Eden bridge (renderer = vulkan) stays the default and the reference to compare against;
- * it is removed once cvk matches it (plan: ~/.claude/plans/jolly-soaring-sky.md, milestones M0..M8).
+ * The game's only renderer (nvn_vk_start / nvn_stub.c pick). It replaced the Eden bridge once it drew the same frames
+ * (milestones M0..M8, SHADOW_CHANGES.md section 16); comments that cite "the Eden bridge" name where a rule was checked.
  *
  * Design rules taken from the bugs already solved (each one is a regression test for cvk):
  *   1. storage buffers are sized from the game's descriptor in c0 (graphics 0x110 + 0x100 * hw stage, compute 0x310);

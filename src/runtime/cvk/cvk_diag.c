@@ -3,6 +3,8 @@
  *   CEREZA_SHOT_FRAME=N        one capture of presented frame N to CEREZA_SHOT_PATH (default /tmp/cereza_shot.ppm)
  *   CEREZA_SHOT_EVERY=N        one capture every N frames, to <CEREZA_SHOT_PATH>.<frame>.ppm
  *   CEREZA_EXIT_FRAME=N        the run ends after frame N (cvk_report is printed first)
+ *   CEREZA_SHOT_WINDOW=1       the captures take the picture as shown in the window (after the scaling filter and
+ *                              anti-aliasing, cvk_post.c) instead of the game's window texture
  *   CVK_DUMP_TEX=<dir>         each texture registered in a pool is uploaded, level 0 / layer 0 is read back from the GPU
  *                              and compared with a CPU decode of the guest texels; the GPU's is written as PNG
  *                              (CVK_DUMP_MAX, default 300 textures)
@@ -14,7 +16,7 @@
 
 #include "cvk_internal.h"
 
-static int g_shot_frame = -1, g_shot_every, g_exit_frame, g_dump_max;
+static int g_shot_frame = -1, g_shot_every, g_exit_frame, g_dump_max, g_shot_window;
 static char g_shot_path[512], g_dump_dir[512];
 static long g_frame, g_dumped, g_dump_same, g_dump_differ;
 
@@ -30,6 +32,8 @@ static void diag_options(void) {
     snprintf(g_shot_path, sizeof g_shot_path, "%s", e && *e ? e : "/tmp/cereza_shot.ppm");
     e = getenv("CVK_DUMP_TEX");
     snprintf(g_dump_dir, sizeof g_dump_dir, "%s", e && *e ? e : "");
+    e = getenv("CEREZA_SHOT_WINDOW");
+    g_shot_window = e && *e == '1';
     e = getenv("CVK_DUMP_MAX");
     g_dump_max = e && *e ? atoi(e) : 300;
 }
@@ -108,12 +112,48 @@ static void capture(CvkTex *t, const char *path) {
     rb_end(&r);
 }
 
+static int shot_due(long frame) {
+    return (g_shot_frame > 0 && frame == g_shot_frame) || (g_shot_every > 0 && frame % g_shot_every == 0);
+}
+
+static void shot_path(char *out, size_t n, long frame) {
+    if (g_shot_every > 0 && frame % g_shot_every == 0) snprintf(out, n, "%s.%ld.ppm", g_shot_path, frame);
+    else snprintf(out, n, "%s", g_shot_path);
+}
+
+/* The swapchain image just submitted (its own frame is g_frame + 1): read back before it is presented. */
+void cvk_diag_window(VkImage img, VkExtent2D ext, VkFormat fmt) {
+    diag_options();
+    if (!g_shot_window || !shot_due(g_frame + 1)) return;
+    vkWaitForFences(g_cvk.dev, 1, &g_cvk.present_fence, VK_TRUE, UINT64_MAX);
+    Readback r;
+    if (!rb_begin(&r, (VkDeviceSize)ext.width * ext.height * 4)) return;
+    VkImageMemoryBarrier b = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+                              .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT, .oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                              .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                              .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = img,
+                              .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    vkCmdPipelineBarrier(r.cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
+    VkBufferImageCopy c = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {ext.width, ext.height, 1}};
+    vkCmdCopyImageToBuffer(r.cmd, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, r.buf, 1, &c);
+    b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    b.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    vkCmdPipelineBarrier(r.cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0, NULL, 1, &b);
+    if (rb_wait(&r)) {
+        char path[600];
+        shot_path(path, sizeof path, g_frame + 1);
+        write_ppm(path, r.map, (int)ext.width, (int)ext.height, fmt == VK_FORMAT_B8G8R8A8_UNORM || fmt == VK_FORMAT_B8G8R8A8_SRGB);
+    }
+    rb_end(&r);
+}
+
 /* Called after each present, with g_cvk.lock held. */
 void cvk_diag_present(CvkTex *t) {
     diag_options();
     g_frame++;
-    if (g_shot_frame > 0 && g_frame == g_shot_frame) capture(t, g_shot_path);
-    if (g_shot_every > 0 && g_frame % g_shot_every == 0) {
+    /* with CEREZA_SHOT_WINDOW the capture was taken before the present (cvk_diag_window) */
+    if (!g_shot_window && g_shot_frame > 0 && g_frame == g_shot_frame) capture(t, g_shot_path);
+    if (!g_shot_window && g_shot_every > 0 && g_frame % g_shot_every == 0) {
         char path[600];
         snprintf(path, sizeof path, "%s.%ld.ppm", g_shot_path, g_frame);
         capture(t, path);

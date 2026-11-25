@@ -4,7 +4,7 @@
  * path of controllers.ini, nnpad_sdl.c); else <exe folder>\..\config\graphics.ini. Written with the defaults and their
  * documentation when it does not exist, brought up to a new version's by gfx_ini_refresh when it does.
  * Read ONCE at start (the window, the device and the swapchain are made from it).
- * Environment switches of the test scripts (WT_RENDERER, WT_VK_DEVICE, WT_VK_PRESENT) win over the file.
+ * Environment switches of the test scripts (WT_VK_DEVICE, WT_VK_PRESENT, WT_VK_SCALE) win over the file.
  * The controllers.ini reader of nnpad_sdl.c is built around its device sections and is not reusable here: this file has
  * its own 30-line reader (key = value, ';' or '#' comments, section headers ignored). */
 #include <windows.h>
@@ -26,9 +26,8 @@ static const char *const k_default_ini =
 "; goes to graphics.ini.bak, which is where your own comments are then.\r\n"
 "; Every value below is the default; the defaults draw exactly what the game draws on the console.\r\n"
 "\r\n"
-"; renderer = vulkan | cereza | opengl\r\n"
-";   vulkan: the default (Eden bridge). cereza: the project's own engine (src/runtime/cvk), in development.\r\n"
-";   opengl: the first renderer (NVIDIA only), kept as a fallback.\r\n"
+"; renderer = vulkan      (the project's own Vulkan 1.3 engine, src/runtime/cvk; the only one: older files may say\r\n"
+";   cereza or opengl, read as vulkan)\r\n"
 "renderer = vulkan\r\n"
 "\r\n"
 "; window = windowed | borderless | fullscreen\r\n"
@@ -172,7 +171,20 @@ static const char *const k_default_ini =
 ";   Applies when the PC settings panel closes.\r\n"
 "upscaler = off\r\n"
 "\r\n"
-"; sharpness = 0 .. 100      (with an upscaler mode above)\r\n"
+"; scaling_filter = bilinear | nearest | bicubic | zero_tangent | bspline | mitchell | gaussian | lanczos | area | fsr1\r\n"
+";   How the game's picture is fitted to the window. bilinear: smooth, the default. nearest: hard pixels. bicubic\r\n"
+";   (Catmull-Rom), zero_tangent, bspline (softest), mitchell: cubic curves, sharper than bilinear. gaussian: soft.\r\n"
+";   lanczos: the sharpest of the classic ones. area: the exact average of the covered pixels, best with a\r\n"
+";   resolution_scale above 1 (supersampling). fsr1: AMD FidelityFX Super Resolution 1 (edge-aware upscale, then\r\n"
+";   RCAS sharpening set by sharpness below), best with a resolution_scale below 1. Applies while the game runs.\r\n"
+"scaling_filter = bilinear\r\n"
+"\r\n"
+"; antialiasing = off | fxaa | smaa\r\n"
+";   Smooths jagged edges of the game's picture before it is scaled. fxaa: fast, a little soft. smaa: SMAA 1x,\r\n"
+";   sharper and cleaner edges. Applies while the game runs.\r\n"
+"antialiasing = off\r\n"
+"\r\n"
+"; sharpness = 0 .. 100      (with an upscaler mode above, or scaling_filter = fsr1)\r\n"
 ";   0: the picture as the upscaler gives it. Above 0 it is sharpened after the upscaler, FSR 3.1, DLSS or FSR 4 alike\r\n"
 ";   (AMD's RCAS filter): 100 is the strongest. High values can show bright outlines and more noise. Applies while the\r\n"
 ";   game runs.\r\n"
@@ -276,6 +288,14 @@ static void opt_path(char *out) {
     snprintf(tmp, sizeof tmp, "%s\\..\\config\\graphics.ini", exe);
     if (!_fullpath(out, tmp, MAX_PATH)) snprintf(out, MAX_PATH, "%s", tmp);
 }
+static const char *const k_filters[GFX_FILTER_COUNT] = {"nearest", "bilinear", "bicubic", "zero_tangent", "bspline",
+                                                         "mitchell", "gaussian", "lanczos", "area", "fsr1"};
+const char *gfx_filter_name(int filter) { return filter >= 0 && filter < GFX_FILTER_COUNT ? k_filters[filter] : "bilinear"; }
+static int filter_of(const char *v) {      /* an unknown value is bilinear */
+    for (int i = 0; i < GFX_FILTER_COUNT; i++) if (!_stricmp(v, k_filters[i])) return i;
+    return GFX_FILTER_BILINEAR;
+}
+static int aa_of(const char *v) { return !_stricmp(v, "fxaa") ? 1 : !_stricmp(v, "smaa") ? 2 : 0; }
 static int upscaler_of(const char *v) {      /* [witchtime] issue 118: GfxOptions.upscaler; an unknown value is off */
     static const char *const k[] = {"off", "fsr3", "fsr3_quality", "fsr3_balanced", "fsr3_performance", "fsr3_ultra_performance",
                                     "dlaa", "dlss_quality", "dlss_balanced", "dlss_performance", "dlss_ultra_performance",      /* [witchtime] issue 190: 6 .. 10 (nvn_vk_dlss.c) */
@@ -292,6 +312,7 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
     o->bc7_textures = 1;                       /* #54: a graphics.ini from before the key */
     o->aniso = 16; o->texture_lod_bias = -1.0f;      /* [witchtime] fixed at the sharpest since 2026-11-10: no keys, no menu rows (profile = low and WT_TEXTURE_LOD_BIAS still change them) */
     o->width = 1280; o->height = 720; o->scale = 1.0f; o->present = 5;      /* vsync = auto when the key is missing (track V session 14) */
+    o->scale_filter = GFX_FILTER_BILINEAR;      /* scaling_filter when the key is missing */
     opt_path(o->path);
     if (!arg && !getenv("WT_GRAPHICS_CONFIG") && !getenv("WT_CONFIG")) gfx_ini_refresh(o->path);      /* [witchtime] a test's file stays as it is */
     FILE *f = fopen(o->path, "rb");
@@ -309,7 +330,7 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         if (!line[0] || line[0] == ';' || line[0] == '#' || line[0] == '[' || !(eq = strchr(line, '='))) continue;
         *eq = 0; val = eq + 1;
         trim(key); trim(val);
-        if (!_stricmp(key, "renderer")) o->renderer = !_stricmp(val, "cereza") ? GFX_RENDERER_CEREZA : (!_stricmp(val, "opengl") || !_stricmp(val, "gl"));
+        if (!_stricmp(key, "renderer")) o->renderer = 0;        /* one engine (cvk): every value of older files means it */
         else if (!_stricmp(key, "window")) o->window_mode = !_stricmp(val, "borderless") ? 1 : !_stricmp(val, "fullscreen") ? 2 : 0;
         else if (!_stricmp(key, "width")) { int v = atoi(val); if (v >= 320 && v <= 16384) o->width = v; }
         else if (!_stricmp(key, "height")) { int v = atoi(val); if (v >= 180 && v <= 16384) o->height = v; }
@@ -325,6 +346,8 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         else if (!_stricmp(key, "model_lod")) o->model_lod_high = !_stricmp(val, "highest");      /* [witchtime] issue 86 */
         else if (!_stricmp(key, "film_grain")) o->no_film_grain = !_stricmp(val, "off");      /* [witchtime] issue 86 */
         else if (!_stricmp(key, "upscaler")) o->upscaler = upscaler_of(val);      /* [witchtime] issue 118 */
+        else if (!_stricmp(key, "scaling_filter")) o->scale_filter = filter_of(val);
+        else if (!_stricmp(key, "antialiasing")) o->antialiasing = aa_of(val);
         else if (!_stricmp(key, "sharpness")) { float v = (float)atof(val) / 100.0f; o->sharpness = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }      /* [witchtime] issue 119 */
         else if (!_stricmp(key, "frame_generation_hud")) o->frame_gen_no_hud = !_stricmp(val, "off");      /* [witchtime] issue 119 */
         else if (!_stricmp(key, "frame_generation")) { int k = framegen_of(val); o->frame_gen_on = !_stricmp(val, "on") || k == 1 || k == 2; if (k == 1 || k == 2) o->frame_gen_kind = k; }      /* [witchtime] issue 119: off | on (fsr, dlss: on with that generator, as a test build wrote it) */
@@ -353,10 +376,9 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
     }
     if (f) fclose(f);
     if (!o->frame_rate) o->frame_rate = 60;
-    {   const char *e = getenv("WT_RENDERER");      /* test runs: vulkan (Eden) | cereza (cvk) | opengl, over the file */
-        if (e) o->renderer = !_stricmp(e, "cereza") ? GFX_RENDERER_CEREZA : (!_stricmp(e, "opengl") || !_stricmp(e, "gl"));
-    }
     if (getenv("WT_UPSCALER")) o->upscaler = upscaler_of(getenv("WT_UPSCALER"));      /* [witchtime] issue 118 */
+    if (getenv("WT_SCALE_FILTER")) o->scale_filter = filter_of(getenv("WT_SCALE_FILTER"));
+    if (getenv("WT_AA")) o->antialiasing = aa_of(getenv("WT_AA"));
     if (getenv("WT_SHARPNESS")) { float v = (float)atof(getenv("WT_SHARPNESS")) / 100.0f; o->sharpness = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
     {   const char *e = getenv("WT_FRAMEGEN");      /* [witchtime] issue 119 */
         int kind = o->frame_gen_kind ? o->frame_gen_kind : 1;
@@ -411,12 +433,11 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
                                                      : "custom (every key of graphics.ini as written; 'profile = low' is the set for a weak or integrated GPU)");
     static const char *const k_win[3] = {"windowed", "borderless", "fullscreen"}, *const k_vs[6] = {"clock", "on", "off", "mailbox", "display", "auto"};
     printf("graphics options: %s (%s): renderer=%s window=%s %dx%d vsync=%s gpu=%s console_mode=%s resolution_scale=%.2f anisotropic_filtering=%d frame_time_overlay=%s aspect=%s%s\n", o->path,
-           written ? "written with the defaults" : f ? "read" : "NOT readable, defaults used", o->renderer == GFX_RENDERER_CEREZA ? "cereza" : o->renderer ? "opengl" : "vulkan", k_win[o->window_mode], o->width, o->height, k_vs[o->present],
+           written ? "written with the defaults" : f ? "read" : "NOT readable, defaults used", "vulkan", k_win[o->window_mode], o->width, o->height, k_vs[o->present],
            o->gpu[0] ? o->gpu : "auto", o->handheld ? "handheld" : "docked", o->scale, o->aniso, o->overlay ? "on" : "off", o->aspect_stretch ? "stretch" : "keep", unknown ? " (lines with an unknown key were ignored)" : "");
     {   char pw[16]; static const char *const k_hdr[3] = {"auto", "off", "on"};      /* [Recomps#1] finding 147 */
         if (o->hdr_paper_white > 0) snprintf(pw, sizeof pw, "%.0f", o->hdr_paper_white); else snprintf(pw, sizeof pw, "auto");
         printf("graphics options: hdr=%s hdr_format=%s hdr_paper_white=%s hdr_gamma=%s hdr_peak=%.0f (0 = auto)\n", k_hdr[o->hdr], o->hdr_scrgb ? "scrgb" : "hdr10", pw, o->hdr_srgb ? "srgb" : "2.2", o->hdr_peak); }
-    if (o->scale != 1.0f && o->renderer == 1) printf("graphics options: resolution_scale=%.2f is ignored by the OpenGL renderer (Vulkan only)\n", o->scale);
     if (o->scale != 1.0f && (o->scale < 0.25f || o->scale > 3.0f)) printf("graphics options: resolution_scale=%.2f is outside 0.25 .. 3.0: the nearest of the two is used\n", o->scale);      /* PR #8 (stephenjayakar): above 1.0 allowed (nvn_vk_draw.c RS_MAX = 2.0) */
     fflush(stdout);
     return TRUE;
@@ -583,6 +604,7 @@ int gfx_option_set(const char *key, const char *val) {
     g_opt.texture_lod_bias = t.texture_lod_bias; g_opt.scale = t.scale; g_opt.hud_centre = t.hud_centre;
     g_opt.model_lod_high = t.model_lod_high; g_opt.no_film_grain = t.no_film_grain; g_opt.upscaler = t.upscaler; g_opt.sharpness = t.sharpness; g_opt.frame_gen = t.frame_gen; g_opt.frame_gen_on = t.frame_gen_on; g_opt.frame_gen_kind = t.frame_gen_kind; g_opt.frame_gen_no_hud = t.frame_gen_no_hud;
     g_opt.hdr = t.hdr; g_opt.hdr_paper_white = t.hdr_paper_white; g_opt.hdr_peak = t.hdr_peak;      /* [witchtime] nvn_vk_draw.c reads them at every present */
+    g_opt.scale_filter = t.scale_filter; g_opt.antialiasing = t.antialiasing;      /* cvk_post.c reads them at every present */
     printf("graphics options: %s = %s written to %s\n", key, val, path);
     fflush(stdout);
     return 1;

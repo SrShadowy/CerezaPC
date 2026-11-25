@@ -6,7 +6,6 @@
 
 #include "nvn_vk_ctx.h"
 #include "cereza_log.h"
-#include "gfx_options.h"
 #include "cvk/cvk.h"
 
 NvnVkContext g_nvn_vk = {0};
@@ -240,45 +239,21 @@ void nvn_vk_device_shutdown(void) {
     LOG_I("NVN_VK", "Vulkan 1.3 core engine shut down cleanly");
 }
 
-int eden_vk_init(SDL_Window *window);
-int eden_vk_is_active(void);
-void eden_vk_notify_cpu_write(uint64_t addr, uint64_t size);
-
+/* The engine is cvk (src/runtime/cvk); these entry points of the platform layer start it and report on it. */
 void nvn_vk_start(void *hwnd) {
-    if (!hwnd) return;
-    if (gfx_options()->renderer == GFX_RENDERER_CEREZA) {        /* the project's own engine (src/runtime/cvk) */
-        cvk_start(hwnd);
-        return;
-    }
-    if (eden_vk_init((SDL_Window *)hwnd)) {
-        return;
-    }
-    nvn_vk_device_init((SDL_Window *)hwnd);
+    if (hwnd) cvk_start(hwnd);
 }
 
 void nvn_vk_report(FILE *out) {
-    if (!out) return;
-    if (gfx_options()->renderer == GFX_RENDERER_CEREZA) {
-        cvk_report(out);
-        return;
-    }
-    if (eden_vk_is_active()) {
-        fprintf(out, "Vulkan 1.3 Engine: Eden Vulkan Engine Active, Dynamic Rendering: ON\n");
-    } else {
-        fprintf(out, "Vulkan 1.3 Engine: %s, Dynamic Rendering: ON\n",
-            g_nvn_vk.initialized ? "Active" : "Inactive");
-    }
+    if (out) cvk_report(out);
 }
 
 unsigned nvn_vk_held_ms(void) {
     return 0;
 }
 
+/* a mapped range the game flushed: cvk sees CPU writes through the kernel write watch (cvk_watch.c) */
 void nvn_vk_memory_written(uint64_t addr, uint64_t size) {
-    if (eden_vk_is_active()) {
-        eden_vk_notify_cpu_write(addr, size);
-        return;
-    }
     (void)addr;
     (void)size;
 }

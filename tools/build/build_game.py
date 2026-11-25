@@ -60,7 +60,7 @@ CVK_MX_STAMP = hashlib.sha1(b"".join(f.read_bytes() for f in CVK_MX_SOURCES)).he
 HOST_FLAGS.append(f"-DCVK_MX_STAMP=0x{CVK_MX_STAMP}ull")
 
 HOST_LIBS = [
-    "-L", str(BUILD), "-lgame", "-leden_vulkan", f"-Wl,-rpath,$ORIGIN",
+    "-L", str(BUILD), "-lgame", f"-Wl,-rpath,$ORIGIN",
     "-lSDL3", "-lvulkan",
     "-lavformat", "-lavcodec", "-lswscale", "-lswresample", "-lavutil",
     "-lglslang", "-lglslang-default-resource-limits",
@@ -234,11 +234,6 @@ def step_game_lib():
 
 
 def step_runtime():
-    eden_so = BUILD / "libeden_vulkan.so"
-    if not eden_so.exists():
-        print("libeden_vulkan.so not found, building Eden Vulkan engine...")
-        run_cmd([str(ROOT / "tools" / "build" / "build_eden.sh")])
-
     OBJ_HOST.mkdir(parents=True, exist_ok=True)
     ignore = {
         "game_shim.c", "game_shim_eh.c", "wt_tables.c", "wt_main.c",

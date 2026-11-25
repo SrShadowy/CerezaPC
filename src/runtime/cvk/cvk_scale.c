@@ -17,7 +17,7 @@
 #include <math.h>
 #include <stdlib.h>
 
-#include "cvk_internal.h"
+#include "cvk_post.h"
 #include "gfx_options.h"
 
 #define CVK_SCALE_MIN 0.25f
@@ -81,7 +81,7 @@ static void bilinear(VkCommandBuffer cmd, VkImage src, VkExtent2D se, VkImage ds
 }
 
 /* the rectangle of the window the picture fills: all of it (stretch), or the largest one of the picture's shape */
-static VkRect2D target_rect(VkExtent2D se, VkExtent2D de) {
+VkRect2D cvk_scale_rect(VkExtent2D se, VkExtent2D de) {
     VkRect2D r = {{0, 0}, de};
     if (gfx_options()->aspect_stretch || !se.width || !se.height) return r;
     double sa = (double)se.width / se.height, da = (double)de.width / de.height;
@@ -98,7 +98,7 @@ static VkRect2D target_rect(VkExtent2D se, VkExtent2D de) {
 
 void cvk_scale_present(VkCommandBuffer cmd, VkImage src, VkExtent2D se, VkImage dst, VkExtent2D de) {
     static const Upscaler modes[1] = {bilinear};      /* the place of FSR and the others: one entry each */
-    VkRect2D dr = target_rect(se, de);
+    VkRect2D dr = cvk_scale_rect(se, de);
     if (dr.extent.width != de.width || dr.extent.height != de.height) {        /* the bars around the picture */
         VkClearColorValue black = {{0, 0, 0, 1}};
         VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};

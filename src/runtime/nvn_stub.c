@@ -9,7 +9,6 @@
 #include <windows.h>
 #include "runtime.h"
 #include "hostrt.h"
-#include "gfx_options.h"
 #include "cvk/cvk.h"                 /* renderer = cereza: the project's own engine */
 ImportFn nvn_vk_pick_state(const char *name);
 ImportFn nvn_vk_pick_builder(const char *name);
@@ -170,8 +169,6 @@ int nvn_stub_buffer_still(uint64_t key, uint64_t base, uint64_t size) {      /* 
 void nvn_label_set(uint64_t obj, const char *text) { (void)obj; (void)text; }
 void nvn_label_drop(uint64_t obj) { (void)obj; }
 void nvn_vk_memory_written(uint64_t addr, uint64_t size);
-int eden_vk_is_active(void);
-void eden_vk_notify_cpu_write(uint64_t addr, uint64_t size);
 static uint64_t g_device;
 static void builder_defaults(Ctx *c) { NvnObj *b = nobj(A0); b->memory = b->size = b->pool = b->offset = b->flags = 0; }      /* nvnMemoryPoolBuilderSetDefaults / nvnBufferBuilderSetDefaults */
 static void builder_set_device(Ctx *c) { if (A1) g_device = A1; }      /* (builder, device): there is one device */
@@ -185,7 +182,6 @@ static void obj_flush_range(Ctx *c) {
     NvnObj *o = nobj(A0);
     if (!o->memory) return;
     nvn_vk_memory_written(o->memory + A1, A2);
-    if (eden_vk_is_active()) eden_vk_notify_cpu_write(o->memory + A1, A2);
 }
 static void buffer_builder_get_pool(Ctx *c) { RET(nobj(A0)->pool); }
 static void buffer_builder_get_offset(Ctx *c) { RET(nobj(A0)->offset); }
@@ -197,7 +193,6 @@ static void obj_debug_id(Ctx *c) { RET(A0); }
 static void pool_builder_storage(Ctx *c) { log_call(c); NvnObj *b = nobj(A0); b->memory = A1; b->size = A2; }   /* (builder, memory, size) */
 static void pool_builder_flags(Ctx *c) { nobj(A0)->flags = A1; }                                               /* (builder, flags) */
 void nvn_front_pool_made(uint64_t memory, uint64_t size);
-void eden_vk_map_memory(uint64_t cpu_addr, uint64_t size);
 static void pool_initialize(Ctx *c) {
     log_call(c);
     NvnObj *p = nobj(A0), *b = nobj(A1);
@@ -208,7 +203,6 @@ static void pool_initialize(Ctx *c) {
         memcpy((void *)(uintptr_t)A0, &p->memory, sizeof(uint64_t));
         memcpy((void *)(uintptr_t)(A0 + 8), &p->size, sizeof(uint64_t));
     }
-    eden_vk_map_memory((uint64_t)p->memory, (uint64_t)p->size);
     nvn_front_pool_made((uint64_t)p->memory, (uint64_t)p->size);
     RET(1);
 }
@@ -252,8 +246,6 @@ static void buffer_map(Ctx *c) { log_call(c); RET(nobj(A0)->memory); }
 static void buffer_address(Ctx *c) { log_call(c); RET(nobj(A0)->memory); }   /* GPU address: the same value for now */
 static void buffer_size(Ctx *c) { log_call(c); RET(nobj(A0)->size); }
 
-ImportFn eden_vk_pick(const char *name);    /* Eden Vulkan 1.3 engine */
-ImportFn nvn_vk_pick(const char *name);     /* nvn_vk: the Vulkan 1.3 backend */
 static ImportFn pick(const char *name);
 static void nvn_get_proc(Ctx *c) {                                   /* (device, const char *name) */
     const char *name = (const char *)(uintptr_t)A1;
@@ -285,19 +277,10 @@ static ImportFn pick(const char *name) {
     };
     for (size_t i = 0; i < sizeof special / sizeof special[0]; i++)
         if (strcmp(name, special[i].name) == 0) return special[i].fn;
-    if (gfx_options()->renderer == GFX_RENDERER_CEREZA) {        /* cvk, then nvn_vk's shared helpers; never Eden */
-        ImportFn cvk = cvk_pick(name);
-        if (!cvk) cvk = nvn_vk_pick_state(name);                 /* shared guest-struct helpers only */
-        if (!cvk) cvk = nvn_vk_pick_builder(name);
-        if (cvk) return cvk;
-        printf("nvn: MISSING at fetch (cvk): %s%c", name, 10);
-        return nvn_generic;
-    } else {
-        ImportFn evk = eden_vk_pick(name);
-        if (evk) return evk;
-    }
-    ImportFn vk = nvn_vk_pick(name);
-    if (vk) return vk;
+    ImportFn cvk = cvk_pick(name);                               /* the engine (src/runtime/cvk) */
+    if (!cvk) cvk = nvn_vk_pick_state(name);                     /* shared guest-struct helpers only */
+    if (!cvk) cvk = nvn_vk_pick_builder(name);
+    if (cvk) return cvk;
     (void)n;
     printf("nvn: MISSING at fetch: the game obtained %s, which has no implementation (calling it stops the game)%c", name, 10);
     fflush(stdout);
