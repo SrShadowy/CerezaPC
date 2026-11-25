@@ -284,7 +284,7 @@ O sintoma de "grade/blocos" sobre a vinheta escura da tela de título vinha de d
 
 ---
 
-## 12. Motor gráfico próprio `cvk` — M0 (estrutura e seleção)
+## 16. Motor gráfico próprio `cvk` — M0 (estrutura e seleção) e M1 (device, swapchain, clear, apresentação)
 Plano: reescrever o motor NVN → Vulkan como código nosso, independente do Eden, aplicando desde o início as lições das
 seções 9–11 (storage buffers dimensionados pelo descritor, coerência do compute, views de stencil, orientação
 viewport/face, layout único de textura, write-watch). O Eden fica como referência até o `cvk` empatar (etapas M1–M8).
@@ -296,3 +296,17 @@ viewport/face, layout único de textura, write-watch). O Eden fica como referên
 - `nvn_vk_start` / `nvn_vk_report` delegam ao `cvk` quando selecionado; `build_game.py` compila `cvk/*.c`.
 - **Validação**: com `cereza`, 137 entradas NVN distintas faltam (lista de trabalho das etapas seguintes) e o jogo para
   na primeira chamada, como esperado; com `vulkan` o gameplay segue idêntico. `audit.sh` 0 erros/0 avisos.
+- **M1**: `cvk_device.c` (instance SDL, GPU discreta Vulkan 1.3 + `gpu` do `graphics.ini`, dynamic rendering +
+  synchronization2), `cvk_swap.c` (surface, swapchain FIFO, blit linear da textura da janela), `cvk_obj.c` (device,
+  pools, fila, janela, sync, programas), `cvk_tex.c`/`cvk_fmt.c` (texturas com `tex_layout`, imagens sob demanda),
+  `cvk_cmd.c` (gravação: render targets, clears, Call/Copy), `cvk_exec.c` (replay no submit), `cvk_diag.c`
+  (`CEREZA_SHOT_*`, `CEREZA_EXIT_FRAME`, mesmos nomes da ponte Eden).
+- Entradas ainda não implementadas (binds, draws, cópias, WriteTexels…) ficam "pendentes": aceitas, contadas por nome
+  e listadas no `cvk_report`. Dicas só-Maxwell (tiled cache, color reduction, ZCull) são no-op definitivo.
+- O tamanho de cada textura é conferido com o código real do SDK NVN (`nvn_sdk_texture_storage_size`); o SDK arredonda
+  algumas para páginas de 64 KiB, o que não é divergência.
+- **Validação**: `WT_RENDERER=cereza` roda até o quadro 900 sem nenhuma função MISSING chamada; o jogo limpa a janela
+  com preto (0,0,0,1) a cada quadro e a captura sai preta; com a cor de clear forçada (teste temporário, removido) a
+  captura saiu 100% magenta, confirmando clear → apresentação. Eden (padrão) continua renderizando; `audit.sh` 0/0.
+- Pendência real para a M2: texturas comprimidas com mips (fmt 0x42, 0x8e) têm `tex_layout` **maior** que o SDK
+  (ex.: 512x512 0x8e 9 níveis: 131072 vs 89600): a cauda de mips pequenos ainda não segue o SDK.

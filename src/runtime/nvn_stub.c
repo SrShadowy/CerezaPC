@@ -11,6 +11,8 @@
 #include "hostrt.h"
 #include "gfx_options.h"
 #include "cvk/cvk.h"                 /* renderer = cereza: the project's own engine */
+ImportFn nvn_vk_pick_state(const char *name);
+ImportFn nvn_vk_pick_builder(const char *name);
 
 #define A0 (c->x[0])
 #define A1 (c->x[1])
@@ -285,7 +287,11 @@ static ImportFn pick(const char *name) {
         if (strcmp(name, special[i].name) == 0) return special[i].fn;
     if (gfx_options()->renderer == GFX_RENDERER_CEREZA) {        /* cvk, then nvn_vk's shared helpers; never Eden */
         ImportFn cvk = cvk_pick(name);
+        if (!cvk) cvk = nvn_vk_pick_state(name);                 /* shared guest-struct helpers only */
+        if (!cvk) cvk = nvn_vk_pick_builder(name);
         if (cvk) return cvk;
+        printf("nvn: MISSING at fetch (cvk): %s%c", name, 10);
+        return nvn_generic;
     } else {
         ImportFn evk = eden_vk_pick(name);
         if (evk) return evk;

@@ -81,6 +81,7 @@ Planejamento arquitetural e técnico para a implementação do port nativo de **
 - [x] **Correção de Artefatos de Vinheta (Macroblocks)**: Correção de bordas e alpha uniforme no decodificador BC3, com fallback ASTC RGBA8 puro (`WT_VK_ASTC_BC=0`).
 - [x] **Correção de Geometria 3D no Driver NVIDIA**: Seleção de profundidade de alta precisão 32-bit (`VK_FORMAT_D32_SFLOAT`).
 - [x] **Orientação de Render Targets Off-screen e Winding Vulkan**: Tratamento de viewport positivo para alvos fora de tela e inversão do front-face sob viewport negativo (`WT_VK_OFFSCREEN_VP`, `WT_VK_FLIPFACE`).
+- [ ] **Motor `cvk` próprio, independente do Eden** (`src/runtime/cvk/`, `renderer = cereza`): M0 estrutura ✅, M1 device/swapchain/clear/apresentação ✅; M2 texturas, M3 shaders, M4 draws, M5 compute, M6 cópias/queries, M7 `resolution_scale` + upscaler (bilinear → FSR), M8 remoção do Eden.
 
 ---
 

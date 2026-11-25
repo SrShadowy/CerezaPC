@@ -1,0 +1,165 @@
+/*
+ * CerezaPC cvk — swapchain and presentation of the game's window texture.
+ * Linux First: POSIX / C11. Budget: <= 450 lines (engine).
+ *
+ * The present copies the NVN window texture onto the swapchain image with a blit. The scaling filter and the
+ * aspect handling come from graphics.ini in milestone M7 (cvk_scale.c); until then the picture fills the window.
+ */
+#include <stdlib.h>
+
+#include "cvk_internal.h"
+
+static void destroy_swapchain(void) {
+    if (g_cvk.swapchain) vkQueueWaitIdle(g_cvk.queue);      /* its images may still be read by the queue */
+    if (g_cvk.swapchain) vkDestroySwapchainKHR(g_cvk.dev, g_cvk.swapchain, NULL);
+    g_cvk.swapchain = VK_NULL_HANDLE;
+    g_cvk.sc_count = 0;
+}
+
+static VkSurfaceFormatKHR pick_surface_format(void) {
+    uint32_t n = 0;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(g_cvk.gpu, g_cvk.surface, &n, NULL);
+    VkSurfaceFormatKHR *list = calloc(n ? n : 1, sizeof *list);
+    vkGetPhysicalDeviceSurfaceFormatsKHR(g_cvk.gpu, g_cvk.surface, &n, list);
+    VkSurfaceFormatKHR pick = list[0];
+    for (uint32_t i = 0; i < n; i++) {
+        int unorm8 = list[i].format == VK_FORMAT_B8G8R8A8_UNORM || list[i].format == VK_FORMAT_R8G8B8A8_UNORM;
+        if (unorm8 && list[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+            pick = list[i];
+            break;
+        }
+    }
+    free(list);
+    return pick;
+}
+
+static int create_swapchain(void) {
+    VkSurfaceCapabilitiesKHR caps;
+    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_cvk.gpu, g_cvk.surface, &caps);
+    int pw = 1280, ph = 720;
+    SDL_GetWindowSizeInPixels(g_cvk.window, &pw, &ph);
+    VkExtent2D ext = {(uint32_t)pw, (uint32_t)ph};
+    if (caps.currentExtent.width != UINT32_MAX) ext = caps.currentExtent;
+    if (ext.width == 0 || ext.height == 0) return 0;      /* minimised: try again at the next present */
+    VkSurfaceFormatKHR sf = pick_surface_format();
+    uint32_t count = caps.minImageCount + 1;
+    if (caps.maxImageCount && count > caps.maxImageCount) count = caps.maxImageCount;
+    VkSwapchainCreateInfoKHR ci = {
+        .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
+        .surface = g_cvk.surface,
+        .minImageCount = count,
+        .imageFormat = sf.format,
+        .imageColorSpace = sf.colorSpace,
+        .imageExtent = ext,
+        .imageArrayLayers = 1,
+        .imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+        .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
+        .preTransform = caps.currentTransform,
+        .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
+        .presentMode = VK_PRESENT_MODE_FIFO_KHR,          /* shortcut: vsync modes of graphics.ini come with M7 */
+        .clipped = VK_TRUE,
+        .oldSwapchain = g_cvk.swapchain,
+    };
+    VkSwapchainKHR sc;
+    if (vkCreateSwapchainKHR(g_cvk.dev, &ci, NULL, &sc) != VK_SUCCESS) {
+        LOG_E("CVK", "vkCreateSwapchainKHR failed (%ux%u)", ext.width, ext.height);
+        return 0;
+    }
+    destroy_swapchain();
+    g_cvk.swapchain = sc;
+    g_cvk.sc_format = sf.format;
+    g_cvk.sc_extent = ext;
+    g_cvk.sc_count = 8;
+    vkGetSwapchainImagesKHR(g_cvk.dev, sc, &g_cvk.sc_count, g_cvk.sc_images);
+    return 1;
+}
+
+int cvk_swap_init(void) {
+    if (!SDL_Vulkan_CreateSurface(g_cvk.window, g_cvk.inst, NULL, &g_cvk.surface)) {
+        LOG_E("CVK", "SDL_Vulkan_CreateSurface failed: %s", SDL_GetError());
+        return 0;
+    }
+    VkSemaphoreCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    VkFenceCreateInfo fi = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
+    vkCreateSemaphore(g_cvk.dev, &si, NULL, &g_cvk.sem_acquired);
+    vkCreateSemaphore(g_cvk.dev, &si, NULL, &g_cvk.sem_done);
+    vkCreateFence(g_cvk.dev, &fi, NULL, &g_cvk.present_fence);
+    return create_swapchain();
+}
+
+static void sc_barrier(VkCommandBuffer cmd, VkImage img, VkImageLayout from, VkImageLayout to) {
+    VkImageMemoryBarrier b = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+        .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+        .oldLayout = from,
+        .newLayout = to,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = img,
+        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
+    };
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0, NULL,
+                         1, &b);
+}
+
+static void record_blit(VkCommandBuffer cmd, CvkTex *t, VkImage dst) {
+    cvk_tex_layout(cmd, t, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkImageBlit r = {
+        .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+        .srcOffsets = {{0, 0, 0}, {t->width, t->height, 1}},
+        .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+        .dstOffsets = {{0, 0, 0}, {(int32_t)g_cvk.sc_extent.width, (int32_t)g_cvk.sc_extent.height, 1}},
+    };
+    vkCmdBlitImage(cmd, t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r,
+                   VK_FILTER_LINEAR);
+    sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+}
+
+/* Called with g_cvk.lock held (cvk_obj.c queue_present). */
+void cvk_swap_present(CvkTex *t) {
+    if (!t || !cvk_tex_image(t)) return;
+    if (!g_cvk.swapchain && !create_swapchain()) return;
+    vkWaitForFences(g_cvk.dev, 1, &g_cvk.present_fence, VK_TRUE, UINT64_MAX);
+    uint32_t idx = 0;
+    VkResult r = vkAcquireNextImageKHR(g_cvk.dev, g_cvk.swapchain, UINT64_MAX, g_cvk.sem_acquired, VK_NULL_HANDLE, &idx);
+    if (r == VK_ERROR_OUT_OF_DATE_KHR) {
+        create_swapchain();
+        return;
+    }
+    if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
+        LOG_W("CVK", "vkAcquireNextImageKHR: %d", (int)r);
+        return;
+    }
+    vkResetFences(g_cvk.dev, 1, &g_cvk.present_fence);
+    VkCommandBuffer cmd = g_cvk.present_cmd;
+    vkResetCommandBuffer(cmd, 0);
+    VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+                                   .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    vkBeginCommandBuffer(cmd, &bi);
+    record_blit(cmd, t, g_cvk.sc_images[idx]);
+    vkEndCommandBuffer(cmd);
+    VkPipelineStageFlags wait = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    VkSubmitInfo si = {
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .waitSemaphoreCount = 1,
+        .pWaitSemaphores = &g_cvk.sem_acquired,
+        .pWaitDstStageMask = &wait,
+        .commandBufferCount = 1,
+        .pCommandBuffers = &cmd,
+        .signalSemaphoreCount = 1,
+        .pSignalSemaphores = &g_cvk.sem_done,
+    };
+    vkQueueSubmit(g_cvk.queue, 1, &si, g_cvk.present_fence);
+    VkPresentInfoKHR pi = {
+        .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
+        .waitSemaphoreCount = 1,
+        .pWaitSemaphores = &g_cvk.sem_done,
+        .swapchainCount = 1,
+        .pSwapchains = &g_cvk.swapchain,
+        .pImageIndices = &idx,
+    };
+    r = vkQueuePresentKHR(g_cvk.queue, &pi);
+    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) create_swapchain();
+}

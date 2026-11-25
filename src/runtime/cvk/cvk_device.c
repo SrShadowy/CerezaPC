@@ -1,0 +1,185 @@
+/*
+ * CerezaPC cvk — Vulkan 1.3 instance, device, queue and the command buffers of the engine itself.
+ * Linux First: POSIX / C11. Budget: <= 450 lines (engine).
+ */
+#include <stdlib.h>
+#include <string.h>
+
+#include "cvk_internal.h"
+#include "gfx_options.h"
+
+CvkDevice g_cvk;
+
+uint32_t cvk_memory_type(uint32_t bits, VkMemoryPropertyFlags want) {
+    for (uint32_t i = 0; i < g_cvk.memp.memoryTypeCount; i++) {
+        if ((bits & (1u << i)) && (g_cvk.memp.memoryTypes[i].propertyFlags & want) == want) return i;
+    }
+    return UINT32_MAX;
+}
+
+static int create_instance(void) {
+    Uint32 next = 0;
+    const char *const *exts = SDL_Vulkan_GetInstanceExtensions(&next);
+    if (!exts) {
+        LOG_E("CVK", "SDL gives no Vulkan instance extensions: %s", SDL_GetError());
+        return 0;
+    }
+    VkApplicationInfo app = {
+        .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
+        .pApplicationName = "CerezaPC",
+        .pEngineName = "cvk",
+        .apiVersion = VK_API_VERSION_1_3,
+    };
+    VkInstanceCreateInfo ci = {
+        .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+        .pApplicationInfo = &app,
+        .enabledExtensionCount = next,
+        .ppEnabledExtensionNames = exts,
+    };
+    if (vkCreateInstance(&ci, NULL, &g_cvk.inst) != VK_SUCCESS) {
+        LOG_E("CVK", "vkCreateInstance (Vulkan 1.3) failed");
+        return 0;
+    }
+    return 1;
+}
+
+/* graphics.ini `gpu = <part of the name>` wins; otherwise the first discrete GPU with Vulkan 1.3. */
+static int pick_gpu(void) {
+    uint32_t n = 0;
+    vkEnumeratePhysicalDevices(g_cvk.inst, &n, NULL);
+    if (n == 0) {
+        LOG_E("CVK", "no Vulkan device");
+        return 0;
+    }
+    VkPhysicalDevice *list = calloc(n, sizeof *list);
+    vkEnumeratePhysicalDevices(g_cvk.inst, &n, list);
+    const char *want = gfx_options()->gpu;
+    int best = -1, best_score = -1;
+    for (uint32_t i = 0; i < n; i++) {
+        VkPhysicalDeviceProperties p;
+        vkGetPhysicalDeviceProperties(list[i], &p);
+        if (p.apiVersion < VK_API_VERSION_1_3) continue;
+        int score = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 100 : 10;
+        if (want[0] && strstr(p.deviceName, want)) score += 1000;
+        if (score > best_score) {
+            best_score = score;
+            best = (int)i;
+        }
+    }
+    if (best >= 0) g_cvk.gpu = list[best];
+    free(list);
+    if (best < 0) {
+        LOG_E("CVK", "no Vulkan 1.3 device");
+        return 0;
+    }
+    vkGetPhysicalDeviceProperties(g_cvk.gpu, &g_cvk.props);
+    vkGetPhysicalDeviceMemoryProperties(g_cvk.gpu, &g_cvk.memp);
+    LOG_I("CVK", "GPU: %s (Vulkan %u.%u.%u, driver %u)", g_cvk.props.deviceName, VK_VERSION_MAJOR(g_cvk.props.apiVersion),
+          VK_VERSION_MINOR(g_cvk.props.apiVersion), VK_VERSION_PATCH(g_cvk.props.apiVersion), g_cvk.props.driverVersion);
+    return 1;
+}
+
+static int pick_queue_family(void) {
+    uint32_t n = 0;
+    vkGetPhysicalDeviceQueueFamilyProperties(g_cvk.gpu, &n, NULL);
+    VkQueueFamilyProperties *q = calloc(n, sizeof *q);
+    vkGetPhysicalDeviceQueueFamilyProperties(g_cvk.gpu, &n, q);
+    g_cvk.qfamily = UINT32_MAX;
+    for (uint32_t i = 0; i < n && g_cvk.qfamily == UINT32_MAX; i++) {
+        VkFlags need = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+        if ((q[i].queueFlags & need) == need) g_cvk.qfamily = i;
+    }
+    free(q);
+    if (g_cvk.qfamily == UINT32_MAX) {
+        LOG_E("CVK", "no queue family with graphics and compute");
+        return 0;
+    }
+    return 1;
+}
+
+static int create_device(void) {
+    VkPhysicalDeviceFeatures have;
+    vkGetPhysicalDeviceFeatures(g_cvk.gpu, &have);
+    VkPhysicalDeviceVulkan13Features f13 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+        .dynamicRendering = VK_TRUE,
+        .synchronization2 = VK_TRUE,
+    };
+    VkPhysicalDeviceFeatures2 f = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+        .pNext = &f13,
+    };
+    /* only what the device has: each one is used by the game's state (blend per target, depth clamp, lines ...) */
+    f.features.samplerAnisotropy = have.samplerAnisotropy;
+    f.features.textureCompressionBC = have.textureCompressionBC;
+    f.features.independentBlend = have.independentBlend;
+    f.features.depthClamp = have.depthClamp;
+    f.features.depthBiasClamp = have.depthBiasClamp;
+    f.features.depthBounds = have.depthBounds;
+    f.features.fillModeNonSolid = have.fillModeNonSolid;
+    f.features.wideLines = have.wideLines;
+    f.features.dualSrcBlend = have.dualSrcBlend;
+    f.features.logicOp = have.logicOp;
+    f.features.shaderStorageImageWriteWithoutFormat = have.shaderStorageImageWriteWithoutFormat;
+    f.features.fragmentStoresAndAtomics = have.fragmentStoresAndAtomics;
+    f.features.vertexPipelineStoresAndAtomics = have.vertexPipelineStoresAndAtomics;
+    float prio = 1.0f;
+    VkDeviceQueueCreateInfo qi = {
+        .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+        .queueFamilyIndex = g_cvk.qfamily,
+        .queueCount = 1,
+        .pQueuePriorities = &prio,
+    };
+    const char *exts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    VkDeviceCreateInfo ci = {
+        .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+        .pNext = &f,
+        .queueCreateInfoCount = 1,
+        .pQueueCreateInfos = &qi,
+        .enabledExtensionCount = 1,
+        .ppEnabledExtensionNames = exts,
+    };
+    if (vkCreateDevice(g_cvk.gpu, &ci, NULL, &g_cvk.dev) != VK_SUCCESS) {
+        LOG_E("CVK", "vkCreateDevice failed");
+        return 0;
+    }
+    vkGetDeviceQueue(g_cvk.dev, g_cvk.qfamily, 0, &g_cvk.queue);
+    return 1;
+}
+
+static int create_engine_commands(void) {
+    VkCommandPoolCreateInfo pi = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
+        .queueFamilyIndex = g_cvk.qfamily,
+    };
+    if (vkCreateCommandPool(g_cvk.dev, &pi, NULL, &g_cvk.pool) != VK_SUCCESS) return 0;
+    VkCommandBuffer cmds[2];
+    VkCommandBufferAllocateInfo ai = {
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        .commandPool = g_cvk.pool,
+        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
+        .commandBufferCount = 2,
+    };
+    if (vkAllocateCommandBuffers(g_cvk.dev, &ai, cmds) != VK_SUCCESS) return 0;
+    g_cvk.xcmd = cmds[0];
+    g_cvk.present_cmd = cmds[1];
+    VkFenceCreateInfo fi = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    if (vkCreateFence(g_cvk.dev, &fi, NULL, &g_cvk.xfence) != VK_SUCCESS) return 0;
+    pthread_mutex_init(&g_cvk.lock, NULL);
+    return 1;
+}
+
+int cvk_device_init(SDL_Window *window) {
+    memset(&g_cvk, 0, sizeof g_cvk);
+    g_cvk.window = window;
+    if (!create_instance() || !pick_gpu() || !pick_queue_family() || !create_device()) return 0;
+    if (!create_engine_commands()) {
+        LOG_E("CVK", "command pool / buffers / fence could not be made");
+        return 0;
+    }
+    if (!cvk_swap_init()) return 0;
+    LOG_I("CVK", "device ready: queue family %u, swapchain %ux%u (%u images)", g_cvk.qfamily, g_cvk.sc_extent.width,
+          g_cvk.sc_extent.height, g_cvk.sc_count);
+    return 1;
+}

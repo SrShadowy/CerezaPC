@@ -8,8 +8,7 @@
  */
 #include <string.h>
 
-#include "cvk.h"
-#include "cereza_log.h"
+#include "cvk_internal.h"
 
 static int g_active;
 
@@ -18,9 +17,8 @@ int cvk_start(void *sdl_window) {
         LOG_E("CVK", "no game window: the engine cannot start");
         return 0;
     }
-    /* M1 creates the Vulkan device and the swapchain here. */
-    LOG_I("CVK", "cvk engine selected (renderer = cereza); device bring-up is milestone M1");
-    g_active = 0;
+    g_active = cvk_device_init((SDL_Window *)sdl_window);
+    if (!g_active) LOG_E("CVK", "the Vulkan device could not be started: nothing will be drawn");
     return g_active;
 }
 
@@ -28,25 +26,20 @@ int cvk_is_active(void) {
     return g_active;
 }
 
-typedef struct {
-    const char *name;
-    ImportFn fn;
-} CvkEntry;
-
-/* Filled milestone by milestone (M1 device / queue / window, M2 textures, M3 programs, M4 command buffers ...). */
-static const CvkEntry k_entries[] = {
-    {NULL, NULL},
-};
-
+/* The tables of each domain module; a name none of them has is MISSING (nvn_stub.c), unless the shared state /
+ * builder helpers of nvn_vk answer it. */
 ImportFn cvk_pick(const char *name) {
     if (!name) return NULL;
-    for (size_t i = 0; k_entries[i].name; i++) {
-        if (strcmp(name, k_entries[i].name) == 0) return k_entries[i].fn;
-    }
-    return NULL;
+    ImportFn fn = cvk_pick_obj(name);
+    if (!fn) fn = cvk_pick_tex(name);
+    if (!fn) fn = cvk_pick_cmd(name);
+    if (!fn) fn = cvk_pick_pending(name);
+    return fn;
 }
 
 void cvk_report(FILE *out) {
     if (!out) return;
     fprintf(out, "cvk: %s\n", g_active ? "active" : "not active (renderer = cereza, device not started)");
+    cvk_tex_report(out);
+    cvk_pending_report(out);
 }
