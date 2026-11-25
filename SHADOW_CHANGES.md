@@ -596,3 +596,11 @@ viewport/face, layout único de textura, write-watch). O Eden fica como referên
   em RGBA8 466 MiB (em BC7 seriam 116 MiB), alvos e texturas sem compressão 212 MiB, BC 14 MiB, depth/stencil 22 MiB.
   As imagens nunca são liberadas (uma por endereço de textura, 242 nesta rota): o crescimento em sessões longas não foi
   medido.
+- **Correção de tamanho em `nvnVertexAttribStateSetDefaults` (`src/runtime/nvn_vk/nvn_vk_state.c`):** o `cvk` reutiliza os
+  helpers de estado em `nvn_vk_state.c` via `nvn_stub.c`, mas `vattr_defaults` zerava 8 bytes (`wr64(A0, 0)`) enquanto
+  `NVNvertexAttribState` ocupa 4 bytes (`cvk_rec.c` lê `n * 4` bytes para `uint32_t vattr[16]`), invadindo 4 bytes além de
+  cada estado inicializado. Corrigido para `wr32(A0, 0)`. Verificação pós-correção na rota `ponte` até o quadro 2000:
+  `587.432` draws (`0` skipped), `3.870` dispatches (`0` skipped), `153` pipelines gráficos e `10` de compute (`0` failed),
+  `6.917` shaders do cache (`0` failed), ASTC na GPU (`1.037` níveis), nenhuma chamada `pending` e apenas 3 quadros
+  acima do limite de alerta (`8`, `51` no boot e `787` na entrada da fase).
+

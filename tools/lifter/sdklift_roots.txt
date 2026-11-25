@@ -18,7 +18,7 @@ _ZN2nn4lmem13FreeToExpHeapEPNS0_6detail8HeapHeadEPv
 _ZN2nn4lmem19AllocateFromExpHeapEPNS0_6detail8HeapHeadEm
 
 # [witchtime] reached at boot (static constructors, nnMain's input setup): pure SDK code. The Vibration node constructors
-# lock the SDK's node list (host SdkMutexType, b3_imports.c); their svc is the contended-lock path (traps if reached).
+# lock the SDK's node list (host SdkMutexType, cereza_imports.c); their svc is the contended-lock path (traps if reached).
 _ZN2nn3hid14VibrationMixerC1Ev
 _ZN2nn3hid14VibrationMixerD1Ev
 _ZN2nn3hid15VibrationPlayerC1Ev

@@ -1,31 +1,3 @@
-/* [witchtime] PC settings in the game's own Options screen (a fifth tab, "PC Settings"; page Screen Display without the rows' text): fifteen rows of the game's own kind that show
- * and change keys of graphics.ini, and a "PC Settings" row that opens the PC settings panel (pcmenu.c) for the rest.
- * docs/RE_NOTES.md section 8 has the Options screen as found in main.
- *
- * The screen's rows are objects behind a table of pointers (ROWS: 25 rows, slot 25 is 0); a page shows rows by number,
- * Screen Display the 7 of a table in main's read-only data. The lift (tools/wtbuild/src/lifter/eh.rs, options_row_patches) reads that
- * page's numbers and the row table from OPTX_BASE instead, a page mapped here after main's image:
- *   +0x000  Screen Display's row numbers: 18 .. 23, our rows 26 .. 40, 25, Restore Defaults (24); +0xffc their count
- *   +0x100  the row table: the game's 25, row 25, rows 26 .. 40
- *   +0x300  row 25's method table: the Brightness row's (an action row: label, Confirm / Back, no value) with two methods of
- *           ours, the label (MENU_OPTION_LIST_PC_SETTINGS; without the text mod the pause menu's "Options") and "decide",
- *           which opens the panel where the Brightness row opens its screen
- *   +0x360  rows 26 .. 40's method table: the Display Language row's (a list row: left / right go round its values, with
- *           the game's sounds; a value is a message of a bank, the text by hash) with its value methods ours (+0x38 ..)
- *   +0x400  the row objects (8 bytes: the method table)
- *   +0x900  the fifth tabs, one for each of up to four tab strips: +0 the strip, +0x10 the tab object (0xb0 bytes)
- *   +0xc00  three row lists (u32 count, the numbers; 0x80 bytes each): Screen Display as above (0), the game's own 7 (1) and
- *           the tab "PC Settings" (2: rows 26 .. 40 and 25). With the rows' text there, the screen has that fifth tab and
- *           Screen Display is the game's again: game_shim_eh.c (h_tabs_select, h_options_list; docs/RE_NOTES.md section 8,
- *           "The fifth tab") copies list 1 or 2 to +0x000 before the list is built
- *   +0x510  rows 1 and 2's method table, Controls (Bayonetta, Viola): the Brightness row's again, the label the game's own,
- *           and "decide" opens the panel's Controls page. Their objects follow row 35's. The list they were is the game's four
- *           control types, which that page has as presets. The page's picture of the pad is kept, and shows the layout (labels_tick)
- * The texts (labels in the menu bank, values in the core bank, where the digits are) are added to the game's messages by
- * the text step (tools/wtbuild/src/text.rs); the names here are theirs (the frame rate's label says it applies at the next start and is experimental). A value of graphics.ini that is none of a row's is "Custom" (one
- * more value, until left / right leave it). The game's Restore Defaults does not touch these rows (its reset is the game's
- * own settings); the list row's reset button sets the row's default. Values change through pcmenu.c (pcmenu_key_set), so
- * the file is written and the live keys applied as from the panel. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,7 +9,8 @@
 
 __declspec(dllimport) extern uint8_t game_rebind[2][16], game_rebind_on[2];
 __declspec(dllimport) extern volatile int game_rebind_live;
-__declspec(dllimport) extern volatile int game_opt_five;                         /* 1: a fifth tab is wanted; 2: its layout is there */
+__declspec(dllimport) extern volatile int game_opt_five; 
+/* 1: a fifth tab is wanted; 2: its layout is there */
 
 #define OPTX_BASE   0x7105a00000ULL      /* tools/wtbuild/src/lifter/eh.rs OPTX_PAGE */
 #define ROWS        0x7101c2b1a8ULL      /* the Options screen's row objects */
@@ -154,13 +127,26 @@ static uint32_t msg_hash(const char *name, const char *suffix) {      /* crc32 o
     return ~c & 0x7fffffff;
 }
 
-static void pc_row_label(Ctx *c) { c->x[0] = g_text_mod ? msg_hash("MENU_OPTION_LIST_PC_SETTINGS", NULL) : PC_LABEL_ALT; }
+static void pc_row_label(Ctx *c) 
+{ 
+    c->x[0] = g_text_mod ? msg_hash("MENU_OPTION_LIST_PC_SETTINGS", NULL) : PC_LABEL_ALT; 
+}
+
 static uint64_t g_ctl_obj;               /* the guest address of Controls (Bayonetta)'s object; Viola's is next */
-static void ctl_row_label(Ctx *c) { c->x[0] = c->x[0] == g_ctl_obj ? CTL_LABEL_B : CTL_LABEL_V; }
+static void ctl_row_label(Ctx *c) 
+{ 
+    c->x[0] = c->x[0] == g_ctl_obj ? CTL_LABEL_B : CTL_LABEL_V;
+}
 /* the game's control type of a character, as it stands in the settings: the layout before a first change (pcmenu.c) */
-int options_control_type(int ch) { uint32_t t = rd32(SETTINGS + (ch == 1 ? 0x30 : 4)); return t < 4 ? (int)t : 0; }
+int options_control_type(int ch) {
+
+    uint32_t t = rd32(SETTINGS + (ch == 1 ? 0x30 : 4)); 
+    return t < 4 ? (int)t : 0; 
+
+}
 /* method +0x08 (row, screen, row state, widget) -> 1 = the input is used; called every frame for the row under the cursor */
 static int g_panel;                      /* the panel was opened from the row: the rows show its changes when it closes */
+
 static void pc_row_decide(Ctx *c) {
     uint64_t row = c->x[0], screen = c->x[1], state = c->x[2], lr = c->x[30];
     if (g_panel && !pcmenu_is_open()) { g_panel = 0; rebind_tick(); c->x[0] = screen; call_guest(c, LIST_BUILD); c->x[1] = screen; c->x[2] = state; }

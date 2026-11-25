@@ -1,6 +1,5 @@
 /*
  * CerezaPC — presenting the PC menu's pixels on a Vulkan swapchain image (see pcmenu_vk.h).
- * Linux First: POSIX / C11. Budget: <= 300 lines.
  *
  * The panel's pixels (BGRA, premultiplied over an opaque ground) go through a host-visible buffer into a device image
  * that is copied onto the swapchain image. The upload happens only when pcmenu.c reports a new picture (its generation).
@@ -65,17 +64,27 @@ static int make(const PcmVk *vk, uint32_t w, uint32_t h) {
     vkGetImageMemoryRequirements(vk->dev, g.image, &ri);
     uint32_t tb = memory_type(vk, rb.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     uint32_t ti = memory_type(vk, ri.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+
     if (tb == UINT32_MAX || ti == UINT32_MAX) {
         LOG_E("PCMENU", "no memory type for the panel's staging buffer or image");
         return 0;
     }
+
     VkMemoryAllocateInfo ab = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = rb.size, .memoryTypeIndex = tb};
     VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = ri.size, .memoryTypeIndex = ti};
-    if (vkAllocateMemory(vk->dev, &ab, NULL, &g.buf_mem) != VK_SUCCESS) return 0;
-    if (vkAllocateMemory(vk->dev, &ai, NULL, &g.image_mem) != VK_SUCCESS) return 0;
+    
+    if (vkAllocateMemory(vk->dev, &ab, NULL, &g.buf_mem) != VK_SUCCESS)
+        return 0;
+    
+    if (vkAllocateMemory(vk->dev, &ai, NULL, &g.image_mem) != VK_SUCCESS)
+        return 0;
+    
     vkBindBufferMemory(vk->dev, g.buf, g.buf_mem, 0);
     vkBindImageMemory(vk->dev, g.image, g.image_mem, 0);
-    if (vkMapMemory(vk->dev, g.buf_mem, 0, VK_WHOLE_SIZE, 0, &g.map) != VK_SUCCESS) return 0;
+    
+    if (vkMapMemory(vk->dev, g.buf_mem, 0, VK_WHOLE_SIZE, 0, &g.map) != VK_SUCCESS)
+        return 0;
+    
     g.w = w;
     g.h = h;
     g.gen = ~0u;
@@ -93,16 +102,27 @@ static void barrier(VkCommandBuffer cmd, VkImage img, VkImageLayout from, VkImag
 }
 
 /* Only the panel's rectangle fits inside the window, and only a rectangle with pixels is copied. */
-static int rect_ok(const int r[4], VkExtent2D ext) {
-    return r[0] >= 0 && r[1] >= 0 && r[2] > 0 && r[3] > 0 && r[0] + r[2] <= (int)ext.width && r[1] + r[3] <= (int)ext.height;
+static int rect_ok(const int r[4], VkExtent2D ext) 
+{
+    return r[0] >= 0 && r[1] >= 0 && r[2] > 0 && r[3] > 0 && r[0] + 
+           r[2] <= (int)ext.width && r[1] + r[3] <= (int)ext.height;
 }
 
 int pcmenu_vk_record(const PcmVk *vk, VkCommandBuffer cmd, VkImage dst, VkExtent2D ext) {
-    if (!pcmenu_kind()) return 0;
+    if (!pcmenu_kind())
+        return 0;
+    
+
     int r[4];
+    
     unsigned gen = 0;
-    if (!pcmenu_panel_size((int)ext.width, (int)ext.height, r, &gen) || !rect_ok(r, ext)) return 0;
-    if (!make(vk, (uint32_t)r[2], (uint32_t)r[3])) return 0;
+
+    if (!pcmenu_panel_size((int)ext.width, (int)ext.height, r, &gen) || !rect_ok(r, ext)) 
+        return 0;
+
+    if (!make(vk, (uint32_t)r[2], (uint32_t)r[3])) 
+        return 0;
+
     if (gen != g.gen) {                                             /* a new picture: into the buffer, then the image */
         pcmenu_panel_read(g.map, r[2], r[3]);
         barrier(cmd, g.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -111,9 +131,12 @@ int pcmenu_vk_record(const PcmVk *vk, VkCommandBuffer cmd, VkImage dst, VkExtent
         barrier(cmd, g.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         g.gen = gen;
     }
+
     barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);   /* after the picture's blit */
     VkImageCopy c = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
                      .dstOffset = {r[0], r[1], 0}, .extent = {(uint32_t)r[2], (uint32_t)r[3], 1}};
+    
     vkCmdCopyImage(cmd, g.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
+    
     return 1;
 }

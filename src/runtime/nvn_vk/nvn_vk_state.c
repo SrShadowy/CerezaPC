@@ -124,7 +124,7 @@ static void ds_stencil_op(Ctx *c) {
 }
 
 /* Vertex State */
-static void vattr_defaults(Ctx *c) { wr64(A0, 0); }
+static void vattr_defaults(Ctx *c) { wr32(A0, 0); }
 static void vattr_format(Ctx *c) { wr32(A0, (rd32(A0) & 0x1f00u) | ((uint32_t)A1 & 0xff) | ((uint32_t)A2 << 14)); }
 static void vattr_stream(Ctx *c) { wr32(A0, (rd32(A0) & ~0x1f00u) | (((uint32_t)A1 & 31) << 8)); }
 static void vattr_get_format(Ctx *c) { if (A1) wr32(A1, rd32(A0) & 0xff); if (A2) wr64(A2, rd32(A0) >> 14); }

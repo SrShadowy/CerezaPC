@@ -14,7 +14,9 @@
 > [!IMPORTANT]
 > **Aviso de Sala Limpa e Isenção Legal (BYOG — Bring Your Own Game)**
 > Este repositório **NÃO contém código proprietário, executáveis de jogo, dumps (ROMs), arquivos de firmware, chaves criptográficas (`prod.keys`) ou assets originais (modelos, áudio, texturas)**.
-> 
+>
+> O **CerezaPC** é um projeto independente e **não é afiliado, patrocinado, endossado ou associado de qualquer forma à PlatinumGames Inc. ou à Nintendo Co., Ltd.**
+>
 > O projeto consiste exclusivamente em um runtime de sistema aberto e em ferramentas para traduzir o código ARM64 do seu próprio jogo legalmente adquirido para C, compilando-o como um executável nativo do seu computador. Consulte o [CLEANROOM.md](CLEANROOM.md) para detalhes da nossa governança e conformidade legal.
 
 ---
@@ -129,3 +131,15 @@ Este projeto é disponibilizado sob a licença **GPL-3.0-or-later** (consulte [L
 * **[stb_truetype](https://github.com/nothings/stb)** *(Sean Barrett)*: Rasterização leve de fontes TrueType para o menu em-tela e tela de preparação de shaders.
 * **Tipografia (SIL Open Font License)**: Fontes **Marcellus** e **Source Sans 3** utilizadas no menu de configurações (`pcmenu`) e no Launcher.
 * **Toolchain e Launcher**: **Zig / Clang**, **Python 3** e **PyQt6**.
+
+### Isenção de Afiliação e Agradecimento
+Este projeto **não possui qualquer vínculo, patrocínio, afiliação ou aprovação** da **PlatinumGames Inc.** ou da **Nintendo Co., Ltd.** Todas as marcas registradas, títulos e personagens originais pertencem exclusivamente aos seus respectivos detentores de direitos.
+
+As imagens e ilustrações utilizadas neste repositório e na documentação são **fan arts e artes geradas por Inteligência Artificial**, produzidas de forma independente para fins ilustrativos e de divulgação do projeto, não constituindo material oficial nem estando vinculadas à proteção de marca ou ativos promocionais das detentoras de direitos.
+
+Ainda assim, fica registrado um agradecimento imenso à **PlatinumGames** pela criação de *Bayonetta Origins: Cereza and the Lost Demon* — uma obra única em direção de arte, narrativa e jogabilidade que inspirou este esforço de preservação digital.
+
+
+### fan art
+[AriaHope](https://x.com/SilentxDespair) -> 
+[SpeedPaint](https://www.youtube.com/watch?v=M-tAFjG3QS0)

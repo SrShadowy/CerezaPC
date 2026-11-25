@@ -1,6 +1,6 @@
-/* [witchtime] Imports of Bayonetta 3's main (nnSdk 13.3.2) that B2recomp's runtime had no handler for, reached at boot.
- * Registered by boot.c after r2_imports.c (later registrations replace earlier ones). Each one says what it models;
- * the "no-op" ones are services whose answer cannot change what a PC build does (notifications, recording, mouse). */
+/* [CerezaPC] Extra runtime imports for Cereza's main.elf (nnSdk 13.3.2), static TLS (__nnmusl_init_dso), and
+ * ReaderWriterLockType/nn::oe/nn::hid handlers. Registered by boot.c after r2_imports.c (later registrations replace
+ * earlier ones). The "no-op" ones are services whose answer cannot change what a PC build does (notifications, recording, mouse). */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +20,7 @@ static void ret2(Ctx *c) { RET(2); }
 
 /* pthread_once(pthread_once_t *, void (*)(void)): musl's once word, 0 = not run, 1 = running, 2 = done.
  * shortcut: waiters spin on Sleep(0) (as cxx_call_once below); fine for one-time init, upgrade if a profile shows it */
-static void b3_pthread_once(Ctx *c) {
+static void cereza_pthread_once(Ctx *c) {
     volatile LONG *once = (volatile LONG *)(uintptr_t)A0;
     uint64_t fn = A1;
     if (InterlockedCompareExchange(once, 1, 0) == 0) {
@@ -266,12 +266,12 @@ static void musl_init_dso(Ctx *c) {
     RET(1);
 }
 
-static const ImportDef b3_imports[] = {
+static const ImportDef cereza_imports[] = {
     {"__nnmusl_init_dso", musl_init_dso},
     {"_ZNSt3__130__libcpp_thread_get_current_idEv", cxx_thread_get_current_id},
     {"_ZNSt3__111__call_onceERVmPvPFvS2_E", cxx_call_once},
     {"_ZNSt3__111this_thread9sleep_forERKNS_6chrono8durationIxNS_5ratioILl1ELl1000000000EEEEE", cxx_sleep_for},
-    {"pthread_once", b3_pthread_once},
+    {"pthread_once", cereza_pthread_once},
     {"_ZN2nn2os12SdkMutexType10InitializeEv", sdkmutex_init},
     {"_ZN2nn2os12SdkMutexType4LockEv", sdkmutex_lock},
     {"_ZN2nn2os12SdkMutexType6UnlockEv", sdkmutex_unlock},
@@ -304,6 +304,6 @@ static const ImportDef b3_imports[] = {
     {"_ZN2nn3hid21ShowControllerSupportERKNS0_20ControllerSupportArgE", ret0},
 };
 
-void register_b3_imports(void) {
-    register_imports(b3_imports, (int)(sizeof b3_imports / sizeof b3_imports[0]));
+void register_cereza_imports(void) {
+    register_imports(cereza_imports, (int)(sizeof cereza_imports / sizeof cereza_imports[0]));
 }
