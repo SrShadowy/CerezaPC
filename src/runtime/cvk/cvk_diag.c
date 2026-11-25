@@ -172,6 +172,7 @@ void cvk_diag_window(VkImage img, VkExtent2D ext, VkFormat fmt) {
 }
 
 /* Called after each present, with g_cvk.lock held. */
+long cvk_diag_frame(void) { return g_frame; }
 void cvk_diag_present(CvkTex *t) {
     diag_options();
     g_frame++;

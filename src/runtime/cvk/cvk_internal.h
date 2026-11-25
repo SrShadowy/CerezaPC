@@ -100,6 +100,7 @@ void cvk_exec_submit(CvkCmdBuf *cb);
 void cvk_pending_report(FILE *out);
 ImportFn cvk_pick_pending(const char *name);
 void cvk_diag_present(CvkTex *t);
+long cvk_diag_frame(void);
 void cvk_diag_window(VkImage img, VkExtent2D ext, VkFormat fmt);   /* CEREZA_SHOT_WINDOW: before vkQueuePresentKHR */
 void cvk_diag_texture(CvkTex *t, const NvnVkTexView *v);   /* CVK_DUMP_TEX: at its registration in a texture pool */
 enum { CVK_STALL_WAIT, CVK_STALL_VARIANT, CVK_STALL_PIPE, CVK_STALL_COMP, CVK_STALL_TEX, CVK_STALL_RECORD, CVK_STALL_GPU, CVK_STALL_AFTER, CVK_STALL_COUNT };   /* cvk_stall.c */
