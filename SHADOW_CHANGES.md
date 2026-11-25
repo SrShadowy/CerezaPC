@@ -431,3 +431,10 @@ viewport/face, layout único de textura, write-watch). O Eden fica como referên
   `graphics.ini` do usuário (1.2): 23 alvos escalados. `vsync = clock` escolheu MAILBOX. Eden igual; `audit.sh` 0/0.
 - Limites: shaders de compute leem alvos escalados com coordenadas do jogo (sem mapeamento; nenhum defeito visto);
   imagens de storage em alvos escalados não são mapeadas.
+- **Bordas em blocos (página rasgada, destaque do menu, ícone de carregamento)**: o decodificador ASTC da CPU
+  (`tex_astc_parts.c`, `astc_hash52`) tinha `p += p << 6` onde a referência da ARM (e o Eden) têm `p ^= p << 6`.
+  O hash escolhe a partição de cada texel; com ele errado, blocos de 2–4 partições trocavam de lado. No interior de uma
+  forma isso não aparece (tudo igual), só nas bordas de alfa: degraus quadrados e manchas. Comparado com o decodificador
+  do Eden num harness (blocos reais do jogo): antes 1594 de 65 536 blocos diferentes numa textura 8x8; depois **0
+  diferenças** em 12 texturas (≈1,08 milhão de blocos 4x4, 6x6 e 8x8). Quadros 370–460 (menu e virada de página):
+  diferença para o Eden 0,03–0,05 (antes 1,25). Vale para todo uso de `tex_decode_rgba8` com ASTC.
