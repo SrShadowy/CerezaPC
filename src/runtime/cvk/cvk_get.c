@@ -29,7 +29,6 @@ static uint64_t now_ns(void) {
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
-/* ---- fixed-function state objects */
 static void blend_target(Ctx *c) { RET(G8(A0, 0) & 7); }
 static void blend_func(Ctx *c) { OUT32(A1, G8(A0, 1)); OUT32(A2, G8(A0, 2)); OUT32(A3, G8(A0, 3)); OUT32(c->x[4], G8(A0, 4)); }
 static void blend_eq(Ctx *c) { OUT32(A1, G8(A0, 5)); OUT32(A2, G8(A0, 6)); }
@@ -62,7 +61,6 @@ static void ds_stencil_op(Ctx *c) {                      /* (state, face, *fail,
 static void ms_raster_samples(Ctx *c) { RET(G8(A0, 5)); }
 static void ms_grid(Ctx *c) { OUT32(A1, 1); OUT32(A2, 1); }
 
-/* ---- texture views and textures */
 #define TV(a) ((const NvnVkTexView *)(uintptr_t)(a))
 static void view_levels(Ctx *c) { OUT32(A1, TV(A0)->lvl0); OUT32(A2, TV(A0)->nlvl); RET(TV(A0)->set & 1); }
 static void view_layers(Ctx *c) { OUT32(A1, TV(A0)->lay0); OUT32(A2, TV(A0)->nlay); RET((TV(A0)->set >> 1) & 1); }
@@ -105,7 +103,6 @@ static void texb_set_gl_name(Ctx *c) { TB(A0)->glname = (uint32_t)A1; }
 static void sparse_layout(Ctx *c) { if (A1 >= 0x1000) memset((void *)(uintptr_t)A1, 0, 16); RET(0); }
 static void get_device(Ctx *c) { RET(cvk_device_guest()); }
 
-/* ---- pools, builders */
 static void tpool_pool(Ctx *c) { CvkTexPool *p = nvn_hobj(A0, CVK_K_TPOOL); RET(p ? p->pool : 0); }
 static void tpool_offset(Ctx *c) { CvkTexPool *p = nvn_hobj(A0, CVK_K_TPOOL); RET(p ? p->offset : 0); }
 static void tpool_size(Ctx *c) { CvkTexPool *p = nvn_hobj(A0, CVK_K_TPOOL); RET(p ? p->count : 0); }
@@ -152,7 +149,6 @@ static void ev_signal(Ctx *c) {                          /* (event, mode 0 write
 static void ev_pool(Ctx *c) { CvkEvent *e = nvn_hobj(A0, CVK_K_EVENT); RET(e ? e->pool : 0); }
 static void ev_offset(Ctx *c) { CvkEvent *e = nvn_hobj(A0, CVK_K_EVENT); RET(e ? e->offset : 0); }
 
-/* ---- device */
 static uint32_t g_domain;
 static void dev_domain(Ctx *c) { RET(__atomic_add_fetch(&g_domain, 1, __ATOMIC_RELAXED)); }
 static void dev_now_ns(Ctx *c) { RET(now_ns()); }

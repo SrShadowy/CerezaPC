@@ -32,7 +32,6 @@ int cvk_post_wanted(void) {
     return o->scale_filter != GFX_FILTER_BILINEAR || o->antialiasing != 0;
 }
 
-/* ---- images */
 static void img_free(PImg *p) {
     if (p->view) vkDestroyImageView(g_cvk.dev, p->view, NULL);
     if (p->img) vkDestroyImage(g_cvk.dev, p->img, NULL);
@@ -146,7 +145,6 @@ static int init(void) {
     return 1;
 }
 
-/* ---- one pass: the program over `area` of the target (cleared to black first when `clear`) */
 typedef struct { VkImageView view; VkSampler smp; } Src;
 
 static void pass(VkCommandBuffer cmd, int prog, VkImageView target, VkFormat fmt, VkExtent2D ext, VkRect2D area, int clear,

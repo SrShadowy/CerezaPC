@@ -1,84 +1,80 @@
-"""Aba Gráficos: resolução, janela, VRAM e FPS (graphics.ini)."""
-from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+"""Aba Gráficos: as mesmas opções (e valores) do menu F1 do jogo, montadas a partir de core/options_schema.py."""
+from typing import Dict
+
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtWidgets import (
+    QApplication, QComboBox, QFrame, QGridLayout, QGroupBox, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+)
 
 from core.config import GraphicsConfig
-from ..components import select_combo_by_prefix
+from core.options_schema import PAGE_TITLES, PROFILE, Option, launcher_options
+
+FILE_VALUE = "(no arquivo)"
 
 
 class GraphicsTab(QWidget):
-    """Aba de opções gráficas e renderização Vulkan 1.3."""
+    """Uma seção por página do menu (Tela, Imagem) e o perfil; um combo por opção."""
     save_requested = pyqtSignal(GraphicsConfig)
 
     def __init__(self, initial_cfg: GraphicsConfig, parent=None):
         super().__init__(parent)
+        self._combos: Dict[str, QComboBox] = {}
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
 
-        grp = QGroupBox("Pinturas e Renderização Vulkan")
-        form = QVBoxLayout(grp)
-        form.setSpacing(12)
-
-        row_res = QHBoxLayout()
-        row_res.addWidget(QLabel("Resolução Interna:"))
-        self.cmb_res = QComboBox()
-        self.cmb_res.addItems([
-            "1.0 (900p Switch Nativo)",
-            "1.2 (1080p Full HD)",
-            "1.6 (1440p Quad HD)",
-            "2.4 (4K Ultra HD)"
-        ])
-        select_combo_by_prefix(self.cmb_res, initial_cfg.resolution_scale)
-        row_res.addWidget(self.cmb_res)
-        form.addLayout(row_res)
-
-        row_win = QHBoxLayout()
-        row_win.addWidget(QLabel("Modo de Janela:"))
-        self.cmb_window = QComboBox()
-        self.cmb_window.addItems([
-            "borderless (Sem Bordas)",
-            "windowed (Janela)",
-            "fullscreen (Tela Cheia)"
-        ])
-        select_combo_by_prefix(self.cmb_window, initial_cfg.window_mode)
-        row_win.addWidget(self.cmb_window)
-        form.addLayout(row_win)
-
-        row_vram = QHBoxLayout()
-        row_vram.addWidget(QLabel("Perfil de VRAM:"))
-        self.cmb_vram = QComboBox()
-        self.cmb_vram.addItems([
-            "auto (Automático)",
-            "low_vram (GTX 1050 2GB / Transcodificar ASTC->BC7)",
-            "uncompressed (Descompactado / Alta Fidelidade)"
-        ])
-        select_combo_by_prefix(self.cmb_vram, initial_cfg.vram_profile)
-        row_vram.addWidget(self.cmb_vram)
-        form.addLayout(row_vram)
-
-        row_fps = QHBoxLayout()
-        row_fps.addWidget(QLabel("Trava de FPS:"))
-        self.cmb_fps = QComboBox()
-        self.cmb_fps.addItems(["30", "60", "120", "unlocked"])
-        select_combo_by_prefix(self.cmb_fps, initial_cfg.target_fps)
-        self.chk_vsync = QCheckBox("Sincronização Vertical (V-Sync)")
-        self.chk_vsync.setChecked(initial_cfg.vsync)
-        row_fps.addWidget(self.cmb_fps)
-        row_fps.addWidget(self.chk_vsync)
-        form.addLayout(row_fps)
-
-        layout.addWidget(grp)
-        layout.addStretch()
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.scroll.viewport().setAutoFillBackground(False)
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(0, 0, 8, 0)
+        for page in ("display", "graphics"):
+            options = launcher_options(page) + ([PROFILE] if page == "graphics" else [])
+            body_layout.addWidget(self._section(PAGE_TITLES[page], options, initial_cfg))
+        body_layout.addStretch()
+        self.scroll.setWidget(body)
+        layout.addWidget(self.scroll, 1)
 
         btn_save = QPushButton("Salvar Configurações Gráficas")
         btn_save.clicked.connect(self._emit_save)
         layout.addWidget(btn_save)
+        QApplication.instance().focusChanged.connect(self._keep_in_view)
+
+    def _section(self, title: str, options, cfg: GraphicsConfig) -> QGroupBox:
+        grp = QGroupBox(title)
+        grid = QGridLayout(grp)
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(10)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnMinimumWidth(0, 260)               # as colunas das duas seções ficam alinhadas
+        for row, opt in enumerate(options):
+            label = QLabel(opt.label + ":")
+            label.setToolTip(opt.help)
+            combo = self._combo(opt, cfg.get(opt.key))
+            combo.setToolTip(opt.help)
+            grid.addWidget(label, row, 0)
+            grid.addWidget(combo, row, 1)
+            self._combos[opt.key] = combo
+        return grp
+
+    @staticmethod
+    def _combo(opt: Option, current: str) -> QComboBox:
+        combo = QComboBox()
+        for choice in opt.choices:
+            combo.addItem(choice.label, choice.value)
+        index = combo.findData(current)
+        if index < 0:                                   # um valor do arquivo que nenhuma opção cobre: mantido como está
+            combo.addItem(f"{current} {FILE_VALUE}", current)
+            index = combo.count() - 1
+        combo.setCurrentIndex(index)
+        return combo
+
+    def _keep_in_view(self, _old, new):
+        """O foco (teclado ou controle) leva a rolagem junto."""
+        if new is not None and self.scroll.widget() and self.scroll.widget().isAncestorOf(new):
+            self.scroll.ensureWidgetVisible(new, 0, 40)
 
     def _emit_save(self):
-        cfg = GraphicsConfig(
-            window_mode=self.cmb_window.currentText().split()[0],
-            vsync=self.chk_vsync.isChecked(),
-            target_fps=self.cmb_fps.currentText(),
-            resolution_scale=self.cmb_res.currentText().split()[0],
-            vram_profile=self.cmb_vram.currentText().split()[0],
-        )
-        self.save_requested.emit(cfg)
+        self.save_requested.emit(GraphicsConfig({key: combo.currentData() for key, combo in self._combos.items()}))

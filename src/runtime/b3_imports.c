@@ -96,7 +96,7 @@ static void rw_write_release(Ctx *c) {
  * vtable (Itanium, as nn::MemoryResource): [0] ~dtor, [1] deleting dtor, [2] do_allocate(this, bytes, align),
  * [3] do_deallocate(this, p, bytes, align), [4] do_is_equal(this, other). */
 static uint64_t g_nd_vtable[5];
-static uint64_t g_nd_object[1];                      /* { vtable } */
+static uint64_t g_nd_object[1];
 static uint64_t g_default_resource;
 static void nd_allocate(Ctx *c) {
     uint64_t bytes = A1, align = A2;
@@ -296,12 +296,12 @@ static const ImportDef b3_imports[] = {
     {"_ZN2nn2oe15UnmuteRecordingEv", nothing},
     {"_ZN2nn3hid29SetNpadHandheldActivationModeENS0_26NpadHandheldActivationModeE", nothing},
     {"_ZN2nn3hid15InitializeMouseEv", nothing},
-    {"_ZN2nn5audio41GetActiveAudioDeviceChannelCountForOutputEv", ret2},          /* the host output is opened as stereo */
+    {"_ZN2nn5audio41GetActiveAudioDeviceChannelCountForOutputEv", ret2},
     {"_ZN2nn3hid13GetMouseStateEPNS0_10MouseStateE", hid_GetMouseState},
     {"_ZN2nn3hid20GetTouchScreenStatesILm1EEEiPNS0_16TouchScreenStateIXT_EEEi", hid_GetTouchScreenStates1},
     {"_ZN2nn3hid22GetVibrationDeviceInfoEPNS0_19VibrationDeviceInfoERKNS0_21VibrationDeviceHandleE", hid_GetVibrationDeviceInfo},
     {"clock", c_clock},
-    {"_ZN2nn3hid21ShowControllerSupportERKNS0_20ControllerSupportArgE", ret0},   /* the applet: "controllers are fine" */
+    {"_ZN2nn3hid21ShowControllerSupportERKNS0_20ControllerSupportArgE", ret0},
 };
 
 void register_b3_imports(void) {

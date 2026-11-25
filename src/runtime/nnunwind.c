@@ -36,12 +36,11 @@ ecomp_nro.py) gives
 #include "hostrt.h"
 #include "eh_runtime.h"
 
-int cxxrt_readable(uint64_t p, size_t n);               /* nncxxrt.c */
+int cxxrt_readable(uint64_t p, size_t n);
 
 static int g_log;
 static volatile LONG g_throws, g_cleanups, g_skipped;
 
-/* ---------------------------------------------------------------- DWARF readers */
 static uint64_t uleb(const uint8_t **p) { uint64_t r = 0; int s = 0; uint8_t b; do { b = *(*p)++; r |= (uint64_t)(b & 0x7f) << s; s += 7; } while (b & 0x80); return r; }
 static int64_t sleb(const uint8_t **p) { int64_t r = 0; int s = 0; uint8_t b; do { b = *(*p)++; r |= (int64_t)(b & 0x7f) << s; s += 7; } while (b & 0x80); if (s < 64 && (b & 0x40)) r |= -((int64_t)1 << s); return r; }
 
@@ -67,7 +66,6 @@ static uint64_t read_enc(const uint8_t **p, unsigned enc, uint64_t datarel) {
     return v;
 }
 
-/* ---------------------------------------------------------------- frames */
 typedef struct { uint64_t x[32]; uint64_t d[8]; uint64_t pc; } Regs;      /* x[19..30], x[31] = sp, d8..d15; pc = return address */
 typedef struct { uint64_t start, end, lsda; const uint8_t *insns, *insns_end, *cie_insns, *cie_end; uint64_t code_align; int64_t data_align; unsigned ra; } Fde;
 
@@ -172,7 +170,6 @@ static int step(const Fde *f, Regs *r, uint64_t *cfa_out) {
     return 1;
 }
 
-/* ---------------------------------------------------------------- host frames to come back to */
 typedef struct { uint64_t cfa; jmp_buf *jb; } CatchSlot;
 #define CATCH_SLOTS 8192
 static CatchSlot g_catch[CATCH_SLOTS];
@@ -221,7 +218,6 @@ void nro_catch_call(Ctx *c, void (*body)(Ctx *, uint64_t)) {
     }
 }
 
-/* ---------------------------------------------------------------- the unwinder (eh_runtime.h: EhRaiseFn) */
 static void (*resume_entry(uint64_t lp, const char **name))(Ctx *, uint64_t) {
     *name = "main";
     return eh_main_resume_entry(lp);     /* NULL unless main was lifted with resume entries */

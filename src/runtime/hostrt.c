@@ -52,7 +52,6 @@ int rpt_printf(const char *fmt, ...) {
     return n;
 }
 
-/* ---------------------------------------------------------------- lookup */
 /* P3: guest address -> lifted function through a hash table built in runtime_init (open addressing, load below 1/2);
  * before that, and as the reference, the binary search over fn_table (sorted by address). Same answer either way. */
 static struct { uint64_t addr; void (*fn)(Ctx *); } *g_fn_hash;
@@ -286,7 +285,6 @@ static void dump_guest_registers(void) {
     printf("  sp  %016llx\n", (unsigned long long)c->x[31]);
 }
 
-/* ---------------------------------------------------------------- imports */
 /* [witchtime] handlers whose name this main does not import, kept for the lifted SDK's cut calls (sdk_host_call): program
  * 1 (the picture book) imports less than Bayonetta 3, and its lifted SDK code still calls e.g. SdkMutexType::Lock */
 static ImportDef *g_spare;
@@ -468,9 +466,8 @@ void print_import_summary(FILE *out) {
     }
 }
 
-/* ---------------------------------------------------------------- traps */
-void print_devinfo_summary(FILE *out);       /* nvn_stub.c */
-void display_report(FILE *out);              /* display.c */
+void print_devinfo_summary(FILE *out);
+void display_report(FILE *out);
 
 void audio_report(FILE *out);                /* nnaudio.c: underruns of the run */
 void hid_report(FILE *out);                  /* nnhid.c: synthetic XInput pad (WT_XINPUT_SYNTH) */
@@ -541,7 +538,7 @@ static void crash_signal(int sig, siginfo_t *si, void *uc) {
 /* Test aid (Linux): `kill -USR1 <pid>` prints the guest call stack of every thread (a hang without ptrace rights).
  * The handler of SIGUSR1 sends SIGUSR2 to each thread in turn; each writes its own stack with write(2). */
 #include <dirent.h>
-const char *guest_thread_name_of(DWORD tid);         /* os_threads.c */
+const char *guest_thread_name_of(DWORD tid);
 #include <sys/syscall.h>
 static volatile int g_stack_done;
 static void stack_signal(int sig) {
@@ -658,7 +655,6 @@ static DWORD WINAPI code_prefetch(LPVOID arg) {
     return sum;
 }
 
-/* ---------------------------------------------------------------- loader */
 void runtime_init(const char *elf, const char *trace_path) {
     g_handlers = calloc((size_t)dyn_sym_count, sizeof *g_handlers);
     g_import_calls = calloc((size_t)dyn_sym_count, sizeof *g_import_calls);

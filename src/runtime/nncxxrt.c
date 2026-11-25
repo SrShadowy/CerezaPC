@@ -31,14 +31,13 @@
 #define RET(v) (c->x[0] = (uint64_t)(v))
 #define P64(p) ((uint64_t)(uintptr_t)(p))
 
-void libc2_install_data(void);           /* nnlibc2.c */
+void libc2_install_data(void);
 void register_libc2_imports(void);
-void cxxlib_install_data(void);          /* nncxxlib.c */
+void cxxlib_install_data(void);
 void register_cxxlib_imports(void);
-uint64_t import_address(int sym);       /* hostrt.c */
-void cxx_string_init(Ctx *c, uint64_t str, const char *p, size_t n);     /* libcxx.c */
+uint64_t import_address(int sym);
+void cxx_string_init(Ctx *c, uint64_t str, const char *p, size_t n);
 
-/* ---------------------------------------------------------------- small helpers shared with nncxxlib.c */
 uint64_t cxxrt_main_symbol(const char *name) {           /* address of a function the game itself defines and exports */
     for (int i = 0; i < dyn_sym_count; i++)
         if (dyn_syms[i].defined && strcmp(dyn_syms[i].name, name) == 0) return GUEST_BASE + dyn_syms[i].value;
@@ -297,7 +296,6 @@ void cxxrt_exception_init(uint64_t obj, uint64_t type, uint64_t dtor) {
 }
 const char *eh_type_name(uint64_t exception) { ExcHeader *h = exc_header(exception); return h ? cxxrt_type_name(h->type) : "?"; }
 
-/* ---- per-context state: each guest thread and each guest fiber has its own Ctx */
 typedef struct { Ctx *c; uint64_t in_flight, caught; int uncaught; } EhState;
 /* 2026-10-13, the owner's freeze (ssbu_native_freeze.txt: main thread spinning in eh_state under eh_throw for 20 s at
  * game frame 33777). The state used to live in a table of 4,096 entries keyed by the ADDRESS of the Ctx, entries never
@@ -387,7 +385,6 @@ static EhState *eh_state(Ctx *c) {
 }
 uint64_t eh_in_flight(Ctx *c) { return eh_state(c)->in_flight; }
 
-/* ---- loaded images */
 typedef struct { uint64_t base, size, hdr, table; uint32_t count; } EhImage;
 #define EH_IMAGES 256
 static EhImage g_eh_image[EH_IMAGES];
@@ -444,7 +441,7 @@ int eh_register_image(uint64_t base, uint64_t size, uint64_t hdr) {
 typedef struct { uint64_t lp; void (*fn)(Ctx *, uint64_t); } MainResume;
 static const MainResume *g_main_resume;
 static int g_main_resume_n;
-void nro_catch_call(Ctx *c, void (*body)(Ctx *, uint64_t));               /* nnunwind.c */
+void nro_catch_call(Ctx *c, void (*body)(Ctx *, uint64_t));
 static void eh_bind_main(void) {
     HMODULE dll = NULL;
     typedef void (*BindFn)(void (*)(Ctx *, void (*)(Ctx *, uint64_t)), const MainResume **, int *);
@@ -579,7 +576,6 @@ void eh_enter_pad(Ctx *c, const EhPad *pad) {
     c->x[1] = (uint64_t)pad->selector;
 }
 
-/* ---- terminate and raise */
 static uint64_t g_ti_exception[2];
 void eh_terminate(Ctx *c, const char *why) {
     EhState *st = eh_state(c);

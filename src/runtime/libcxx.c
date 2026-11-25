@@ -185,7 +185,6 @@ static void str_ctor_substr(Ctx *c) {
 }
 
 
-/* ---- hashing support */
 static void next_prime(Ctx *c) {
     uint64_t n = A0;
     if (n <= 2) { RET(2); return; }
@@ -197,14 +196,12 @@ static void next_prime(Ctx *c) {
     }
 }
 
-/* ---- std::sort on plain arrays (comparator object in x2 is std::less) */
 #define SORT(name, T) \
     static int cmp_##name(const void *a, const void *b) { T x = *(const T *)a, y = *(const T *)b; return x < y ? -1 : x > y; } \
     static void sort_##name(Ctx *c) { T *first = P(0), *last = P(1); if (last > first) qsort(first, (size_t)(last - first), sizeof(T), cmp_##name); }
 SORT(int, int32_t)
 SORT(uint, uint32_t)
 
-/* ---- shared_ptr control block: { vptr, long shared_owners, long shared_weak_owners } */
 static void weak_release(Ctx *c) {                       /* __shared_weak_count::__release_weak() */
     uint64_t self = A0;
     volatile LONG64 *weak = (volatile LONG64 *)(uintptr_t)(self + 16);
@@ -228,7 +225,6 @@ static void keep(Ctx *c) { (void)c; }
 static void ret0(Ctx *c) { RET(0); }
 static void throw_trap(Ctx *c) { guest_trap("libc++ threw length_error / out_of_range", c->x[30] - 4); }
 
-/* ---- clocks */
 static void steady_now(Ctx *c) {                         /* nanoseconds */
     LARGE_INTEGER now, freq;
     QueryPerformanceCounter(&now);

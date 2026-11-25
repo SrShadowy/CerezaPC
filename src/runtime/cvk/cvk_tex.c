@@ -298,7 +298,6 @@ VkImageView cvk_tex_storage(CvkTex *t, const NvnVkTexView *v, int kind) {
     return make_view(t, vt[kind], f, VK_IMAGE_ASPECT_COLOR_BIT, identity, l0, 1, 0, one ? 1 : layers);
 }
 
-/* ---- the NVN texture queries */
 #define TEX_GET(fn, expr) static void fn(Ctx *c) { CvkTex *t = cvk_tex_of(A0); RET(t ? (uint64_t)(expr) : 0); }
 TEX_GET(tex_get_width, t->width)
 TEX_GET(tex_get_height, t->height)

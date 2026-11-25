@@ -36,7 +36,6 @@ static void defer(Ctx *c, size_t base, size_t size, int max, int first, int coun
 
 static int stage_ok(uint64_t s) { return s < 6; }
 
-/* ---- program and fixed-function state objects */
 static void bind_program(Ctx *c) {                      /* (cmd, program, stage bits) */
     CvkProgram *p = A1 >= 0x1000 ? nvn_hobj(A1, CVK_K_PROG) : NULL;
     for (int s = 0; s < 6; s++) {
@@ -63,7 +62,6 @@ static void bind_vattr(Ctx *c) {                        /* (cmd, count, attribs)
 }
 static void bind_vstream(Ctx *c) { set_array(c, OFF(vstream), 8, 16, 0, (int)A1, A2 >= 0x1000 ? GUEST(A2) : NULL); }
 
-/* ---- buffers and textures */
 static void bind_vb(Ctx *c) { CvkRange r = {A2, A3}; set_array(c, OFF(vb), 16, 16, (int)A1, 1, &r); }
 static void bind_vbs(Ctx *c) { set_array(c, OFF(vb), 16, 16, (int)A1, (int)A2, A3 >= 0x1000 ? GUEST(A3) : NULL); }
 
@@ -97,7 +95,6 @@ static void bind_imgs(Ctx *c) {
 static void set_tpool(Ctx *c) { CvkTexPool *p = A1 >= 0x1000 ? nvn_hobj(A1, CVK_K_TPOOL) : NULL; set(c, OFF(tpool), &p, sizeof p); }
 static void set_spool(Ctx *c) { CvkSmpPool *p = A1 >= 0x1000 ? nvn_hobj(A1, CVK_K_SPOOL) : NULL; set(c, OFF(spool), &p, sizeof p); }
 
-/* ---- viewports and other dynamic state */
 static void set_viewport(Ctx *c) {
     float v[4] = {(float)(int32_t)A1, (float)(int32_t)A2, (float)(int32_t)A3, (float)(int32_t)c->x[4]};
     set(c, OFF(vp), v, sizeof v);
@@ -138,7 +135,6 @@ static void set_render_enable(Ctx *c) { uint32_t v = !(A1 & 1); set(c, OFF(rende
 static void bind_imgs_def(Ctx *c) { if (stage_ok(A1)) defer(c, STAGE_ARRAY(img, 8, 8), 8, 8, (int)A2, (int)A3, c->x[4]); }
 static void set_prim_restart(Ctx *c) { uint32_t v[2] = {(uint32_t)(A1 & 1), (uint32_t)A2}; set(c, OFF(prim_restart_on), v, sizeof v); }
 
-/* ---- draws */
 static void draw(Ctx *c, uint32_t mode, uint32_t type, uint32_t first, uint32_t count, uint64_t ia, int32_t bv,
                  uint32_t bi, uint32_t inst) {
     CvkDrawArgs d = {mode, type, first, count, ia, bv, bi, inst ? inst : 1};

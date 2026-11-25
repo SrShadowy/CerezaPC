@@ -18,10 +18,9 @@
 #define RET(v) (c->x[0] = (uint64_t)(v))
 #define P(n) ((void *)(uintptr_t)c->x[n])
 
-static void keep(Ctx *c) { (void)c; }                   /* returns its first argument (this) unchanged */
-static void ret0(Ctx *c) { RET(0); }                    /* nn::Result success, false, or null */
+static void keep(Ctx *c) { (void)c; }
+static void ret0(Ctx *c) { RET(0); }
 
-/* ---- nn::os: time. The Switch system tick runs at 19.2 MHz. */
 void host_clock_caller(const char *what, uint64_t lr) {
     static int on = -1, n;
     static uint64_t seen[512];
@@ -45,7 +44,6 @@ static void os_GetSystemTickFrequency(Ctx *c) {
     RET(os_get_system_tick_freq());
 }
 
-/* ---- nn::os: thread-local storage slots (single guest thread for now) */
 static uint64_t g_tls_values[64];
 static uint32_t g_tls_next;
 static void os_AllocateTlsSlot(Ctx *c) {
@@ -55,11 +53,9 @@ static void os_AllocateTlsSlot(Ctx *c) {
 static void os_GetTlsValue(Ctx *c) { RET(g_tls_values[A0 & 63]); }
 static void os_SetTlsValue(Ctx *c) { g_tls_values[A0 & 63] = A1; }
 
-/* ---- nn::os: mutexes. One guest thread runs, so locking always succeeds. */
 static void os_InitializeMutex(Ctx *c) { memset(P(0), 0, 0x20); }
 static void os_TryLock(Ctx *c) { RET(1); }
 
-/* ---- libc bits that live in the SDK */
 static int g_errno;
 static void c_errno_location(Ctx *c) { RET(&g_errno); }
 
@@ -70,11 +66,9 @@ static void c_strtol(Ctx *c) {
     RET(v);
 }
 
-/* ---- nn::os: current thread (one guest thread for now) */
 static uint8_t g_main_thread[0x400];
 static void os_GetCurrentThread(Ctx *c) { RET(g_main_thread); }
 
-/* ---- nn::oe: operating environment. Fixed answers: docked, Italian. */
 static void oe_GetOperationMode(Ctx *c) {
     static int mode = -1;
     if (mode < 0) {
@@ -87,7 +81,6 @@ static void oe_GetOperationMode(Ctx *c) {
 static void oe_GetDesiredLanguage(Ctx *c) { RET(0x7469); }           /* LanguageCode "it" */
 static void settings_LanguageEquals(Ctx *c) { RET(rd32(A1) == 4); }   /* nn::settings::Language_Italian */
 
-/* ---- nn::fs: start-up query */
 static void fs_QueryMountRomCacheSize(Ctx *c) { wr64(A0, 0x10000); RET(0); }
 
 /* True when a printf format has a floating-point conversion */
@@ -125,7 +118,6 @@ static void c_snprintf(Ctx *c) {
     RET((int64_t)n);
 }
 
-/* ---- nn::bcat delivery cache */
 #define BCAT_INVALID_ARGUMENT 0x27au
 #define BCAT_ALREADY_MOUNTED 0x87au
 #define BCAT_INTERNET_REQUEST_NOT_ACCEPTED 0x107au
@@ -190,7 +182,6 @@ void bcat_Enumerate_test(Ctx *c) { bcat_Enumerate(c); }
 void bcat_RequestSync_test(Ctx *c) { bcat_RequestSync(c); }
 void bcat_RequestSyncDir_test(Ctx *c) { bcat_RequestSyncDir(c); }
 
-/* ---- nn::mem::StandardAllocator: backed by host heap */
 static void *host_aligned_alloc(size_t size, size_t alignment) {
     void *ptr = NULL;
     size_t align = alignment < sizeof(void *) ? sizeof(void *) : alignment;

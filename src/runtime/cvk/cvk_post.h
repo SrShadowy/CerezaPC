@@ -18,16 +18,13 @@ typedef struct {
     };
 } CvkPostPC;
 
-/* cvk_post_src.c */
 extern const uint8_t cvk_smaa_area[], cvk_smaa_search[];
 int cvk_post_nsrc(int prog);                                                 /* sampled images of the program */
 VkPipeline cvk_post_pipeline(int prog, VkFormat fmt, VkPipelineLayout layout);
 
-/* cvk_fsr.c */
 void cvk_fsr_easu_con(uint32_t con[16], float in_w, float in_h, float out_w, float out_h);
 void cvk_fsr_rcas_con(uint32_t con[16], float sharpness);
 
-/* cvk_post.c */
 int cvk_post_wanted(void);                     /* 1: a filter or anti-aliasing other than plain bilinear is asked for */
 void cvk_post_present(VkCommandBuffer cmd, CvkTex *src, uint32_t sc_index);   /* draws into swapchain image sc_index */
 VkRect2D cvk_scale_rect(VkExtent2D se, VkExtent2D de);                       /* cvk_scale.c: the picture's rectangle */

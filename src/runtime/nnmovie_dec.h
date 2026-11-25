@@ -9,7 +9,7 @@
 #include <unistd.h>
 #include <time.h>
 
-void os_signal_event(uint64_t key); /* os_threads.c */
+void os_signal_event(uint64_t key);
 
 enum { IN_CODEC = 0, IN_OFFERED, IN_CLIENT, IN_DECODING };
 enum { OUT_FREE = 0, OUT_READY, OUT_CLIENT };

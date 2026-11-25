@@ -209,7 +209,6 @@ void sdk_trap_call(Ctx *c, const char *name) {
     guest_trap("lifted SDK code reached an abort path", c->x[30] - 4);
 }
 
-/* ---------------------------------------------------------------- setjmp / longjmp (see sdklift.h) */
 #define SDK_JMP_SLOTS 8
 static _Thread_local SdkJmpRec *t_jmp;
 static _Thread_local unsigned long long t_jmp_stamp;

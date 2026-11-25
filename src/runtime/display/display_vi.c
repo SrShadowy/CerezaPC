@@ -4,7 +4,6 @@
  * Budget: <= 120 lines.
  */
 
-/* ---- nn::vi: one display, one layer; the native window is an opaque token for NVN */
 static uint8_t g_display_token[16], g_layer_token[16], g_native_window_token[16];
 static void vi_OpenDefaultDisplay(Ctx *c) { wr64(A0, (uint64_t)(uintptr_t)g_display_token); RET(0); }
 static void vi_CreateLayer(Ctx *c) { wr64(A0, (uint64_t)(uintptr_t)g_layer_token); RET(0); }

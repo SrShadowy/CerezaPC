@@ -63,7 +63,6 @@ typedef struct {
 } EhFunction;
 int eh_find_function(uint64_t pc, EhFunction *out);
 
-/* ---- personality */
 enum { EH_NONE = 0, EH_CLEANUP = 1, EH_HANDLER = 2 };
 typedef struct {
     int kind;                        /* EH_NONE: no pad for this call site and this exception */
@@ -77,7 +76,6 @@ typedef struct {
  * exception: the thrown object pointer (eh_in_flight(c)). Returns out->kind. Changes no state. */
 int eh_personality(Ctx *c, uint64_t call_pc, uint64_t exception, EhPad *out);
 
-/* ---- throw state of a context */
 uint64_t eh_in_flight(Ctx *c);       /* thrown object pointer of the exception being propagated, or 0 */
 const char *eh_type_name(uint64_t exception);        /* mangled type name, e.g. "St12out_of_range" */
 /* Commit to a pad returned by eh_personality: sets x0 and x1, records the adjusted pointer for __cxa_begin_catch,
@@ -101,7 +99,6 @@ void eh_terminate(Ctx *c, const char *why);
 typedef void (*EhResumeFn)(Ctx *c, uint64_t landing_pad);
 EhResumeFn eh_main_resume_entry(uint64_t landing_pad);
 
-/* ---- for host code that throws on behalf of the library (libc++ helpers and the like) */
 uint64_t eh_allocate(size_t size);                                   /* = __cxa_allocate_exception */
 void eh_throw(Ctx *c, uint64_t exception, uint64_t type_info, uint64_t destructor);   /* = __cxa_throw */
 

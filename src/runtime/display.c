@@ -123,7 +123,6 @@ static void adjust_rect(RECT *r, DWORD style, UINT dpi);
 #include "display/display_pacing.c"
 #include "display/display_vi.c"
 
-/* ---- Public Lifecycle & Interval Management ---- */
 
 void display_init(void) {
 #ifdef _WIN32

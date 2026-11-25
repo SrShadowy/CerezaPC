@@ -57,7 +57,6 @@ static void set_state_c(Ctx *c, uint64_t ios, uint32_t bits) {
 }
 #define set_state(ios, bits) set_state_c(c, ios, bits)
 
-/* ---- basic_streambuf */
 static void sb_ctor(Ctx *c) {
     uint64_t sb = A0;
     wr64(sb + 8, (uint64_t)(uintptr_t)g_locale_impl);
@@ -119,7 +118,6 @@ static void sb_xsputn(Ctx *c) {                                       /* (this, 
     RET(done);
 }
 
-/* ---- ios_base / basic_ios */
 static void ios_init(Ctx *c) {                                        /* ios_base::init(void *rdbuf) */
     uint64_t ios = A0, sb = A1;
     memset((void *)(uintptr_t)(ios + 8), 0, 0x88 - 8);
@@ -139,7 +137,6 @@ static void ios_getloc(Ctx *c) { wr64(c->x[8], (uint64_t)(uintptr_t)g_locale_imp
 static void nothing(Ctx *c) { (void)c; }
 static void ret_this(Ctx *c) { RET(A0); }
 
-/* ---- basic_ostream */
 static void os_sentry_ctor(Ctx *c) {                                  /* (sentry *, ostream &) */
     uint64_t s = A0, os = A1;
     wr64(s, 0);

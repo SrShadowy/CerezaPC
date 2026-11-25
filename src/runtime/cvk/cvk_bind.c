@@ -40,7 +40,7 @@ static int sets_alloc(const CvkLayout *l, VkDescriptorSet out[2]) {
         VkDescriptorSetAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
                                           .descriptorPool = g_pool[g_curpool], .descriptorSetCount = 2, .pSetLayouts = l->set};
         if (vkAllocateDescriptorSets(g_cvk.dev, &ai, out) == VK_SUCCESS) return 1;
-        g_curpool++;                                     /* this pool is full: the next one */
+        g_curpool++;
     }
 }
 
@@ -49,7 +49,6 @@ void cvk_bind_reset(void) {
     g_curpool = 0;
 }
 
-/* ---- textures and images from the pools */
 static int resolve(const CvkDrawState *s, uint64_t handle, CvkTexBind *b) {
     memset(b, 0, sizeof *b);
     uint32_t id = (uint32_t)handle & 0xfffffu, smp = ((uint32_t)handle >> 20) & 0xfffu;
@@ -102,7 +101,7 @@ static VkImageView tex_view(CvkTexBind *b, const char *type) {
     NvnVkTexView v = b->has_v ? b->v : (NvnVkTexView){0};
     int want = target_of(type), have = b->t->target;
     if ((want == 2) != (have == 2) || ((want == 8 || want == 9) && have != 8 && have != 9)) return VK_NULL_HANDLE;
-    v.set |= 0xa0;                                       /* the view's target: the shader's sampler type */
+    v.set |= 0xa0;
     v.target = (uint8_t)want;
     return cvk_tex_view(b->t, &v);
 }
@@ -120,7 +119,7 @@ void cvk_bind_prepare(VkCommandBuffer cmd, CvkPass *pass, const CvkLayout *l, Cv
         const CvkBinding *x = &l->b[1][i];
         CvkTexBind *tb = x->kind == CVK_B_TEX ? &b->tex[x->stage][x->index] : &b->img[x->stage][x->index];
         if (!tb->t) continue;
-        if (cvk_pass_uses(pass, tb->t)) {                /* also a target of the pass: a stand-in */
+        if (cvk_pass_uses(pass, tb->t)) {
             tb->t = NULL;
             g_feedback++;
             continue;
@@ -137,7 +136,6 @@ void cvk_bind_done(const CvkLayout *l, const CvkShader *const sh[6], CvkBound *b
     }
 }
 
-/* ---- buffers */
 static void c2_table(const CvkDrawState *s, int st, uint32_t *w) {
     memset(w, 0, 224 * 4);
     for (int u = 0; u < 32; u++) {
@@ -210,7 +208,7 @@ int cvk_bind_sets(const CvkLayout *l, const CvkDrawState *s, CvkProgram *const p
     for (int i = 0; i < l->nb[1]; i++) {
         const CvkBinding *x = &l->b[1][i];
         ii[i] = image_info(x, sh[x->stage], b);
-        if (!ii[i].imageView) continue;                  /* an image without a view: left unwritten (counted) */
+        if (!ii[i].imageView) continue;
         w[n++] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sets[1],
                                         .dstBinding = x->binding, .descriptorCount = 1,
                                         .descriptorType = x->kind == CVK_B_IMAGE ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE

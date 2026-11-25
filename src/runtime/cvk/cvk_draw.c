@@ -14,7 +14,6 @@
 
 static long g_draws, g_skipped_prog, g_skipped_pipe, g_skipped_pass;
 
-/* ---- indices: 8-bit made 16-bit, quads made triangles, a line loop closed */
 static int index_data(const CvkDrawArgs *a, CvkSpan *out, VkIndexType *type, uint32_t *count) {
     uint32_t n = a->count, isz = a->index_type == 0 ? 1 : a->index_type == 1 ? 2 : 4;
     int quads = a->mode == 7, loop = a->mode == 2;
@@ -39,7 +38,6 @@ static int index_data(const CvkDrawArgs *a, CvkSpan *out, VkIndexType *type, uin
     return 1;
 }
 
-/* ---- dynamic state */
 static void dynamic_state(VkCommandBuffer cmd, const CvkDrawState *s, VkExtent2D ext, uint32_t topo_mode, float sx,
                           float sy) {
     float x = s->vp[0][0] * sx, y = s->vp[0][1] * sy, w = s->vp[0][2] * sx, h = s->vp[0][3] * sy;   /* game -> image pixels */
@@ -96,7 +94,6 @@ static void dynamic_state(VkCommandBuffer cmd, const CvkDrawState *s, VkExtent2D
     }
 }
 
-/* ---- the draw */
 static CvkShader *stage_shader(CvkProgram *p, int st) {
     if (!p || !cvk_shq_wait(p)) return NULL;
     CvkShader *sh = p->sh[st];
@@ -130,7 +127,7 @@ int cvk_draw(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const Cv
         return 0;
     }
     const CvkShader *sh[6] = {vs, fs};
-    cvk_bind_prepare(cmd, pass, pp->lay, &b);            /* before the pass: uploads and layouts */
+    cvk_bind_prepare(cmd, pass, pp->lay, &b);
     if (!cvk_pass_begin(cmd, pass)) {
         g_skipped_pass++;
         return 0;

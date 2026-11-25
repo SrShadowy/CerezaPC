@@ -2,9 +2,9 @@
 #include <cassert>
 #include <cmath>
 #include <cstring>
+#include <type_traits>
 #include "../../SDK/cereza_sdk.hpp"
 
-// Simulação de memória guest para teste empírico da API do SDK
 alignas(16) static cereza::u8 s_simulated_guest_memory[0x10000]{};
 
 // Callback para teste empírico do subsistema de log
@@ -35,7 +35,11 @@ int main() {
     static_assert(sizeof(cereza::Vec4) == 16,  "Vec4 deve ter tamanho de 16 bytes");
     static_assert(sizeof(cereza::Quat) == 16,  "Quat deve ter tamanho de 16 bytes");
     static_assert(sizeof(cereza::Mat4) == 64,  "Mat4 deve ter tamanho de 64 bytes");
-    std::cout << "  ✅ Structs POD puras com alinhamento SIMD validadas via static_assert.\n";
+    static_assert(sizeof(cereza::GuestTimeSnapshot) == 64, "GuestTimeSnapshot deve ter 64 bytes");
+    static_assert(alignof(cereza::GuestTimeSnapshot) == 8, "GuestTimeSnapshot alinhado em 8 bytes");
+    static_assert(std::is_trivially_copyable_v<cereza::GuestTimeSnapshot>, "GuestTimeSnapshot deve ser POD");
+    static_assert(std::is_standard_layout_v<cereza::GuestTimeSnapshot>, "GuestTimeSnapshot layout padrão");
+    std::cout << "  ✅ Structs POD puras com alinhamento SIMD e GuestTimeSnapshot validadas via static_assert.\n";
 
     // 2. Teste Empírico de Funções Livres de Vetores e Matrizes
     std::cout << "[2/10] Testando Funções Livres Algébricas (namespace cereza::sdk)...\n";
@@ -95,7 +99,84 @@ int main() {
     tstate.time_scale = 0.5f;
     cereza::sdk::step_time(tstate, 1.0f / 60.0f);
     assert(std::fabs(tstate.delta_time - (0.5f / 60.0f)) < 0.0001f);
-    std::cout << "  ✅ TimeState e avanço estável de delta-time validados.\n";
+
+    // Garantia de segurança quando a memória guest real não está mapeada no processo
+    cereza::sdk::clear_guest_regions();
+    cereza::sdk::set_guest_memory_base(nullptr);
+    assert(!cereza::sdk::is_guest_memory_ready());
+    cereza::f32 unmapped_dt = 0.0f;
+    assert(!cereza::sdk::read_game_delta_time(unmapped_dt));
+    assert(!cereza::sdk::read_game_time().valid);
+
+    // Simulação empírica do layout FrameClock / TimeManager do jogo (main.elf)
+    alignas(16) cereza::u8 sim_time_mgr[0x200]{};
+    alignas(8) cereza::f32 sim_clock_override = -1.0f;
+    alignas(8) cereza::u64 sim_tick_freq = 19200000ULL;
+
+    cereza::sdk::map_guest_region(cereza::sdk::get_time_manager_vaddr(), sim_time_mgr, sizeof(sim_time_mgr));
+    cereza::sdk::map_guest_region(
+        cereza::sdk::get_clock_override_vaddr(),
+        reinterpret_cast<cereza::u8*>(&sim_clock_override),
+        sizeof(sim_clock_override)
+    );
+    cereza::sdk::map_guest_region(
+        cereza::sdk::get_tick_freq_vaddr(),
+        reinterpret_cast<cereza::u8*>(&sim_tick_freq),
+        sizeof(sim_tick_freq)
+    );
+    assert(cereza::sdk::is_guest_addr_readable(cereza::sdk::get_time_manager_vaddr() + 0x110ULL, 4));
+
+    auto write_sim_f32 = [&](cereza::u64 off, cereza::f32 v) {
+        std::memcpy(sim_time_mgr + off, &v, sizeof(v));
+    };
+    auto write_sim_u32 = [&](cereza::u64 off, cereza::u32 v) {
+        std::memcpy(sim_time_mgr + off, &v, sizeof(v));
+    };
+    auto write_sim_u64 = [&](cereza::u64 off, cereza::u64 v) {
+        std::memcpy(sim_time_mgr + off, &v, sizeof(v));
+    };
+
+    // Cenário A: 60 FPS nominal (frame_step = 1.0, period = 16.6667 ms)
+    write_sim_u64(0x108ULL, 123456789ULL);
+    write_sim_f32(0x110ULL, 1.0f);
+    write_sim_f32(0x11cULL, 1000.0f / 60.0f);
+    write_sim_f32(0x120ULL, 1000.0f / 60.0f);
+    write_sim_u32(0x124ULL, 1U);
+    write_sim_f32(0x184ULL, 42.5f);
+    write_sim_u32(0x1a0ULL, 2550U);
+
+    cereza::f32 live_dt = 0.0f;
+    assert(cereza::sdk::read_game_delta_time(live_dt));
+    assert(std::fabs(live_dt - (1.0f / 60.0f)) < 0.0001f);
+
+    cereza::GuestTimeSnapshot snap = cereza::sdk::read_game_time();
+    assert(snap.valid);
+    assert(snap.last_tick == 123456789ULL);
+    assert(snap.tick_frequency == 19200000ULL);
+    assert(snap.main_tick_count == 2550U);
+    assert(std::fabs(snap.elapsed_seconds - 42.5f) < 0.0001f);
+    assert(std::fabs(snap.delta_seconds - (1.0f / 60.0f)) < 0.0001f);
+
+    // Cenário B: 120 FPS desacoplado (frame_step = 0.5, measured = 8.3333 ms)
+    write_sim_f32(0x110ULL, 0.5f);
+    write_sim_f32(0x120ULL, 1000.0f / 120.0f);
+    cereza::f32 measured_dt = 0.0f;
+    assert(cereza::sdk::read_game_delta_time(live_dt));
+    assert(cereza::sdk::read_measured_delta_time(measured_dt));
+    assert(std::fabs(live_dt - (1.0f / 120.0f)) < 0.0001f);
+    assert(std::fabs(measured_dt - (1.0f / 120.0f)) < 0.0001f);
+
+    assert(cereza::sdk::set_game_clock_override(0.5f));
+    assert(std::fabs(sim_clock_override - 0.5f) < 0.0001f);
+    assert(cereza::sdk::sync_time_state_from_game(tstate));
+    assert(tstate.frame_count == 2550ULL);
+    assert(tstate.draw_rate == cereza::DrawFrameRateType::FPS_60);
+    assert(std::fabs(tstate.delta_time - (1.0f / 120.0f)) < 0.0001f);
+
+    // Restaura estado limpo para o restante da suíte
+    cereza::sdk::clear_guest_regions();
+    cereza::sdk::set_guest_memory_base(s_simulated_guest_memory);
+    std::cout << "  ✅ TimeState, FrameClock vivo e leitura empírica de delta-time validados.\n";
 
     // 5. Teste Empírico da Entidade e Estados da Cereza
     std::cout << "[5/10] Testando Entidade e Estados da Cereza...\n";

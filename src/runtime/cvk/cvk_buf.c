@@ -18,7 +18,7 @@
 #define CVK_CHUNKS 64
 #define CVK_ALIGN 256u
 #define CVK_DEDUPE 8192             /* hash slots of the per-submit copies */
-#define CVK_DUMMY_BYTES 65536       /* zeros: unbound buffers, compute c0 */
+#define CVK_DUMMY_BYTES 65536
 
 typedef struct { VkBuffer buf; VkDeviceMemory mem; uint8_t *map; VkDeviceSize cap, used; } Chunk;
 typedef struct { uint64_t addr, size; CvkSpan span; uint8_t *host; uint32_t gen; } Copy;
@@ -90,7 +90,7 @@ static int inside_written(uint64_t addr, uint64_t size, CvkSpan *out, uint8_t **
         if (addr < w->addr || addr + size > w->addr + w->size) continue;
         uint64_t d = addr - w->addr;
         VkDeviceSize align = g_cvk.props.limits.minStorageBufferOffsetAlignment;
-        if (align > 1 && (w->span.off + d) % align) continue;                 /* not bindable there: a copy of its own */
+        if (align > 1 && (w->span.off + d) % align) continue;
         out->buf = w->span.buf;
         out->off = w->span.off + d;
         out->size = size;

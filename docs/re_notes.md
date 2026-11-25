@@ -75,3 +75,26 @@ Durante os testes de execução empírica do jogo, foram isolados e corrigidos 4
 4. **Inversão de Render Targets Off-screen e Winding Front-Face**:
    - Em Vulkan, a aplicação de viewport negativo (`height = -h`) em render targets off-screen (RTT) invertia as coordenadas de amostragem UV relativas aos shaders originais do Switch.
    - Adicionada distinção entre alvos de janela swapchain e texturas fora de tela (`WT_VK_OFFSCREEN_VP`), mantendo orientação natural e corrigindo a inversão aparente do winding (`frontFace`) sob viewports negativos.
+
+---
+
+## 6. Mapeamento Empírico do Subsistema de Tempo e Delta Time (`cereza::sdk`)
+
+A análise de fronteira dos call sites de `nn::os::GetSystemTick` e `nn::os::GetSystemTickFrequency` em `main` (`build_id = a1ce2940d813acaba84073fdcc103d09caf93ded`) identificou a especificação de layout do singleton `FrameClock` / `TimeManager`:
+
+| Símbolo / Campo | Offset em `main` | Tipo | Descrição Abstrata |
+|---|---|---|---|
+| `time_manager_obj` | `0x1db5750` | struct | Instância singleton em `.bss` inicializada em `0x146ed9c` e atualizada por frame em `0x146f1b4` |
+| `last_tick` | `+0x108` (`0x1db5858`) | `u64` | Último timestamp lido via `nn::os::GetSystemTick()` |
+| `frame_step` | `+0x110` (`0x1db5860`) | `f32` | Multiplicador de passo nominal (`1.0f` = 1 frame a 60 Hz; `delta_s = frame_step * (target_period_ms / 1000.0f)`) |
+| `owed_step` | `+0x114` (`0x1db5864`) | `f32` | Acumulador fracionário para passos fixos |
+| `accum_ms` | `+0x118` (`0x1db5868`) | `f32` | Milissegundos acumulados na janela de medição |
+| `target_period_ms` | `+0x11c` (`0x1db586c`) | `f32` | Período alvo configurado (padrão `1000.0f / 60.0f`) |
+| `measured_ms` | `+0x120` (`0x1db5870`) | `f32` | Duração real medida do último frame em milissegundos |
+| `sample_count` | `+0x124` (`0x1db5874`) | `u32` | Contador de amostras do ciclo atual |
+| `elapsed_seconds` | `+0x184` (`0x1db58d4`) | `f32` | Tempo acumulado de simulação em segundos |
+| `main_tick_count` | `+0x1a0` (`0x1db58f0`) | `u32` | Contador de iterações do loop principal |
+| `clock_override` | `0x1d5bbd8` | `f32` | Override global em `.data` (`-1.0f` desativado; `>= 0.0f` sobrepõe `frame_step`) |
+| `tick_frequency` | `0x50ccae8` | `u64` | Frequência do sistema armazenada de `nn::os::GetSystemTickFrequency()` |
+
+Esses offsets estão encapsulados exclusivamente em `src/sdk/offsets.hpp`, `src/sdk/time.cpp` e `SDK/symbols.toml` (via `tools/qa/extract_symbols.py`), mantendo os headers públicos em `SDK/` livres de ponteiros brutos.

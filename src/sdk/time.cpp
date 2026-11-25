@@ -1,7 +1,40 @@
 #include "../../SDK/core/time.hpp"
+#include "../../SDK/core/memory.hpp"
 #include "offsets.hpp"
+#include <cmath>
 
 namespace cereza::sdk {
+
+namespace {
+
+f32 compute_effective_delta(f32 frame_step, f32 target_period_ms) noexcept {
+    if (!std::isfinite(frame_step) || frame_step < 0.0f) {
+        return 1.0f / internal::TIME_NOMINAL_FPS;
+    }
+    if (std::isfinite(target_period_ms) && target_period_ms > 0.0f) {
+        return frame_step * (target_period_ms / 1000.0f);
+    }
+    return frame_step / internal::TIME_NOMINAL_FPS;
+}
+
+DrawFrameRateType infer_draw_rate(f32 target_period_ms) noexcept {
+    if (!std::isfinite(target_period_ms) || target_period_ms <= 0.0f) {
+        return DrawFrameRateType::DYNAMIC;
+    }
+    const f32 hz = 1000.0f / target_period_ms;
+    if (std::fabs(hz - 30.0f) < 1.5f) {
+        return DrawFrameRateType::FPS_30;
+    }
+    if (std::fabs(hz - 60.0f) < 2.0f) {
+        return DrawFrameRateType::FPS_60;
+    }
+    if (std::fabs(hz - 120.0f) < 4.0f) {
+        return DrawFrameRateType::FPS_120;
+    }
+    return DrawFrameRateType::DYNAMIC;
+}
+
+} // namespace
 
 f32 get_target_fps(DrawFrameRateType type) noexcept {
     switch (type) {
@@ -18,7 +51,7 @@ f32 compute_delta_time(DrawFrameRateType type, f32 scale) noexcept {
     if (target > 0.0f) {
         return (1.0f / target) * scale;
     }
-    return (1.0f / 60.0f) * scale;
+    return (1.0f / internal::TIME_NOMINAL_FPS) * scale;
 }
 
 void step_time(TimeState& state, f32 measured_dt) noexcept {
@@ -40,6 +73,109 @@ void set_target_draw_rate(TimeState& state, DrawFrameRateType rate) noexcept {
 
 bool is_variable_rate(DrawFrameRateType type) noexcept {
     return type == DrawFrameRateType::DYNAMIC;
+}
+
+u64 get_time_manager_vaddr() noexcept {
+    return internal::GUEST_MAIN_MODULE_BASE + internal::TIME_MANAGER_OFFSET;
+}
+
+u64 get_clock_override_vaddr() noexcept {
+    return internal::GUEST_MAIN_MODULE_BASE + internal::TIME_CLOCK_OVERRIDE_OFFSET;
+}
+
+u64 get_tick_freq_vaddr() noexcept {
+    return internal::GUEST_MAIN_MODULE_BASE + internal::TIME_TICK_FREQ_OFFSET;
+}
+
+GuestTimeSnapshot read_game_time() noexcept {
+    GuestTimeSnapshot snap{};
+    const u64 mgr = get_time_manager_vaddr();
+
+    f32 step = 0.0f;
+    if (!read_guest_f32(mgr + internal::TIME_FRAME_STEP_OFF, step)) {
+        return snap;
+    }
+    snap.frame_step = step;
+
+    f32 period_ms = 1000.0f / internal::TIME_NOMINAL_FPS;
+    if (read_guest_f32(mgr + internal::TIME_TARGET_PERIOD_MS_OFF, period_ms)) {
+        snap.target_period_ms = period_ms;
+    }
+
+    snap.delta_seconds = compute_effective_delta(snap.frame_step, snap.target_period_ms);
+
+    f32 measured_ms = 0.0f;
+    if (read_guest_f32(mgr + internal::TIME_MEASURED_MS_OFF, measured_ms)
+        && std::isfinite(measured_ms) && measured_ms > 0.0f) {
+        snap.measured_ms = measured_ms;
+        snap.measured_delta_seconds = measured_ms / 1000.0f;
+    } else {
+        snap.measured_ms = snap.delta_seconds * 1000.0f;
+        snap.measured_delta_seconds = snap.delta_seconds;
+    }
+
+    (void)read_guest_u64(mgr + internal::TIME_LAST_TICK_OFF, snap.last_tick);
+    (void)read_guest_f32(mgr + internal::TIME_OWED_STEP_OFF, snap.owed_step);
+    (void)read_guest_f32(mgr + internal::TIME_ACCUM_MS_OFF, snap.accum_ms);
+    (void)read_guest_u32(mgr + internal::TIME_SAMPLE_COUNT_OFF, snap.sample_count);
+    (void)read_guest_f32(mgr + internal::TIME_ELAPSED_SECONDS_OFF, snap.elapsed_seconds);
+    (void)read_guest_u32(mgr + internal::TIME_MAIN_TICK_COUNT_OFF, snap.main_tick_count);
+    (void)read_guest_f32(get_clock_override_vaddr(), snap.clock_override);
+    (void)read_guest_u64(get_tick_freq_vaddr(), snap.tick_frequency);
+
+    snap.valid = true;
+    return snap;
+}
+
+bool read_game_delta_time(f32& out_delta_seconds) noexcept {
+    const u64 mgr = get_time_manager_vaddr();
+    f32 step = 0.0f;
+    if (!read_guest_f32(mgr + internal::TIME_FRAME_STEP_OFF, step)) {
+        return false;
+    }
+    if (!std::isfinite(step) || step < 0.0f) {
+        return false;
+    }
+    f32 period_ms = 1000.0f / internal::TIME_NOMINAL_FPS;
+    (void)read_guest_f32(mgr + internal::TIME_TARGET_PERIOD_MS_OFF, period_ms);
+    out_delta_seconds = compute_effective_delta(step, period_ms);
+    return true;
+}
+
+bool read_measured_delta_time(f32& out_delta_seconds) noexcept {
+    const u64 mgr = get_time_manager_vaddr();
+    f32 measured_ms = 0.0f;
+    if (!read_guest_f32(mgr + internal::TIME_MEASURED_MS_OFF, measured_ms)) {
+        return false;
+    }
+    if (!std::isfinite(measured_ms) || measured_ms <= 0.0f) {
+        return false;
+    }
+    out_delta_seconds = measured_ms / 1000.0f;
+    return true;
+}
+
+bool set_game_clock_override(f32 step_multiplier) noexcept {
+    if (!std::isfinite(step_multiplier)) {
+        return false;
+    }
+    return write_guest_f32(get_clock_override_vaddr(), step_multiplier);
+}
+
+bool sync_time_state_from_game(TimeState& state) noexcept {
+    const GuestTimeSnapshot snap = read_game_time();
+    if (!snap.valid) {
+        return false;
+    }
+    state.delta_time = snap.delta_seconds;
+    state.unscaled_delta = snap.measured_delta_seconds;
+    state.draw_rate = infer_draw_rate(snap.target_period_ms);
+    if (snap.main_tick_count > 0) {
+        state.frame_count = static_cast<u64>(snap.main_tick_count);
+    } else {
+        state.frame_count++;
+    }
+    return true;
 }
 
 } // namespace cereza::sdk

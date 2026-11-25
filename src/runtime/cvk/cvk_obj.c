@@ -76,7 +76,6 @@ static void spool_register(Ctx *c) {                     /* (pool, id, sampler o
     p->vk[id] = cvk_sampler((const NvnVkSamplerParams *)(uintptr_t)A2);
 }
 
-/* ---- queue */
 static void queue_initialize(Ctx *c) { nvn_hnew(A0, CVK_K_QUEUE, 8); RET(1); }
 
 static void queue_submit(Ctx *c) {                       /* (queue, count, const NVNcommandHandle *) */
@@ -108,7 +107,6 @@ static void queue_present(Ctx *c) {                      /* (queue, window, text
     display_present_done(0);
 }
 
-/* ---- window */
 static void winb_defaults(Ctx *c) { memset((void *)(uintptr_t)A0, 0, 0x40); }
 
 static void winb_textures(Ctx *c) {                      /* (builder, count, NVNtexture *const *) */
@@ -160,10 +158,9 @@ static void win_get_crop(Ctx *c) {
 static void sync_initialize(Ctx *c) { nvn_hnew(A0, CVK_K_SYNC, 8); RET(1); }
 static void sync_wait(Ctx *c) {
     if (A0 && A0 == g_window_sync) display_wait_refresh();
-    RET(0);                                              /* NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED */
+    RET(0);
 }
 
-/* ---- programs: the stages are read here and made into modules by the shader workers */
 static void prog_initialize(Ctx *c) { nvn_hnew(A0, CVK_K_PROG, sizeof(CvkProgram)); RET(1); }
 
 static void prog_set(Ctx *c, uint64_t stride) {          /* (program, count, NVNshaderData *) */

@@ -35,7 +35,6 @@
 #define RET(v) (c->x[0] = (uint64_t)(v))
 #define P64(p) ((uint64_t)(uintptr_t)(p))
 
-/* nncxxrt.c */
 uint64_t cxxrt_call(Ctx *c, uint64_t addr, uint64_t a0, uint64_t a1, uint64_t a2);
 void cxxrt_guest_delete(Ctx *c, uint64_t p);
 uint64_t cxxrt_allocate_exception(size_t size);
@@ -45,7 +44,6 @@ void cxxrt_throw_report(Ctx *c, const char *how, uint64_t obj, uint64_t type);
 uint64_t cxxrt_refstring_new(const char *s, size_t n);
 uint64_t cxxrt_ti_logic_error(void);
 uint64_t cxxrt_class_ti_vptr(int kind);
-/* libcxx.c */
 void cxx_string_init(Ctx *c, uint64_t str, const char *p, size_t n);
 
 /* a short std::string (at most 22 characters) written in place: no allocation */
@@ -185,7 +183,7 @@ static void locale_use_facet(Ctx *c) {                  /* const facet *locale::
  *   [sdk 0x46be38] ostream::sentry::~sentry: if rdbuf && state == good && (flags & unitbuf) && !uncaught_exception():
  *       rdbuf->pubsync() == -1 -> setstate(badbit).
  * The vptr written is the SDK image's own vtable (mapped by sdklift_rt.c), as on the console. */
-uint64_t sdk_symbol(const char *name);                    /* sdklift_rt.c */
+uint64_t sdk_symbol(const char *name);
 static uint64_t g_vt_ostream[10], g_vt_istream[10], g_ti_ostream[2], g_ti_istream[2];
 static void call_handler(Ctx *c, const char *name) {
     ImportFn f = import_lookup(name);

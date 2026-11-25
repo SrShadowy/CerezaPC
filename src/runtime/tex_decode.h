@@ -51,7 +51,6 @@
 extern "C" {
 #endif
 
-/* ---------------------------------------------------------------- NVN enums (public nvn.h values) */
 enum {
     TEX_TARGET_1D = 0, TEX_TARGET_2D = 1, TEX_TARGET_3D = 2, TEX_TARGET_1D_ARRAY = 3, TEX_TARGET_2D_ARRAY = 4,
     TEX_TARGET_2D_MS = 5, TEX_TARGET_2D_MS_ARRAY = 6, TEX_TARGET_RECTANGLE = 7, TEX_TARGET_CUBEMAP = 8,
@@ -112,7 +111,6 @@ typedef struct TexFormat {
 /* Format description, or NULL if the value is not a known NVN format. */
 const TexFormat *tex_format(int nvn_format);
 
-/* ---------------------------------------------------------------- block-linear layout */
 #define TEX_MAX_LEVELS 16
 
 typedef struct TexLayout {
@@ -205,7 +203,6 @@ int tex_convert_rgba8(int nvn_format, const void *src, int w, int h, uint8_t *ds
 void tex_encode_bc3(const uint8_t *rgba, int w, int h, uint8_t *dst);
 void tex_encode_bc7(const uint8_t *rgba, int w, int h, uint8_t *dst);      /* #54: mode 6 only, the same blocks */
 
-/* ---------------------------------------------------------------- helpers */
 float tex_half_to_float(uint16_t h);
 uint16_t tex_float_to_half(float f);
 /* PNG (RGBA8, stored deflate blocks, no compression). Returns 0 or -1. */

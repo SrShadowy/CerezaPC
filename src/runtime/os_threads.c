@@ -27,18 +27,18 @@ typedef struct Obj {
     struct Obj *next;
     CRITICAL_SECTION cs;
     CONDITION_VARIABLE cv;
-    int signaled, autoclear;                 /* events */
-    int count, max;                          /* semaphores */
-    uint64_t *buf, cap, len, head;           /* message queues */
-    HANDLE thread;                           /* threads */
+    int signaled, autoclear;
+    int count, max;
+    uint64_t *buf, cap, len, head;
+    HANDLE thread;
     uint64_t fn, arg, stack, stack_size, name;
     int priority, finished;
-    void *fiber;                             /* fibers */
+    void *fiber;
     uint64_t tp;                             /* fibers: thread block (tpidr) of the host thread that runs the fiber now */
     int ideal_core, core_set;                /* threads: nn::os ideal core and affinity mask as the game set them */
     uint64_t core_mask;
-    uint64_t target, user;                   /* multi-wait holders */
-    struct Obj *holders[64];                 /* multi-wait */
+    uint64_t target, user;
+    struct Obj *holders[64];
     int holder_count;
 } Obj;
 
@@ -69,7 +69,7 @@ static Obj *obj(uint64_t key) {
         InitializeCriticalSection(&o->cs);
         InitializeConditionVariable(&o->cv);
         o->next = g_table[h];
-        InterlockedExchangePointer((void *volatile *)&g_table[h], o);      /* published complete */
+        InterlockedExchangePointer((void *volatile *)&g_table[h], o);
     }
     ReleaseSRWLockExclusive(&g_table_lock);
     return o;
@@ -195,7 +195,6 @@ static int host_priority(int prio) {
     return THREAD_PRIORITY_LOWEST;
 }
 
-/* ---------------------------------------------------------------- threads */
 static _Thread_local uint64_t t_thread;          /* guest ThreadType* of the running thread */
 static _Thread_local uint64_t t_tls[64];
 static uint64_t g_tls_dtor[64];                       /* guest destructor of each slot, 0 = none */
@@ -400,12 +399,11 @@ static void tls_run_destructors(Ctx *c) {
 static void os_GetTlsValue(Ctx *c) { RET(t_tls[A0 & 63]); }
 static void os_SetTlsValue(Ctx *c) { t_tls[A0 & 63] = A1; }
 
-/* ---------------------------------------------------------------- mutexes */
 static void mtx_init(Ctx *c) { (void)obj(A0); }
 /* Round 17, MEASUREMENT (WT_MUTEXSTAT=1; nothing runs without it): calls of the libc++ / nn::os mutex lock import, the
  * time in the table look-up and in the lock itself, and how many calls found the mutex taken, for the thread that
  * queues the presents (the game's main thread) and for all other threads; a line every 200,000 calls of the main thread. */
-unsigned long nvn_front_present_tid(void);                 /* nvn_gl.c */
+unsigned long nvn_front_present_tid(void);
 static int g_mstat = -1;
 static volatile LONG64 g_ms_calls[2], g_ms_look[2], g_ms_enter[2], g_ms_cont[2], g_ms_cont_tk[2];
 static void mtx_lock_stat(Ctx *c) {
@@ -448,7 +446,6 @@ DWORD os_mutex_owner(uint64_t key) { return key ? (DWORD)(uintptr_t)obj(key)->cs
 static void pmtx_lock(Ctx *c) { EnterCriticalSection(&obj(A0)->cs); RET(0); }
 static void pmtx_unlock(Ctx *c) { LeaveCriticalSection(&obj(A0)->cs); RET(0); }
 
-/* ---------------------------------------------------------------- events (Event, LightEvent, SystemEvent) */
 /* nn::os::EventClearMode: 0 = ManualClear, 1 = AutoClear */
 static void ev_init(Ctx *c) { obj_reset(A0); Obj *o = obj(A0); o->signaled = (int)(A1 & 1); o->autoclear = A2 == 1; }
 static void ev_signal(Ctx *c) {
@@ -483,14 +480,12 @@ static void ev_wait(Ctx *c) { L1O("event wait >", A0); ev_wait_ms(obj(A0), INFIN
 static void ev_trywait(Ctx *c) { RET(ev_wait_ms(obj(A0), 0)); }
 static void ev_timedwait(Ctx *c) { uint64_t k_ = A0; L1O("event timedwait >", k_); RET(ev_wait_ms(obj(A0), ns_to_ms((int64_t)A1))); L1O("event timedwait <", k_); }
 
-/* ---------------------------------------------------------------- condition variables */
 static void cv_wait(Ctx *c) { uint64_t k_ = A0; L1O("cv wait >", k_); SleepConditionVariableCS(&obj(A0)->cv, &obj(A1)->cs, INFINITE); L1O("cv wait <", k_); }
 static void cv_signal(Ctx *c) { L1O("cv SIGNAL", A0); WakeConditionVariable(&obj(A0)->cv); }
 static void cv_broadcast(Ctx *c) { L1O("cv BROADCAST", A0); WakeAllConditionVariable(&obj(A0)->cv); }
 /* [witchtime] program 1 (the picture book): nn::os::ConditionVariableStatus, 0 timed out, 1 woken */
 static void cv_timedwait(Ctx *c) { RET(SleepConditionVariableCS(&obj(A0)->cv, &obj(A1)->cs, ns_to_ms((int64_t)A2)) ? 1 : 0); }
 
-/* ---------------------------------------------------------------- semaphores */
 static void sem_init(Ctx *c) { obj_reset(A0); Obj *o = obj(A0); o->count = (int)A1; o->max = (int)A2; }
 static void sem_acquire(Ctx *c) {
     L1O("semaphore acquire", A0);
@@ -522,7 +517,6 @@ static void sem_release_n(Ctx *c) {
 }
 
 
-/* ---------------------------------------------------------------- multi-wait (polling implementation) */
 static void mw_init(Ctx *c) { obj_reset(A0); }
 static void mw_holder_init(Ctx *c) { Obj *h = obj(A0); h->target = A1; h->user = 0; }
 static void mw_link(Ctx *c) { Obj *m = obj(A0); if (m->holder_count < 64) m->holders[m->holder_count++] = obj(A1); }
@@ -547,7 +541,6 @@ static uint64_t mw_poll(Obj *m) {
 static void mw_waitany(Ctx *c) { Obj *m = obj(A0); uint64_t r; while (!(r = mw_poll(m))) Sleep(1); RET(r); }
 static void mw_trywaitany(Ctx *c) { RET(mw_poll(obj(A0))); }
 
-/* ---------------------------------------------------------------- fibers */
 static void CALLBACK fiber_main(void *arg) {
     Obj *o = arg;
     Ctx *c = new_ctx(o->stack + o->stack_size);
@@ -588,7 +581,6 @@ static void fib_switch(Ctx *c) {
 static void fib_current(Ctx *c) { RET(t_fiber); }
 static void fib_finalize(Ctx *c) { Obj *o = obj(A0); if (o->fiber) { DeleteFiber(o->fiber); o->fiber = NULL; } }
 
-/* ---------------------------------------------------------------- misc */
 static void os_ConvertToTimeSpan(Ctx *c) { RET((uint64_t)((double)(int64_t)A0 * 1e9 / (double)TICK_HZ)); }
 /* The console fills the buffer from a generator seeded with kernel entropy: unpredictable bytes. Same here, from the
  * system generator (RtlGenRandom). */

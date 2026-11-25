@@ -17,6 +17,13 @@ camera_xrefs = ['0x1afcd0', '0x240944']
 draw_fps_type_str = 0x19d5572
 motion_fps_type_str = 0x19c59ff
 fps_config_fn = 0x13f3810
+frame_clock_update_fn = 0x146f1b4
+time_manager_obj = 0x1db5750
+frame_step_addr = 0x1db5860
+target_period_ms_addr = 0x1db586c
+measured_ms_addr = 0x1db5870
+clock_override_addr = 0x1d5bbd8
+tick_freq_addr = 0x50ccae8
 
 [sdk.gameplay]
 cereza_controller_str = 0x19bb832

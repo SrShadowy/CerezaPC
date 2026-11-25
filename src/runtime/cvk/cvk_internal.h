@@ -35,10 +35,10 @@ typedef struct {
     VkPhysicalDeviceProperties props;
     VkPhysicalDeviceMemoryProperties memp;
     VkCommandPool pool;
-    VkCommandBuffer xcmd;           /* command list replay (cvk_exec.c) */
+    VkCommandBuffer xcmd;
     VkFence xfence;
     pthread_mutex_t lock;           /* one submit / present at a time */
-    VkSurfaceKHR surface;           /* swapchain (cvk_swap.c) */
+    VkSurfaceKHR surface;
     VkSwapchainKHR swapchain;
     VkFormat sc_format;
     VkExtent2D sc_extent;
@@ -81,17 +81,15 @@ typedef struct {
 enum { CVK_OP_CALL = 1, CVK_OP_SET_RTS, CVK_OP_CLEAR_COLOR, CVK_OP_CLEAR_DS, CVK_OP_PENDING, CVK_OP_SET, CVK_OP_DEFER,
        CVK_OP_DRAW, CVK_OP_UBO_UPDATE, CVK_OP_BARRIER, CVK_OP_DISPATCH, CVK_OP_XFER };
 
-/* cvk_device.c / cvk_swap.c */
 int cvk_device_init(SDL_Window *window);
 uint32_t cvk_memory_type(uint32_t bits, VkMemoryPropertyFlags want);
 int cvk_swap_init(void);
 void cvk_swap_present(CvkTex *t);
+int cvk_diag_read_window(CvkTex *t, uint8_t **bgra, int *w, int *h);   /* cvk_diag.c: the window texture as BGRA pixels, malloc'd (the caller frees); 1 = read */
 int cvk_swap_present_menu(void);                       /* the PC menu alone, the game being held */
-/* cvk_fmt.c */
 VkFormat cvk_vkformat(int nvn_format);
 VkImageAspectFlags cvk_aspect(VkFormat f);
 VkFormat cvk_vertex_format(int nvn_format, int *kind);     /* kind: 0 float, 1 uint, 2 sint */
-/* cvk_obj.c / cvk_cmd.c / cvk_exec.c / cvk_diag.c */
 ImportFn cvk_pick_obj(const char *name);
 int cvk_depth_mode(void);                                  /* nvnDeviceSetDepthMode: 0 near is -w, 1 near is 0 */
 uint64_t cvk_device_guest(void);                           /* the game's NVNdevice */

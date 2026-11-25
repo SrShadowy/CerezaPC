@@ -1,45 +1,24 @@
 """Gerenciamento de configurações (gráficos e controles) para o CerezaPC."""
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from pathlib import Path
 import configparser
 import shutil
+from typing import Dict
 
 from .logger import get_logger
+from .options_schema import BY_KEY, LEGACY_KEYS, OPTIONS, PROFILE, UNSUPPORTED_OFF, launcher_options
 
 log = get_logger("Config")
 
 
 @dataclass
 class GraphicsConfig:
-    """Configurações gráficas e do backend Vulkan 1.3."""
-    window_mode: str = "borderless"
-    vsync: bool = True
-    target_fps: str = "60"
-    resolution_scale: str = "1.0"
-    vram_profile: str = "auto"
-    anisotropic_filtering: str = "16"
+    """Valores das opções gráficas por chave do esquema (core/options_schema.py); 'size' é 'LxA' e 'profile' é do launcher."""
+    values: Dict[str, str] = field(default_factory=dict)
 
-    @classmethod
-    def from_dict(cls, data: dict) -> "GraphicsConfig":
-        vsync_val = data.get("vsync", "true")
-        if isinstance(vsync_val, str):
-            vsync_bool = vsync_val.strip().lower() in ("true", "1", "yes", "on", "clock", "display", "auto")
-        else:
-            vsync_bool = bool(vsync_val)
-
-        return cls(
-            window_mode=str(data.get("window", data.get("window_mode", "borderless"))),
-            vsync=vsync_bool,
-            target_fps=str(data.get("frame_rate", data.get("target_fps", "60"))),
-            resolution_scale=str(data.get("resolution_scale", "1.0")),
-            vram_profile=str(data.get("profile", data.get("vram_profile", "auto"))),
-            anisotropic_filtering=str(data.get("anisotropic_filtering", "16")),
-        )
-
-    def to_dict(self) -> dict:
-        d = asdict(self)
-        d["vsync"] = "true" if self.vsync else "false"
-        return d
+    def get(self, key: str) -> str:
+        opt = BY_KEY.get(key) or (PROFILE if key == "profile" else None)
+        return self.values.get(key, opt.default if opt else "")
 
 
 @dataclass
@@ -114,72 +93,76 @@ class ConfigManager:
             shutil.copy2(ctrl_ex, self.controllers_file)
             log.info(f"Criado arquivo de controles inicial: {self.controllers_file}")
 
-    def load_graphics(self) -> GraphicsConfig:
-        """Lê graphics.ini (suporta formato chave=valor plano e INI padrão)."""
-        raw = GraphicsConfig().to_dict()
+    @staticmethod
+    def _normalize(raw: str, choices) -> str:
+        """O valor do arquivo como uma das opções (1 = 1.0); se nenhuma servir, o texto como está."""
+        values = [c.value for c in choices]
+        if raw in values:
+            return raw
+        try:
+            for v in values:
+                if abs(float(raw) - float(v)) < 1e-6:
+                    return v
+        except ValueError:
+            pass
+        return raw
+
+    def _read_ini(self) -> Dict[str, str]:
+        raw: Dict[str, str] = {}
         if not self.graphics_file.exists():
-            log.warning("graphics.ini não encontrado. Usando perfil padrão.")
-            return GraphicsConfig.from_dict(raw)
-
-        text = self.graphics_file.read_text(encoding="utf-8", errors="replace")
-        for line in text.splitlines():
+            return raw
+        for line in self.graphics_file.read_text(encoding="utf-8", errors="replace").splitlines():
             line = line.strip()
-            if not line or line.startswith((";", "#")):
+            if not line or line.startswith((";", "#")) or "=" not in line:
                 continue
-            if "=" in line:
-                k, v = line.split("=", 1)
-                k = k.strip().lower()
-                v = v.split(";")[0].split("#")[0].strip()
-                raw[k] = v
+            k, v = line.split("=", 1)
+            raw[k.strip().lower()] = v.split(";")[0].split("#")[0].strip()
+        return raw
 
-        cfg = GraphicsConfig.from_dict(raw)
-        log.debug(f"Configurações gráficas carregadas: res={cfg.resolution_scale}, vram={cfg.vram_profile}, fps={cfg.target_fps}")
-        return cfg
+    def load_graphics(self) -> GraphicsConfig:
+        """Lê graphics.ini: o valor de cada opção do esquema (o que falta fica no padrão do jogo)."""
+        if not self.graphics_file.exists():
+            log.warning("graphics.ini não encontrado. Usando os padrões do jogo.")
+        raw = self._read_ini()
+        values: Dict[str, str] = {}
+        for opt in list(OPTIONS) + [PROFILE]:
+            if opt.key == "size":
+                text = f"{raw['width']}x{raw['height']}" if "width" in raw and "height" in raw else opt.default
+            else:
+                text = raw.get(opt.key, opt.default)
+            values[opt.key] = self._normalize(text, opt.choices)
+            if opt.key == "profile" and values[opt.key] not in [c.value for c in opt.choices]:
+                values[opt.key] = opt.default                 # o jogo só conhece 'low'; o resto vale como personalizado
+        log.debug(f"Configurações gráficas carregadas de {self.graphics_file}")
+        return GraphicsConfig(values)
 
     def save_graphics(self, config: GraphicsConfig) -> None:
-        """Salva configurações preservando estrutura e comentários do motor."""
-        log.info(f"Salvando configurações gráficas: Modo={config.window_mode}, Res={config.resolution_scale}, V-Sync={config.vsync}, VRAM={config.vram_profile}")
-        key_map = {
-            "window": config.window_mode,
-            "window_mode": config.window_mode,
-            "vsync": "clock" if config.vsync else "off",
-            "resolution_scale": config.resolution_scale,
-            "frame_rate": config.target_fps,
-            "target_fps": config.target_fps,
-            "profile": "low" if config.vram_profile == "low_vram" else config.vram_profile,
-            "vram_profile": config.vram_profile,
-        }
+        """Grava as opções do launcher no graphics.ini, preservando comentários e as outras chaves do jogo."""
+        updates: Dict[str, str] = {}
+        for opt in launcher_options("display") + launcher_options("graphics") + [PROFILE]:
+            value = config.get(opt.key)
+            if opt.key == "size" and "x" in value:
+                updates["width"], updates["height"] = value.split("x", 1)
+            else:
+                updates[opt.key] = value
+        log.info("Salvando configurações gráficas: " + ", ".join(f"{k}={v}" for k, v in updates.items()))
 
-        if self.graphics_file.exists():
-            lines = self.graphics_file.read_text(encoding="utf-8").splitlines()
-            updated_lines = []
-            found_keys = set()
-
-            for line in lines:
-                sline = line.strip()
-                if not sline.startswith((";", "#")) and "=" in sline:
-                    k, _ = sline.split("=", 1)
-                    k_clean = k.strip().lower()
-                    if k_clean in key_map:
-                        updated_lines.append(f"{k_clean} = {key_map[k_clean]}")
-                        found_keys.add(k_clean)
-                        continue
-                updated_lines.append(line)
-
-            for target_k in ["window", "resolution_scale", "vsync"]:
-                if target_k not in found_keys and target_k in key_map:
-                    updated_lines.append(f"{target_k} = {key_map[target_k]}")
-
-            self.graphics_file.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
-        else:
-            content = (
-                f"window = {config.window_mode}\n"
-                f"resolution_scale = {config.resolution_scale}\n"
-                f"vsync = {'clock' if config.vsync else 'off'}\n"
-                f"frame_rate = {config.target_fps}\n"
-                f"profile = {key_map['profile']}\n"
-            )
-            self.graphics_file.write_text(content, encoding="utf-8")
+        lines = self.graphics_file.read_text(encoding="utf-8").splitlines() if self.graphics_file.exists() else []
+        out, done = [], set()
+        for line in lines:
+            sline = line.strip()
+            key = sline.split("=", 1)[0].strip().lower() if "=" in sline and not sline.startswith((";", "#")) else None
+            if key in LEGACY_KEYS:
+                continue                                        # lixo de versões antigas do launcher
+            if key in updates:
+                out.append(f"{key} = {updates[key]}")
+                done.add(key)
+            elif key in UNSUPPORTED_OFF and sline.split("=", 1)[1].split(";")[0].strip().lower() != UNSUPPORTED_OFF[key]:
+                out.append(f"{key} = {UNSUPPORTED_OFF[key]}")   # o motor ainda não tem: desligado
+            else:
+                out.append(line)
+        out += [f"{k} = {v}" for k, v in updates.items() if k not in done]
+        self.graphics_file.write_text("\n".join(out) + "\n", encoding="utf-8")
         log.debug(f"Arquivo graphics.ini atualizado com sucesso em {self.graphics_file}")
 
     def load_controllers(self) -> ControlsConfig:

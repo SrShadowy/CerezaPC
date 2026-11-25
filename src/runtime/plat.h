@@ -44,7 +44,6 @@ static inline int plat_protect(void *p, size_t size, int prot) {
 #include <strings.h>
 #include <wchar.h>
 
-/* ---------------------------------------------------------------- Win32 types and constants the runtime uses */
 typedef int32_t LONG, BOOL, INT;
 typedef int64_t LONG64, LONGLONG, INT64, INT_PTR, LONG_PTR;
 typedef uint64_t ULONG64;

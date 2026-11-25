@@ -60,7 +60,7 @@ static void speed_init(void) {
     if (g_lockstep) printf("display: WT_SPEED=%s: %s, one refresh per presented frame\n", e, g_speed > 0 ? "paced at n x 60 Hz" : "uncapped");
 }
 
-int oe_exit_request(void);                            /* nnmisc.c */
+int oe_exit_request(void);
 
 /* Session 14, game thread, BEFORE the present job goes to the render thread (Vulkan only; OpenGL keeps the path above):
  * the refresh that shows this frame, by the same rule as frame_queued, and whether the present is held for it. A frame

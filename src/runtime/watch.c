@@ -18,7 +18,7 @@
 #include "runtime.h"
 #include "hostrt.h"
 
-Ctx *current_guest_ctx(void);                            /* hostrt.c */
+Ctx *current_guest_ctx(void);
 
 static uint64_t g_addr;
 static int g_len = 8;

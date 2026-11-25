@@ -24,7 +24,6 @@ static void log_call(Ctx *c) {
                      (unsigned long long)c->x[0], (unsigned long long)c->x[1], (unsigned long long)c->x[2],
                      (unsigned long long)c->x[3], (unsigned long long)c->x[30] - 4);
 }
-/* An entry point with no implementation. */
 static int missing_warn_only(void) {
     static int mode = -1;
     if (mode < 0) { const char *e = getenv("WT_NVN_MISSING"); mode = e && !strcmp(e, "warn"); }

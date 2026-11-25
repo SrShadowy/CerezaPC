@@ -22,7 +22,7 @@
 #include "prompt_art.h"
 #include "tex_decode.h"
 
-int nnpad_mouse_cfg(float *sens, int *invert);           /* nnpad_sdl.c */
+int nnpad_mouse_cfg(float *sens, int *invert);
 void prompts_tick(void);
 
 #define FMT_ASTC4 0x79
@@ -71,7 +71,6 @@ static void keys(uint8_t *s, const int *idx, int n) {
     keycap(s, t);
 }
 
-/* ---- one block */
 static void put(uint8_t *b, int pos, int n, unsigned v) {
     for (int i = 0; i < n; i++) if (v >> i & 1) b[(pos + i) / 8] |= (uint8_t)(1 << ((pos + i) & 7));
 }

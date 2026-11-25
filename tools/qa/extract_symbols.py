@@ -61,28 +61,78 @@ def extract_symbols(elf_path: Path) -> dict:
     # Mapeamento dos call sites por ADRP + ADD
     text_data = raw[TEXT_OFFSET : TEXT_OFFSET + text_seg_len]
 
+    def decode_adrp_pair(pc):
+        ins1, ins2 = struct.unpack_from("<II", text_data, pc)
+        if (ins1 & 0x9F000000) != 0x90000000:
+            return None
+        rd1 = ins1 & 0x1F
+        immhi = (ins1 >> 5) & 0x7FFFF
+        immlo = (ins1 >> 29) & 0x3
+        imm = (immhi << 2) | immlo
+        if imm & (1 << 20):
+            imm -= (1 << 21)
+        page = (pc & ~0xFFF) + (imm << 12)
+        if (ins2 & 0xFFC00000) == 0x91000000 and ((ins2 >> 5) & 0x1F) == rd1:
+            return page + ((ins2 >> 10) & 0xFFF)
+        if (ins2 & 0x3BC00000) == 0x39400000 and ((ins2 >> 5) & 0x1F) == rd1:
+            size = (ins2 >> 30) & 0x3
+            return page + (((ins2 >> 10) & 0xFFF) << size)
+        return None
+
     def find_xrefs(target_va):
         refs = []
         if target_va == 0:
             return refs
         for i in range(0, len(text_data) - 8, 4):
-            ins1 = struct.unpack_from("<I", text_data, i)[0]
-            if (ins1 & 0x9F000000) == 0x90000000:
-                rd1 = ins1 & 0x1F
-                immhi = (ins1 >> 5) & 0x7FFFF
-                immlo = (ins1 >> 29) & 0x3
-                imm = (immhi << 2) | immlo
-                if imm & (1 << 20):
-                    imm -= (1 << 21)
-                pc = i
-                target_page = (pc & ~0xFFF) + (imm << 12)
-                ins2 = struct.unpack_from("<I", text_data, i + 4)[0]
-                if (ins2 & 0xFFC00000) == 0x91000000:
-                    rn2 = (ins2 >> 5) & 0x1F
-                    imm12 = (ins2 >> 10) & 0xFFF
-                    if rn2 == rd1 and (target_page + imm12) == target_va:
-                        refs.append(pc)
+            resolved = decode_adrp_pair(i)
+            if resolved == target_va:
+                refs.append(i)
         return refs
+
+    def find_bl_callers(target_va):
+        refs = []
+        for i in range(0, len(text_data), 4):
+            ins = struct.unpack_from("<I", text_data, i)[0]
+            if (ins & 0xFC000000) == 0x94000000:
+                imm26 = ins & 0x3FFFFFF
+                if imm26 & (1 << 25):
+                    imm26 -= (1 << 26)
+                if i + (imm26 << 2) == target_va:
+                    refs.append(i)
+        return refs
+
+    # Localização dinâmica do subsistema de tempo via caller de GetSystemTick (PLT 0x1582ef0)
+    frame_clock_update_fn = 0
+    time_manager_obj = 0
+    clock_override_addr = 0
+    tick_freq_addr = 0
+    for bl_pc in find_bl_callers(0x1582EF0):
+        if 0x1400000 <= bl_pc < 0x1500000:
+            for back in range(bl_pc - 4, max(0, bl_pc - 0x60), -4):
+                ins = struct.unpack_from("<I", text_data, back)[0]
+                if ins == 0xD65F03C0:  # RET da função anterior
+                    frame_clock_update_fn = back + 4
+                    break
+            if frame_clock_update_fn:
+                break
+
+    if frame_clock_update_fn:
+        for caller_pc in find_bl_callers(frame_clock_update_fn):
+            for back in range(caller_pc - 8, max(0, caller_pc - 0x20), -4):
+                val = decode_adrp_pair(back)
+                if val and val >= 0x1D66810:
+                    time_manager_obj = val
+                    break
+            if time_manager_obj:
+                break
+        for scan in range(frame_clock_update_fn, min(len(text_data) - 8, frame_clock_update_fn + 0x120), 4):
+            val = decode_adrp_pair(scan)
+            if not val:
+                continue
+            if 0x1BD8000 <= val < 0x1D66810 and clock_override_addr == 0:
+                clock_override_addr = val
+            elif val >= 0x1D66810 and tick_freq_addr == 0:
+                tick_freq_addr = val
 
     return {
         "metadata": {
@@ -101,6 +151,13 @@ def extract_symbols(elf_path: Path) -> dict:
             "draw_fps_type_str": f"0x{draw_fps_va:x}",
             "motion_fps_type_str": f"0x{motion_fps_va:x}",
             "fps_config_fn": f"0x{find_xrefs(draw_fps_va)[0]:x}" if find_xrefs(draw_fps_va) else "0x0",
+            "frame_clock_update_fn": f"0x{frame_clock_update_fn:x}",
+            "time_manager_obj": f"0x{time_manager_obj:x}",
+            "frame_step_addr": f"0x{(time_manager_obj + 0x110) if time_manager_obj else 0:x}",
+            "target_period_ms_addr": f"0x{(time_manager_obj + 0x11c) if time_manager_obj else 0:x}",
+            "measured_ms_addr": f"0x{(time_manager_obj + 0x120) if time_manager_obj else 0:x}",
+            "clock_override_addr": f"0x{clock_override_addr:x}",
+            "tick_freq_addr": f"0x{tick_freq_addr:x}",
         },
         "gameplay": {
             "cereza_controller_str": f"0x{cereza_ctrl_va:x}",
@@ -142,6 +199,13 @@ def write_toml(symbols: dict, out_path: Path):
         f'draw_fps_type_str = {symbols["time"]["draw_fps_type_str"]}',
         f'motion_fps_type_str = {symbols["time"]["motion_fps_type_str"]}',
         f'fps_config_fn = {symbols["time"]["fps_config_fn"]}',
+        f'frame_clock_update_fn = {symbols["time"]["frame_clock_update_fn"]}',
+        f'time_manager_obj = {symbols["time"]["time_manager_obj"]}',
+        f'frame_step_addr = {symbols["time"]["frame_step_addr"]}',
+        f'target_period_ms_addr = {symbols["time"]["target_period_ms_addr"]}',
+        f'measured_ms_addr = {symbols["time"]["measured_ms_addr"]}',
+        f'clock_override_addr = {symbols["time"]["clock_override_addr"]}',
+        f'tick_freq_addr = {symbols["time"]["tick_freq_addr"]}',
         "",
         "[sdk.gameplay]",
         f'cereza_controller_str = {symbols["gameplay"]["cereza_controller_str"]}',
@@ -153,6 +217,20 @@ def write_toml(symbols: dict, out_path: Path):
         "[sdk.graphics]",
         f'graphic_mode_str = {symbols["graphics"]["graphic_mode_str"]}',
         f'graphic_config_fn = {symbols["graphics"]["graphic_config_fn"]}',
+        "nvn_device_init_fn = 0x15555e4",
+        "nvn_program_init_fn = 0x155ea9c",
+        "nvn_shader_validate_fn = 0x155ed98",
+        "renderer_bootstrap_fn = 0xffb430",
+        "pipeline_setup_fn = 0x10450e0",
+        "worker_dispatch_fn = 0x153f890",
+        "",
+        "[sdk.graphics.nvn_pnames]",
+        "anisotropy_max = 0x13",
+        "mipmap_levels_max = 0x14",
+        "shader_code_major_max = 0x2e",
+        "shader_code_major_min = 0x2f",
+        "shader_code_minor_max = 0x30",
+        "shader_code_minor_min = 0x31",
         "",
         "[sdk.storage]",
         f'save_gamedata_str = {symbols["storage"]["save_gamedata_str"]}',

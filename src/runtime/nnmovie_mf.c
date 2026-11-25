@@ -11,7 +11,6 @@
 
 void input_mark(const char *what);
 
-/* ---------------------------------------------------------------- Forward Extractor methods */
 void ext_dtor(Ctx *c);
 void ext_deleting_dtor(Ctx *c);
 void ext_SetDataSource_reader(Ctx *c);
@@ -29,7 +28,6 @@ void ext_GetSampleTime(Ctx *c);
 void ext_GetSampleMetaData(Ctx *c);
 void ext_GetBufferedRange(Ctx *c);
 
-/* ---------------------------------------------------------------- Forward Buffer / MediaData */
 void buf_ctor(Ctx *c);
 void buf_ctor_data(Ctx *c);
 void buf_dtor(Ctx *c);
@@ -44,7 +42,6 @@ void mdata_FindInt32(Ctx *c);
 void mdata_FindInt64(Ctx *c);
 void mdata_FindString(Ctx *c);
 
-/* ---------------------------------------------------------------- vtables and constructors */
 static uint64_t g_ext_vtable[20];
 static uint64_t g_dec_vtable[20];
 static os_mutex_t g_init_lock = OS_MUTEX_INITIALIZER;
@@ -125,7 +122,6 @@ static void decoder_ctor(Ctx *c) {
     wr64(A0 + 8, (uint64_t)(uintptr_t)d);
 }
 
-/* ---------------------------------------------------------------- free functions */
 static void movie_SetAllocator(Ctx *c) {
     g_movie_alloc_fn = A0;
     g_movie_free_fn = A1;
@@ -147,7 +143,6 @@ static void movie_GetThreadPriority(Ctx *c) {
     RET(g_thread_priority);
 }
 
-/* ---------------------------------------------------------------- registration */
 static const ImportDef movie_mf_imports[] = {
     {"_ZN5movie9ExtractorC1ENS_13ContainerTypeENS_9CacheSizeE", extractor_ctor},
     {"_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11DecoderModeEi", decoder_ctor},

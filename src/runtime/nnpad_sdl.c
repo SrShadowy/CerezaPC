@@ -1151,7 +1151,6 @@ int nnpad_selftest(const NnHidHooks *h) {
     { size_t n = 0; char *t = read_file(path, &n); check(t && strstr(t, "[keyboard]") && strstr(t, "layout = auto") && strstr(t, "--pad-map"), "default file is documented (sections, layout, tool hints)"); free(t); }
     check(h->style(0) == 0, "no device: style set 0");
 
-    /* ---- detection and slot of one pad */
     id[0] = vj_make(0, 0x100, 1, 1);
     check(id[0] != 0, "virtual gamepad attached");
     settle();
@@ -1164,7 +1163,6 @@ int nnpad_selftest(const NnHidHooks *h) {
     check(h->led(0) == 1, "player LED pattern for player 1 reported");
     SDL_GUIDToString(SDL_GetJoystickGUIDForID(id[0]), guid0, sizeof guid0);
 
-    /* ---- hot-plug out and in */
     SDL_CloseJoystick(js[0]);
     SDL_DetachVirtualJoystick(id[0]);
     settle();
@@ -1175,7 +1173,6 @@ int nnpad_selftest(const NnHidHooks *h) {
     js[0] = SDL_OpenJoystick(id[0]);
     check(h->style(0) == 1, "replug: back in its old slot (player 1)");
 
-    /* ---- buttons, positional layout */
     {
         static const struct { int sdl, pro; const char *n; } m[] = {
             {SDL_GAMEPAD_BUTTON_EAST, 0, "east -> A"}, {SDL_GAMEPAD_BUTTON_SOUTH, 1, "south -> B"}, {SDL_GAMEPAD_BUTTON_NORTH, 2, "north -> X"}, {SDL_GAMEPAD_BUTTON_WEST, 3, "west -> Y"},
@@ -1199,7 +1196,6 @@ int nnpad_selftest(const NnHidHooks *h) {
         vj_clear(js[0], SDL_GAMEPAD_BUTTON_COUNT, 6);
     }
 
-    /* ---- axes */
     {
         int ok;
         SDL_SetJoystickVirtualAxis(js[0], SDL_GAMEPAD_AXIS_LEFTX, 32767); settle(); h->state(0, &btn, st, &attr);
@@ -1232,7 +1228,6 @@ int nnpad_selftest(const NnHidHooks *h) {
         (void)ok;
     }
 
-    /* ---- rumble, six-axis */
     {
         h->vibrate(0, 0.5f, 0.25f);
         check(g_vj[0].calls > 0 && near_(g_vj[0].lo, 32767, 2) && near_(g_vj[0].hi, 16383, 2), "rumble: the game's low band 0.5 / high band 0.25 reach the pad as 32767 / 16383");
@@ -1313,7 +1308,6 @@ int nnpad_selftest(const NnHidHooks *h) {
         check(btn == 0 && st[0] == 0 && st[1] == 0, "keyboard off again: player 1 is the pad alone");
     }
 
-    /* ---- 8 pads, slot assignment */
     {
         int ok = 1;
         for (int i = 1; i < 8; i++) { id[i] = vj_make(i, 0x100 + i, 1, 0); settle(); js[i] = SDL_OpenJoystick(id[i]); }
@@ -1343,7 +1337,6 @@ int nnpad_selftest(const NnHidHooks *h) {
         check(ok, "pad 6 replugged while player 3 is also free: it returns to ITS slot (player 6), not the first free one");
     }
 
-    /* ---- remap from the ini, layout labels, hot reload */
     {
         char text[4096], g5[40];
         SDL_GUIDToString(SDL_GetJoystickGUIDForID(id[0]), g5, sizeof g5);
@@ -1413,7 +1406,6 @@ int nnpad_selftest(const NnHidHooks *h) {
         }
     }
 
-    /* ---- a joystick SDL has no mapping for */
     {
         SDL_JoystickID fill = vj_make(12, 0x600, 1, 0), rid;
         SDL_Joystick *rj, *fj;
@@ -1451,7 +1443,6 @@ int nnpad_selftest(const NnHidHooks *h) {
         SDL_CloseJoystick(rj); SDL_DetachVirtualJoystick(rid);
     }
 
-    /* ---- clean up */
     for (int i = 0; i < 8; i++) { if (id[i] && js[i]) { SDL_CloseJoystick(js[i]); SDL_DetachVirtualJoystick(id[i]); } }
     settle();
     check(h->style(0) == 0 && h->style(7) == 0, "all pads detached: no player present");

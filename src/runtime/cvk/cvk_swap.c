@@ -171,6 +171,8 @@ static void record_blit(VkCommandBuffer cmd, CvkTex *t, uint32_t idx) {
     sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 }
 
+static CvkTex *g_last_tex;                          /* the game's window texture as last presented: the PC menu's backdrop */
+
 /* One acquire / record / submit / present, with g_cvk.lock held; t == NULL: the PC menu alone (no game picture). */
 static void present_image(CvkTex *t) {
     if (!g_cvk.swapchain && !create_swapchain()) return;
@@ -221,15 +223,24 @@ static void present_image(CvkTex *t) {
 /* Called with g_cvk.lock held (cvk_obj.c queue_present). */
 void cvk_swap_present(CvkTex *t) {
     if (!t || !cvk_tex_image(t)) return;
+    g_last_tex = t;
     present_image(t);
 }
 
 /* The PC menu is open and the game is held, so nothing of the game presents: pcmenu's menu thread asks for the panel
  * alone, about 60 times a second (nvn_front_post_pcmenu). 1 = presented. */
 int cvk_swap_present_menu(void) {
-    if (!g_cvk.swapchain || pcmenu_kind() != 1) return 0;
+    int work = pcmenu_take_work();                  /* first: it frees the menu thread's job slot, or it never posts again */
     pthread_mutex_lock(&g_cvk.lock);
-    present_image(NULL);
+    if ((work & 2) && g_cvk.swapchain) create_swapchain();     /* vsync changed in the menu: the new present mode */
+    if (pcmenu_wants_backdrop()) {                  /* the menu just opened: the game's last picture, for its left side */
+        uint8_t *px = NULL;
+        int w = 0, h = 0, ok = g_last_tex && cvk_tex_image(g_last_tex) && cvk_diag_read_window(g_last_tex, &px, &w, &h);
+        pcmenu_set_backdrop(ok ? px : NULL, w, h);
+        free(px);
+    }
+    int shown = g_cvk.swapchain && pcmenu_kind() == 1;
+    if (shown) present_image(NULL);
     pthread_mutex_unlock(&g_cvk.lock);
-    return 1;
+    return shown;
 }

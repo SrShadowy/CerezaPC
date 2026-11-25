@@ -131,7 +131,6 @@ static int flog(int what) {                       /* WT_FONTLOG=<n>: log the fir
     return g_log > 0 && InterlockedIncrement(&g_counts[what]) <= g_log;
 }
 
-/* ---------------------------------------------------------------- font files */
 static const uint8_t *table(const FontData *f, const char *tag, uint32_t *len) {
     int n = (int)be16(f->dir + 4);
     for (int i = 0; i < n; i++) {
@@ -290,7 +289,6 @@ static FontData *font_data(const uint8_t *data, uint32_t index) {
     return f;
 }
 
-/* ---------------------------------------------------------------- outlines (from GDI, in font units) */
 typedef struct { double x, y; } Pt;
 typedef struct { Pt *p; int n, cap; int *end; int contours, ccap; } Path;       /* flattened contours */
 
@@ -395,7 +393,6 @@ static void glyph_path(FontData *f, uint32_t glyph, const int32_t *m, Path *path
     LeaveCriticalSection(&g_lock);
 }
 
-/* ---------------------------------------------------------------- scan conversion (exact area coverage) */
 static void cover_line(float *acc, int w, int h, double x0, double y0, double x1, double y1) {
     if (y0 == y1) return;
     double dir = 1;
@@ -516,7 +513,6 @@ static void outline_effect(Gray *g, int n, int unfilled) {
     g->hi_y += pad;
 }
 
-/* ---------------------------------------------------------------- engine operations (no guest types) */
 static FontData *current(Engine *e) { return e->current >= 0 ? e->fonts[e->current].fd : NULL; }
 
 static int32_t advance_fixed(const Engine *e, const FontData *f, uint32_t glyph) {      /* 16.16 pixels */
@@ -594,7 +590,6 @@ static int fill_metrics(Engine *e, uint8_t *m) {
 }
 
 #ifndef FONTLL_TEST
-/* ---------------------------------------------------------------- the imported functions */
 #define A0 (c->x[0])
 #define A1 (c->x[1])
 #define A2 (c->x[2])

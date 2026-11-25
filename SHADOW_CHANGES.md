@@ -495,3 +495,32 @@ viewport/face, layout único de textura, write-watch). O Eden fica como referên
   `pcmenu_vk_record` para uma imagem 1280x720 e lê de volta: o menu cobre a janela; a dica (1920x1080) aparece no canto
   sobre o "frame do jogo", e 3 apresentações seguidas reaproveitam a imagem de staging. **Não verificado**: o fluxo completo
   com o jogo aberto (a janela do jogo aberta pelo teste foi mexida em paralelo e as capturas só pegaram o boot).
+- **Reabertura (2ª correção)**: o menu aparecia só na 1ª vez. O `menu_thread` só pede um novo present quando `g_job == 0`, e quem
+  zerava `g_job` era `pcmenu_take_work()`, que o apresentador novo não chamava: depois do 1º pedido o job ficava pendente
+  para sempre (o painel nunca atualizava e, nas reaberturas, nunca mais aparecia, com o jogo pausado). `cvk_swap_present_menu()`
+  agora chama `pcmenu_take_work()` em todo pedido (mostrado ou não) e, com o bit 2 (vsync alterado no menu), recria o swapchain.
+  O bit 4 (escala de resolução) não é aplicado ao vivo: o `cvk` lê a escala uma vez, vale no próximo start.
+- **Verificado**: harness com o `menu_thread` real e um "present" que só conta: antes 1 / 0 / 0 pedidos nas 3 aberturas, depois 25 / 25 / 25.
+
+---
+
+## 17. Menu F1 em páginas (como as Opções do jogo) e opções alinhadas com o que o motor tem
+- **Levantamento** (o que o `cvk` faz hoje): `antialiasing` (off/FXAA/SMAA 1x), `scaling_filter` (10 filtros, incluindo FSR 1 com RCAS)
+  e `sharpness` aplicam ao vivo; janela, vsync, `frame_rate`, `cutscene_fps`, `aspect*`, `hud_area`, `model_lod` funcionam;
+  `resolution_scale` vale no próximo start. **Não existem no cvk**: `upscaler` (FSR 3 / DLSS / FSR 4), `frame_generation*`, `hdr*` e
+  `film_grain`. Essas linhas deixaram de aparecer no menu (ficam na tabela, sem página: `k_tabs` em `pcmenu.c`).
+- **Menu** (`pcmenu.c`): três páginas em lista à esquerda (Display, Graphics, Input) e as linhas da página alinhadas à direita; o
+  foco tem duas zonas, a lista (↑/↓ trocam de página, A ou → entram) e as linhas (↑/↓ escolhem, ←/→ mudam, B/Esc voltam à lista,
+  e da lista fecham). F1 e Start+Select fecham de qualquer lugar. A página Controls rola. Linhas novas: Scaling filter e
+  Anti-aliasing. O mouse escolhe páginas e linhas. Linhas pálidas enquanto o foco está na lista, como na tela do jogo.
+- **Fundo semi-transparente**: ao abrir, o `cvk` lê o último quadro do jogo (`cvk_diag_read_window`, `pcmenu_set_backdrop`) e o
+  menu o mostra à esquerda sob um véu de pergaminho que engrossa até a folha; sem o quadro, mostra o pergaminho com folhagem.
+- **Launcher**: `launcher/core/options_schema.py` é a lista única (chaves, valores, páginas); a aba Gráficos é montada dela
+  (seções Tela e Imagem, com rolagem). Ao salvar, grava só as chaves do esquema, tira as chaves que o launcher antigo deixava no
+  fim do arquivo (`window_mode`, `target_fps`, `vram_profile`) e desliga `upscaler` / `frame_generation`, que o motor ainda não tem.
+- **Paridade**: `tools/qa/options_sync.py` (passo 6 do `audit.sh`) compara páginas e valores do `pcmenu.c` com o esquema do launcher.
+- **Não alterado**: `options_row.c` (linhas "PC" na tela de Opções do **Bayonetta 3**, por endereços daquele jogo) não se aplica às
+  Opções do Cereza; levar as opções para a tela de Opções do próprio Cereza pede engenharia reversa dessa UI.
+- **Verificado**: harness com o `menu_thread` real e teclas simuladas (17 passos de navegação, incluindo ida e volta pela página
+  Controls e reabertura), renderização das páginas com e sem o fundo, launcher (leitura/gravação sobre uma cópia do `graphics.ini`,
+  navegação por controle na aba) e `audit.sh` 0/0.

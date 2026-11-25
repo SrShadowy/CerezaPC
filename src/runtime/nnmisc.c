@@ -34,11 +34,11 @@
 /* Some non-zero nn::Result. The SDK's real "not available" codes differ per service and are
  * not established; the game only tests these for failure. Same value as nnsdk.c. */
 
-void os_init_event(uint64_t key, int autoclear);          /* os_threads.c */
+void os_init_event(uint64_t key, int autoclear);
 void os_signal_event(uint64_t key);
 
 static void keep(Ctx *c) { (void)c; }                     /* void function, or returns `this` */
-static void ret0(Ctx *c) { RET(0); }                      /* Result success / false / 0 / null */
+static void ret0(Ctx *c) { RET(0); }
 static void ret1(Ctx *c) { RET(1); }
 /* nn::account network-service-account functions on a machine without a linked account: see nnfs.c ([sdk] 0x4b3a8,
  * account results 124-0200..0269 mean "no usable network service account"). */
@@ -104,7 +104,7 @@ typedef struct {
 static void c_setjmp(Ctx *c) {
     Ctx *volatile cc = c;
     volatile uint64_t buf = A0;
-    uint64_t site = c->x[30];                             /* the instruction after the bl */
+    uint64_t site = c->x[30];
     if (rd32(site) != 0x35000080u || rd32(site + 4) != 0xaa1303e0u || rd32(site + 8) != 0xaa1503e1u ||
         rd32(site + 12) != 0xd63f0280u)
         fatal(c, "setjmp: call site is not the `cbnz w0; mov x0,x19; mov x1,x21; blr x20` pattern this port can run");
@@ -159,7 +159,6 @@ static void c_assert_fail(Ctx *c) {                       /* (expression, file, 
     guest_trap("guest called __assert_fail", c->x[30] - 4);
 }
 
-/* ---------------------------------------------------------------- nn::oe */
 static LARGE_INTEGER g_start;
 /* Notification messages. On the console the system posts a message when the application's focus state changes
  * (HOME menu, an overlay), when the console is docked or undocked, and when it asks the application to exit; the
@@ -267,7 +266,6 @@ static void oe_GetCurrentFocusState(Ctx *c) { oe_track_focus(); RET(g_oe_focus_s
 static void oe_SetFocusHandlingMode(Ctx *c) { g_oe_focus_mode = (int)(uint32_t)A0; g_oe_focus_recheck = 1; oe_track_focus(); }               /* 0 SuspendHomeSleep, 1 NoSuspend, 2 SuspendHomeSleepNotify, 3 AlwaysSuspend */
 static void oe_SetOperationModeChangedNotificationEnabled(Ctx *c) { g_oe_opmode_notify = (int)(A0 & 1); }
 
-/* ---------------------------------------------------------------- nn::settings */
 #include "language_pick.h"      /* g_language_codes, language_pick */
 static uint64_t language_code(uint32_t lang) {
     uint64_t v = 0;
@@ -316,7 +314,6 @@ static uint64_t desired_language(void) {
 }
 static void oe_GetDesiredLanguage(Ctx *c) { RET(desired_language()); }   /* LanguageCode (8 chars) by value in x0 */
 
-/* ---------------------------------------------------------------- nn::err */
 /* The console's error viewer shows "Error Code: 2MMM-DDDD" (2000 + module, description) in a dialog and returns when
  * the user closes it. Here it is a Windows message box on the calling thread, which blocks the same way. Scripted
  * runs (WT_SEQ / WT_PLAY / WT_PRESS / WT_SCRIPT) and WT_ERROR_DIALOG=0 only log, so tests never hang. */
@@ -340,7 +337,6 @@ static void err_ShowErrorResult(Ctx *c) {                 /* (Result): the conso
 static void prepo_PlayReport_ctor(Ctx *c) { wr8(A0, 0); wr64(A0 + 0x20, 0); wr64(A0 + 0x28, 0); wr64(A0 + 0x30, 0); }
 
 
-/* ---------------------------------------------------------------- nn::util */
 static HCRYPTPROV crypt_provider(void) {
     static HCRYPTPROV prov;
     static volatile LONG lock;
@@ -366,7 +362,6 @@ static void util_GenerateUuid(Ctx *c) {
     memcpy(&c->x[1], b + 8, 8);
 }
 
-/* ---------------------------------------------------------------- nn::friends: no friends, no network */
 /* An asynchronous request that has already finished (with a failure): its event is signalled. */
 static void async_GetSystemEvent(Ctx *c) { os_init_event(A1, 0); os_signal_event(A1); RET(0); }   /* (this, SystemEvent *out) */
 
@@ -374,11 +369,9 @@ static void async_GetSystemEvent(Ctx *c) { os_init_event(A1, 0); os_signal_event
 /* nn::ldn, nn::nifm leftovers, nn::nsd, nn::ssl, sockets and the nn::ec accessor: nnnet_c4a.inc (included by nnnet.c). */
 
 
-/* ---------------------------------------------------------------- byte order helpers of nn::socket */
 static void socket_swap16(Ctx *c) { RET((uint16_t)(((A0 & 0xff) << 8) | ((A0 >> 8) & 0xff))); }
 static void socket_swap32(Ctx *c) { RET(bswap32((uint32_t)A0)); }
 
-/* ---------------------------------------------------------------- registration */
 #define OE(n) "_ZN2nn2oe" n
 #define PR(n) "_ZN2nn5prepo10PlayReport" n
 #define AC(n) "_ZN2nn7account" n

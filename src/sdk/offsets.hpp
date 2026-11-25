@@ -8,8 +8,30 @@ inline constexpr uint64_t GUEST_MAIN_MODULE_BASE = 0x7100000000ULL;
 inline constexpr uint64_t GUEST_SDK_MODULE_BASE  = 0x7500000000ULL;
 
 // Offsets de Strings e Funções Descobertos via Engenharia Reversa
-inline constexpr uint64_t TIME_DRAW_FPS_TYPE_STR_OFFSET = 0x19d5572ULL;
-inline constexpr uint64_t TIME_FPS_CONFIG_FN_OFFSET     = 0x13f3810ULL;
+inline constexpr uint64_t TIME_DRAW_FPS_TYPE_STR_OFFSET   = 0x19d5572ULL;
+inline constexpr uint64_t TIME_MOTION_FPS_TYPE_STR_OFFSET = 0x19c59ffULL;
+inline constexpr uint64_t TIME_FPS_CONFIG_FN_OFFSET       = 0x13f3810ULL;
+
+// Subsistema de Tempo e Delta Time (FrameClock / TimeManager em main)
+inline constexpr uint64_t TIME_MANAGER_OFFSET             = 0x1db5750ULL;
+inline constexpr uint64_t TIME_CLOCK_OVERRIDE_OFFSET      = 0x1d5bbd8ULL;
+inline constexpr uint64_t TIME_TICK_FREQ_OFFSET           = 0x50ccae8ULL;
+inline constexpr uint64_t TIME_CLOCK_INIT_FN_OFFSET       = 0x146ed9cULL;
+inline constexpr uint64_t TIME_CLOCK_UPDATE_FN_OFFSET     = 0x146f1b4ULL;
+inline constexpr uint64_t TIME_CLOCK_PROPAGATE_FN_OFFSET  = 0x146f2d0ULL;
+
+// Layout interno de FrameClock relativo a TIME_MANAGER_OFFSET
+inline constexpr uint64_t TIME_LAST_TICK_OFF              = 0x108ULL;
+inline constexpr uint64_t TIME_FRAME_STEP_OFF             = 0x110ULL;
+inline constexpr uint64_t TIME_OWED_STEP_OFF              = 0x114ULL;
+inline constexpr uint64_t TIME_ACCUM_MS_OFF               = 0x118ULL;
+inline constexpr uint64_t TIME_TARGET_PERIOD_MS_OFF       = 0x11cULL;
+inline constexpr uint64_t TIME_MEASURED_MS_OFF            = 0x120ULL;
+inline constexpr uint64_t TIME_SAMPLE_COUNT_OFF           = 0x124ULL;
+inline constexpr uint64_t TIME_ELAPSED_SECONDS_OFF        = 0x184ULL;
+inline constexpr uint64_t TIME_FRAME_COUNTER_OFF          = 0x18cULL;
+inline constexpr uint64_t TIME_MAIN_TICK_COUNT_OFF        = 0x1a0ULL;
+inline constexpr float    TIME_NOMINAL_FPS                = 60.0f;
 
 inline constexpr uint64_t CEREZA_CONTROLLER_STR_OFFSET  = 0x19bb832ULL;
 inline constexpr uint64_t CEREZA_INIT_FN_OFFSET         = 0x0ad2894ULL;

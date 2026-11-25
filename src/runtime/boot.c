@@ -27,11 +27,9 @@
 #define RET(v) (c->x[0] = (uint64_t)(v))
 #define P(n) ((void *)(uintptr_t)c->x[n])
 
-/* ---- C heap */
 static void i_malloc(Ctx *c) { RET(_aligned_malloc(A0 ? (size_t)A0 : 1, 16)); }
 static void i_aligned_alloc(Ctx *c) { RET(_aligned_malloc(A1 ? (size_t)A1 : 1, A0 < 16 ? 16 : (size_t)A0)); }
 
-/* ---- C strings and memory */
 static void i_memcpy(Ctx *c) { memcpy(P(0), P(1), (size_t)A2); }
 static void i_memmove(Ctx *c) { memmove(P(0), P(1), (size_t)A2); }
 static void i_memset(Ctx *c) { memset(P(0), (int)A1, (size_t)A2); }
@@ -48,13 +46,11 @@ static void i_strchr(Ctx *c) { RET(strchr(P(0), (int)A1)); }
 static void i_strrchr(Ctx *c) { RET(strrchr(P(0), (int)A1)); }
 static void i_strstr(Ctx *c) { RET(strstr(P(0), P(1))); }
 
-/* ---- C++ runtime */
 static void i_guard_acquire(Ctx *c) { RET(rd8(A0) == 0); }
 static void i_guard_release(Ctx *c) { wr8(A0, 1); }
 static void i_ret0(Ctx *c) { RET(0); }
 static void i_abort(Ctx *c) { guest_trap("guest called abort()", c->x[30] - 4); }
 
-/* ---- math: arguments and result in v0/v1 */
 #define M1F(n, fn) static void n(Ctx *c) { float r = fn(c->v[0].f[0]); vzero(&c->v[0]); c->v[0].f[0] = r; }
 #define M2F(n, fn) static void n(Ctx *c) { float r = fn(c->v[0].f[0], c->v[1].f[0]); vzero(&c->v[0]); c->v[0].f[0] = r; }
 #define M1D(n, fn) static void n(Ctx *c) { double r = fn(c->v[0].df[0]); vzero(&c->v[0]); c->v[0].df[0] = r; }
@@ -84,23 +80,23 @@ static const ImportDef base_imports[] = {
     {"sinhf", m_sinhf}, {"coshf", m_coshf}, {"asinhf", m_asinhf}, {"acoshf", m_acoshf}, {"sqrt", m_sqrt},
 };
 
-void register_sdk_imports(void);         /* nnsdk.c */
-void register_cxx_imports(void);         /* libcxx.c */
-void register_thread_imports(void);      /* os_threads.c */
-void register_nvn_imports(void);         /* nvn_stub.c */
-void register_fs_imports(void);          /* nnfs.c */
-void register_clib_imports(void);        /* clib.c */
-void register_time_imports(void);        /* nntime.c */
-void register_hid_imports(void);         /* nnhid.c */
-void register_iostream_imports(void);    /* nniostream.c */
-void register_display_imports(void);     /* display.c */
-void register_pl_imports(void);          /* nnpl.c */
-void register_fontll_imports(void);      /* nnfontll.c */
-void register_movie_imports(void);       /* nnmovie.c */
-void register_misc_imports(void);        /* nnmisc.c */
-void register_audio_imports(void);       /* nnaudio.c */
+void register_sdk_imports(void);
+void register_cxx_imports(void);
+void register_thread_imports(void);
+void register_nvn_imports(void);
+void register_fs_imports(void);
+void register_clib_imports(void);
+void register_time_imports(void);
+void register_hid_imports(void);
+void register_iostream_imports(void);
+void register_display_imports(void);
+void register_pl_imports(void);
+void register_fontll_imports(void);
+void register_movie_imports(void);
+void register_misc_imports(void);
+void register_audio_imports(void);
 void register_sdk2_imports(void);        /* nnsdk2.c: sdklift_*.c, nnnet.c, nnfsdir.c */
-void register_movie_mf_imports(void);    /* nnmovie_mf.c */
+void register_movie_mf_imports(void);
 void cxxrt_install_data(void);           /* nncxxrt.c: vtables / typeinfo objects of the C++ runtime (before runtime_init) */
 void register_unwind_imports(void);      /* nnunwind.c: C++ exception unwinding through lifted module code */
 void register_cxxrt_imports(void);       /* nncxxrt.c + nncxxlib.c + nnlibc2.c: C and C++ runtime, fills what is still missing */
@@ -237,20 +233,20 @@ static int b3_main(int argc, char **argv) {
     register_imports(base_imports, (int)(sizeof base_imports / sizeof base_imports[0]));
     register_sdk_imports();
     register_cxx_imports();
-    register_thread_imports();               /* later registrations replace earlier ones */
+    register_thread_imports();
     register_nvn_imports();
     register_fs_imports();
-    register_clib_imports();                 /* full printf engine replaces the integer-only versions */
+    register_clib_imports();
     register_time_imports();
     register_hid_imports();
     register_display_imports();
     register_pl_imports();
     register_fontll_imports();
     register_movie_imports();
-    register_misc_imports();                 /* only fills names nobody else implements */
+    register_misc_imports();
     register_audio_imports();
     register_movie_mf_imports();             /* replaces nnmovie.c's failing placeholder unless WT_MOVIE=0 */
-    register_iostream_imports();             /* libc++ stream base classes */
+    register_iostream_imports();
     register_cxxrt_imports();                /* C / C++ runtime: everything still without a handler (keep last) */
     register_unwind_imports();               /* installs the unwinder the C++ runtime calls on a throw */
     { void register_r2_imports(void); register_r2_imports(); }   /* [Recomps#1] R2: our SDK 3.6.0 imports (r2_imports.c); register_sdk2 below only fills gaps */

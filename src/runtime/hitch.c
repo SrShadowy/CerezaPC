@@ -56,7 +56,6 @@ void hitch_note(const char *s) {
 void hitch_wait_render(int on) { if (g_hitch_ms) { HRec *r = rec_get(); if (r) r->wait_render = on; } }
 void hitch_pacing(int on) { if (g_hitch_ms) { HRec *r = rec_get(); if (r) r->pacing = on; } }
 
-/* ---- buckets */
 #define NB 96
 typedef struct { char key[200]; double ms; } Bucket;
 static Bucket g_cur[NB];
@@ -97,7 +96,7 @@ static const char *import_class(const char *n) {
     return "other import";
 }
 
-int guest_thread_info(int i, Ctx **c, const char **name, HANDLE *h);          /* os_threads.c */
+int guest_thread_info(int i, Ctx **c, const char **name, HANDLE *h);
 DWORD os_mutex_owner(uint64_t key);
 static ULONG64 g_thr_cyc[256];
 
@@ -233,7 +232,7 @@ void hitch_frame(long long frame, double ms, int battle) {
     (void)counted;
 }
 
-void cxxrt_readable_report(FILE *out);             /* nncxxrt.c */
+void cxxrt_readable_report(FILE *out);
 void hitch_report(FILE *out) {
     if (!g_hitch_ms) return;
     cxxrt_readable_report(out);

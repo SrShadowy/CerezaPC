@@ -31,7 +31,7 @@ VkFormat cvk_vkformat(int nf) {
         if (comps == 3) comps = 4;                         /* 3-component textures are stored with 4 (M2 expands) */
         return comp_fmt(comps, i);
     }
-    if (nf >= 0x79 && nf <= 0x94) return nf >= 0x87 ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;     /* ASTC */
+    if (nf >= 0x79 && nf <= 0x94) return nf >= 0x87 ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
     switch (nf) {
     case 0x31: return VK_FORMAT_S8_UINT;
     case 0x32: return VK_FORMAT_D16_UNORM;

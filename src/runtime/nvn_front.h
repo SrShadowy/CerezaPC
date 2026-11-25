@@ -72,7 +72,6 @@ typedef struct {
 typedef struct { int count, interval, nactive; Tex *tex[8]; int crop[4]; uint64_t native; } Window;
 typedef struct { void *s; volatile LONG dead, posted, ran, unsafe; } SyncObj;       /* s: GL sync object; Vulkan: the number of the submission the fence follows (+1); posted / ran (finding 138): fences of it issued by the game (queue fence, or recorded in a command list) / run by the render thread (Vulkan); unsafe: more run than issued (a list submitted twice) */
 
-/* ---------------------------------------------------------------- command lists */
 enum {
     OP_NOP, OP_TEXPOOL, OP_SMPPOOL, OP_PROGRAM, OP_UBO, OP_SSBO, OP_TEXTURES, OP_VBUF, OP_VATTR, OP_VSTREAM, OP_BLEND, OP_COLOR, OP_CHANMASK,
     OP_MULTISAMPLE, OP_POLYGON, OP_DEPTHSTENCIL, OP_VIEWPORTS, OP_SCISSORS, OP_DEPTHRANGES, OP_TARGETS, OP_STENCIL_REF, OP_STENCIL_VMASK,
@@ -86,7 +85,6 @@ enum {
 typedef struct { uint64_t addr, size; } Range;
 typedef struct { Tex *tex; View view; } TargetRef;
 
-/* ---------------------------------------------------------------- render-thread jobs (arguments of RBackend members) */
 typedef struct { int count; const uint64_t *handles; } SubmitJob;
 typedef struct { Window *win; int index; int shot_fight; } PresentJob;      /* shot_fight (session 13, test): fight frame whose picture this present is, 0 = none; set when the game queues the present */
 typedef struct { SyncObj *o; int flags; uint64_t timeout; int result; } SyncJob;
@@ -123,7 +121,6 @@ void nvn_vk_container_seen(uint64_t control, uint64_t prog);      /* Vulkan, GUE
 extern _Thread_local long long nvn_setsh_part[8];
 void nvn_vk_program_set(void *prog);        /* Vulkan, GUEST thread, from nvnProgramSetShaders: the program's stages go to the workers (nvn_vk_m4.c) */
 
-/* ---------------------------------------------------------------- front-end services for the Vulkan back end (end of nvn_gl.c) */
 int nvn_front_fmt(int nvn_format, Fmt *f);                                  /* fmt_get */
 uint8_t *nvn_front_list(uint64_t handle, size_t *len);                      /* list_lookup */
 void nvn_front_batch_begin(void);                                           /* a new submitted batch: texture memory is looked at again once */

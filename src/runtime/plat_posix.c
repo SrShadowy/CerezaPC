@@ -69,7 +69,6 @@ static struct timespec realtime_after(DWORD ms) {
     return ns_to_ts(ns);
 }
 
-/* ---------------------------------------------------------------- waitable handles */
 enum { H_THREAD = 1, H_EVENT, H_SEM, H_TIMER, H_FILE, H_FIND, H_MAP };
 typedef struct PH {
     int kind, refs;
@@ -291,7 +290,6 @@ void GetSystemTimeAsFileTime(FILETIME *ft) {
     ft->dwLowDateTime = (DWORD)t; ft->dwHighDateTime = (DWORD)(t >> 32);
 }
 
-/* ---------------------------------------------------------------- critical sections, condition variables, once */
 void InitializeCriticalSection(CRITICAL_SECTION *cs) {
     pthread_mutexattr_t a;
     pthread_mutexattr_init(&a);
@@ -317,7 +315,6 @@ BOOL InitOnceExecuteOnce(INIT_ONCE *once, BOOL (*fn)(INIT_ONCE *, PVOID, PVOID *
     return ok;
 }
 
-/* ---------------------------------------------------------------- fibers */
 DWORD FlsAlloc(void (*dtor)(PVOID)) { pthread_key_t k; return pthread_key_create(&k, dtor) ? FLS_OUT_OF_INDEXES : (DWORD)k; }
 #ifdef __APPLE__
 /* [witchtime] macOS: ucontext is deprecated there, and swapcontext makes two system calls for the signal mask. A fiber's
@@ -385,7 +382,6 @@ void DeleteFiber(LPVOID fiber) {
     free(f);
 }
 
-/* ---------------------------------------------------------------- memory */
 typedef struct { uintptr_t base; size_t size; int ww; } Region;   /* ww: 0 no write watch, 1 tracked by the kernel, 2 untracked (every page written) */
 static Region *g_regions;
 static size_t g_nregions, g_cap;
@@ -801,7 +797,6 @@ void GetSystemInfo(SYSTEM_INFO *si) {
     si->dwActiveProcessorMask = si->dwNumberOfProcessors >= 64 ? ~(DWORD_PTR)0 : ((DWORD_PTR)1 << si->dwNumberOfProcessors) - 1;
 }
 
-/* ---------------------------------------------------------------- modules and process */
 HMODULE LoadLibraryA(LPCSTR name) {
     static const char *const map[][2] = {      /* the Windows DLLs the runtime opens by name, and their Linux libraries */
 #ifdef __APPLE__
@@ -864,7 +859,6 @@ void plat_exit_process(int code) {
 /* the runtime raises only before report_and_exit, for a debugger to stop at: nothing to do without one */
 void RaiseException(DWORD code, DWORD flags, DWORD n, const ULONG_PTR *args) { (void)code; (void)flags; (void)n; (void)args; }
 
-/* ---------------------------------------------------------------- files: Windows paths (plat_path) */
 #undef fopen
 const char *plat_path(const char *in, char *out, size_t n) {
     snprintf(out, n, "%s", in);
@@ -938,7 +932,6 @@ char *_fullpath(char *out, const char *path, size_t n) {
     return out;
 }
 
-/* ---------------------------------------------------------------- file handles */
 static DWORD err_from_errno(int e) {
     switch (e) {
     case ENOENT: return ERROR_FILE_NOT_FOUND;
@@ -1048,7 +1041,6 @@ BOOL SetFileAttributesA(LPCSTR path, DWORD attr) {
     return chmod(p, m) == 0;
 }
 
-/* ---------------------------------------------------------------- directory listing: FindFirstFile over opendir */
 static int find_next(PH *h, WIN32_FIND_DATAA *fd) {
     struct dirent *e;
     while ((e = readdir(h->dir))) {
@@ -1113,7 +1105,6 @@ BOOL FindClose(HANDLE h) {
     return TRUE;
 }
 
-/* ---------------------------------------------------------------- text: every code page is UTF-8 here, wide is UTF-32 */
 int MultiByteToWideChar(UINT cp, DWORD flags, LPCSTR in, int n, WCHAR *out, int cap) {
     (void)cp; (void)flags;
     size_t len = n < 0 ? strlen(in) + 1 : (size_t)n;
@@ -1150,7 +1141,6 @@ __attribute__((constructor)) static void utf8_locale(void) {
     if (!setlocale(LC_CTYPE, "C.UTF-8") && !setlocale(LC_CTYPE, "en_US.UTF-8")) setlocale(LC_CTYPE, "");   /* macOS has no C.UTF-8 */
 }
 
-/* ---------------------------------------------------------------- file mappings (read-only) */
 HANDLE CreateFileMappingA(HANDLE file, SECURITY_ATTRIBUTES *sa, DWORD prot, DWORD hi, DWORD lo, LPCSTR name) {
     (void)sa; (void)prot; (void)hi; (void)lo; (void)name;
     int fd = dup(file_fd(file));
@@ -1189,7 +1179,6 @@ BOOL UnmapViewOfFile(LPCVOID v) {
     return FALSE;
 }
 
-/* ---------------------------------------------------------------- time, process */
 static void to_systemtime(const struct tm *t, long ns, SYSTEMTIME *st) {
     st->wYear = (WORD)(t->tm_year + 1900); st->wMonth = (WORD)(t->tm_mon + 1); st->wDayOfWeek = (WORD)t->tm_wday; st->wDay = (WORD)t->tm_mday;
     st->wHour = (WORD)t->tm_hour; st->wMinute = (WORD)t->tm_min; st->wSecond = (WORD)t->tm_sec; st->wMilliseconds = (WORD)(ns / 1000000);
@@ -1229,7 +1218,6 @@ int __argc;
 char **__argv;
 __attribute__((constructor)) static void save_args(int argc, char **argv) { __argc = argc; __argv = argv; }
 
-/* ---------------------------------------------------------------- more handles and files */
 BOOL GetModuleHandleExA(DWORD flags, LPCSTR name_or_addr, HMODULE *out) {
     *out = NULL;
     if (!(flags & GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS)) { *out = GetModuleHandleA(name_or_addr); return *out != NULL; }
@@ -1290,7 +1278,6 @@ HANDLE plat_fd_handle(int fd) {
     return &h;
 }
 
-/* ---------------------------------------------------------------- CryptoAPI subset: SHA-1 / MD5 (plat_hash.h), random (getrandom) */
 BOOL CryptAcquireContextA(HCRYPTPROV *p, LPCSTR c, LPCSTR prov, DWORD type, DWORD flags) { (void)c; (void)prov; (void)type; (void)flags; *p = 1; return TRUE; }
 BOOL CryptReleaseContext(HCRYPTPROV p, DWORD flags) { (void)p; (void)flags; return TRUE; }
 BOOL CryptGenRandom(HCRYPTPROV p, DWORD n, BYTE *out) { (void)p; return SystemFunction036(out, n); }

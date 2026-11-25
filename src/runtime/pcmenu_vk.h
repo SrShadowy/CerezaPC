@@ -23,6 +23,21 @@ typedef struct {
  */
 int pcmenu_vk_record(const PcmVk *vk, VkCommandBuffer cmd, VkImage dst, VkExtent2D ext);
 
+/*
+ * pcmenu.c's menu thread posts one job at a time (nvn_front_post_pcmenu) and posts the next only after the engine took
+ * it with this: it clears the job and returns what changed in the menu, 1 samplers (unused now), 2 present mode (vsync),
+ * 4 resolution scale (cvk reads it once at start: it applies at the next start). Call it at every post, shown or not.
+ */
+int pcmenu_take_work(void);
+
+/*
+ * The menu's left side shows the game's last picture through a veil. While the menu is open and has not taken one
+ * (pcmenu_wants_backdrop), the engine reads the picture it presented last and hands it over, BGRA, any size; NULL
+ * when it could not be read (the menu then shows its parchment). Call both with the engine's present locked.
+ */
+int pcmenu_wants_backdrop(void);
+void pcmenu_set_backdrop(const uint8_t *bgra, int w, int h);
+
 /* What pcmenu.c wants shown: 0 nothing, 1 the menu (the game is held: the engine presents it itself, see
  * nvn_front_post_pcmenu), 2 the pause hint (over the game's picture), 3 the first-start screen. */
 int pcmenu_kind(void);

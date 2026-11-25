@@ -32,7 +32,6 @@ typedef struct CvkTex {
     VkImageView vview[CVK_TEX_VIEWS];
 } CvkTex;
 
-/* cvk_tex.c */
 ImportFn cvk_pick_tex(const char *name);
 CvkTex *cvk_tex_of(uint64_t guest);
 int cvk_tex_image(CvkTex *t);
@@ -61,7 +60,6 @@ int cvk_watch_written(uint64_t addr, uint64_t size, uint32_t since);   /* 1: a p
 void cvk_watch_mark(uint64_t addr, uint64_t size);                     /* written by a path the watch may not see */
 void cvk_watch_report(FILE *out);
 
-/* cvk_smp.c */
 VkSampler cvk_sampler(const NvnVkSamplerParams *p);  /* deduplicated; never destroyed (the game has a few hundred) */
 void cvk_smp_report(FILE *out);
 

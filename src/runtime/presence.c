@@ -17,7 +17,7 @@
 #define APP_ID "1566672081414791206"
 #define POLL_MS 5000                     /* also keeps us under Discord's 5 updates in 20 s */
 
-__declspec(dllimport) extern volatile int game_presence[4];      /* game_shim_eh.c */
+__declspec(dllimport) extern volatile int game_presence[4];
 
 /* The game's texts (CORE_CHAPTER_NAME_*, in the order of 0x7100983ec0) under its chapter numbers, and each chapter's picture: the key
  * of an image uploaded to the Discord app (Rich Presence, Art Assets), by the game's own choice of result screen, 0x7100b22610. The

@@ -50,10 +50,9 @@
 #define A6 (c->x[6])
 #define RET(v) (c->x[0] = (uint64_t)(v))
 
-void os_init_event(uint64_t key, int autoclear);     /* os_threads.c */
+void os_init_event(uint64_t key, int autoclear);
 void os_signal_event(uint64_t key);
 
-/* ---------------------------------------------------------------- AudioOut */
 #define BUF_NEXT 0x00
 #define BUF_DATA 0x08
 #define BUF_CAPACITY 0x10
@@ -497,7 +496,6 @@ static void audio_CloseAudioOut(Ctx *c) {             /* (AudioOut *) */
     printf("nn::audio: CloseAudioOut (%llu buffers appended, %llu released)\n", g_total_appended, g_total_released);
 }
 
-/* ---------------------------------------------------------------- audio device */
 /* [sdk] 0x990f0 AcquireAudioDeviceNotificationForOutput(SystemEvent *): a second call returns 0x499 (module 153,
  * description 2; flag byte 0xc5efa2); otherwise it asks the audio device service for its output event
  * (slot +0x78 = QueryAudioDeviceOutputEvent, any failure aborts) and attaches the handle with
@@ -581,7 +579,6 @@ static void audio_SetAudioDeviceOutputVolume(Ctx *c) {   /* (const AudioDeviceNa
     if (strcmp(name, g_device_name) == 0 && v >= 0.0f && v <= 4.0f) g_volume = v;
 }
 
-/* ---------------------------------------------------------------- nn::codec::HardwareOpusDecoder */
 #define OPUS_SLOTS 10                                 /* [sdk] _ZTVN2nn5codec19HardwareOpusDecoderE has exactly 10 entries (0x00..0x48) */
 #define OPUS_HEADER 8
 #define OPUS_MAX_FRAMES 5760                          /* 120 ms at 48 kHz, the longest Opus packet */
@@ -749,7 +746,6 @@ static void opus_constructor(Ctx *c) {                /* HardwareOpusDecoder(int
     wr64(A0 + OBJ_RATE, 0);
 }
 
-/* ---------------------------------------------------------------- registration */
 #define AU(n) "_ZN2nn5audio" n
 static const ImportDef audio_imports[] = {
     {AU("27InitializeAudioOutParameterEPNS0_17AudioOutParameterE"), audio_InitializeAudioOutParameter},

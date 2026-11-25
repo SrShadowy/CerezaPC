@@ -39,7 +39,6 @@ void cvk_rec_op(uint64_t cmd, uint32_t op, const uint64_t *a, int na, const void
     rec(cvk_cmd_of(cmd), op, a, na, blob, nblob);
 }
 
-/* ---- lifecycle */
 static void cmd_initialize(Ctx *c) { nvn_hnew(A0, CVK_K_CMD, sizeof(CvkCmdBuf)); RET(1); }
 
 static void cmd_begin(Ctx *c) {
@@ -65,7 +64,6 @@ static void cmd_call(Ctx *c) {                           /* (cmd, count, const N
     rec(cvk_cmd_of(A0), CVK_OP_CALL, a, 1, (const void *)(uintptr_t)A2, n * 8u);
 }
 
-/* ---- render targets and clears */
 
 static void cmd_set_rts(Ctx *c) {                        /* (cmd, count, NVNtexture **, NVNtextureView **, depth, dview) */
     CvkRtsBlob b;
@@ -100,7 +98,6 @@ static void cmd_clear_ds(Ctx *c) {                       /* (cmd, float depth [v
     rec(cvk_cmd_of(A0), CVK_OP_CLEAR_DS, a, 4, NULL, 0);
 }
 
-/* ---- Maxwell-only hints (tiled cache, color reduction, ZCull save / restore): no Vulkan equivalent, no effect */
 static void cmd_hint(Ctx *c) { (void)c; }
 
 /* ---- pending: accepted, counted by name, no effect. Features the game is not seen to use (separate texture / sampler

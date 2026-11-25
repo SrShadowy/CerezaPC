@@ -41,7 +41,6 @@ static uint64_t fnv(const void *p, size_t n) {
     return h;
 }
 
-/* ---- descriptor layouts (bindings of cvk_sh.h) */
 static void add(CvkLayout *l, int set, uint16_t binding, int stage, int kind, int index, int smp) {
     if (l->nb[set] >= 64) return;
     CvkBinding *b = &l->b[set][l->nb[set]++];
@@ -119,7 +118,6 @@ const CvkLayout *cvk_layout_get(const CvkShader *vs, const CvkShader *fs) {
     return l;
 }
 
-/* ---- vertex input: the attributes the vertex stage reads, from the bound attribute and stream state */
 int cvk_vertex_input(const CvkShader *vs, const CvkDrawState *s, VkVertexInputAttributeDescription *attr, uint32_t *nattr,
                      VkVertexInputBindingDescription *bind, uint32_t *nbind, uint32_t *int_attrs, uint32_t *sint_attrs) {
     uint32_t used_streams = 0, zero = 0;
@@ -150,7 +148,6 @@ int cvk_vertex_input(const CvkShader *vs, const CvkDrawState *s, VkVertexInputAt
     return (int)used_streams;
 }
 
-/* ---- the fixed-function translation */
 static VkBlendFactor blend_factor(uint8_t f) {
     static const uint8_t lo[12] = {0, VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_SRC_COLOR,
                                    VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR, VK_BLEND_FACTOR_SRC_ALPHA,

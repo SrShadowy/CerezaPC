@@ -40,7 +40,6 @@ static uint64_t now_ns(void) {
     return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
 }
 
-/* ---- recording */
 static void rec(Ctx *c, CvkXfer *x) {
     CvkCmdBuf *cb = cvk_cmd_of(A0);
     if (cb) {
@@ -142,7 +141,6 @@ ImportFn cvk_pick_xfer(const char *name) {
     return NULL;
 }
 
-/* ---- execution */
 static void full_barrier(VkCommandBuffer cmd) {
     VkMemoryBarrier b = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
                          .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};

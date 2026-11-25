@@ -59,7 +59,7 @@
  *       this+0x30 = 0, DestroySystemEvent(this+0x38); unlock.
  *   NotificationQueue::GetSystemEvent() [sdk 0x1dedf0]: lock; this+0x30 ? this+0x38 : NULL; unlock.
  * The service object is a token (the game never sees it; the SDK only keeps the pointer). */
-void os_init_event(uint64_t key, int autoclear);          /* os_threads.c */
+void os_init_event(uint64_t key, int autoclear);
 uint32_t fr_check_user(Ctx *c, uint64_t uid) {       /* also used by nnsdk.c (GetFriendList) */
     uint64_t lo = rd64(uid), hi = rd64(uid + 8);
     if (!lo && !hi) return 0x479;

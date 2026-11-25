@@ -172,7 +172,7 @@ static void sync_wait(Ctx *c) {
 }
 
 /* Helpers for pcmenu & external queries */
-int cvk_swap_present_menu(void);                           /* cvk_swap.c */
+int cvk_swap_present_menu(void);
 /* pcmenu.c's menu thread, about 60 times a second while the PC menu is open: the game is held and presents nothing, so the
  * engine (cvk) presents the panel itself. The hint and the first-start screen go with the game's own presents. */
 int nvn_front_post_pcmenu(void) { return cvk_swap_present_menu(); }

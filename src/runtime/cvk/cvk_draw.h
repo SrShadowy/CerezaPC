@@ -28,13 +28,13 @@ typedef struct {
     CvkRange ssbo[6][16];
     uint64_t tex[6][32];            /* texture handles: texture id | sampler id << 20 */
     uint64_t img[6][8];
-    float vp[16][4];                /* x, y, w, h */
+    float vp[16][4];
     int32_t sc[16][4];
     float dr[16][2];
     float blend_color[4];
     float alpha_ref, line_width;
-    uint32_t stencil_ref[2], stencil_mask[2], stencil_vmask[2];     /* front, back */
-    float poly_offset[3];           /* factor, units, clamp */
+    uint32_t stencil_ref[2], stencil_mask[2], stencil_vmask[2];
+    float poly_offset[3];
     uint32_t depth_clamp, depth_bounds_on, prim_restart_on, prim_restart_index;
     float depth_bounds[2];
     float point_size;
@@ -54,10 +54,8 @@ typedef struct {
 
 void cvk_draw_state_reset(CvkDrawState *s);
 
-/* cvk_rec.c */
 ImportFn cvk_pick_rec(const char *name);
 
-/* cvk_pipe.c */
 enum { CVK_B_CBUF, CVK_B_SSBO, CVK_B_TEX, CVK_B_IMAGE };
 typedef struct { uint16_t binding; uint8_t stage, kind, index, smp; } CvkBinding;     /* smp: index in MxOut.smp */
 typedef struct CvkLayout {
@@ -77,7 +75,7 @@ typedef struct {
 } CvkPipeIn;
 const CvkPipe *cvk_pipe_get(const CvkPipeIn *in, const CvkDrawState *s);
 const CvkPipe *cvk_pipe_compute(const CvkShader *cs);
-const CvkLayout *cvk_layout_get(const CvkShader *vs, const CvkShader *fs);   /* fs NULL with a compute module */
+const CvkLayout *cvk_layout_get(const CvkShader *vs, const CvkShader *fs);
 int cvk_vertex_input(const CvkShader *vs, const CvkDrawState *s, VkVertexInputAttributeDescription *attr, uint32_t *nattr,
                      VkVertexInputBindingDescription *bind, uint32_t *nbind, uint32_t *int_attrs, uint32_t *sint_attrs);
 void cvk_pipe_report(FILE *out);
@@ -87,10 +85,10 @@ typedef struct CvkPass CvkPass;
 typedef struct { CvkTex *t; NvnVkTexView v; int has_v; VkSampler smp; } CvkTexBind;
 typedef struct { CvkTexBind tex[6][32], img[6][8]; } CvkBound;
 void cvk_bind_resolve(const CvkDrawState *s, int stage, CvkBound *b, uint32_t *int_tex, uint32_t *sint_tex);
-void cvk_bind_prepare(VkCommandBuffer cmd, CvkPass *pass, const CvkLayout *l, CvkBound *b);   /* may end the pass */
+void cvk_bind_prepare(VkCommandBuffer cmd, CvkPass *pass, const CvkLayout *l, CvkBound *b);
 int cvk_bind_sets(const CvkLayout *l, const CvkDrawState *s, CvkProgram *const prog[6], const CvkShader *const sh[6],
                   CvkBound *b, VkDescriptorSet sets[2]);
-void cvk_bind_done(const CvkLayout *l, const CvkShader *const sh[6], CvkBound *b);   /* images written: drawn */
+void cvk_bind_done(const CvkLayout *l, const CvkShader *const sh[6], CvkBound *b);
 void cvk_bind_reset(void);
 void cvk_bind_report(FILE *out);
 
@@ -111,7 +109,7 @@ void cvk_pass_formats(const CvkPass *pass, CvkPipeIn *in);
 int cvk_pass_uses(const CvkPass *pass, const CvkTex *t);                   /* t is one of the pass's attachments */
 VkExtent2D cvk_pass_extent(const CvkPass *pass);
 void cvk_pass_scale(const CvkPass *pass, float *sx, float *sy);            /* image / game pixels of the targets */
-CvkTex *cvk_pass_target(const CvkPass *pass);                              /* the first bound colour target */
+CvkTex *cvk_pass_target(const CvkPass *pass);
 
 
 #endif /* CEREZA_CVK_DRAW_H */

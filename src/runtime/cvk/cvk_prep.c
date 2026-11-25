@@ -15,7 +15,7 @@
 
 #define CVK_PREP_FROM 200           /* stages waiting before the screen is shown */
 
-void pcmenu_prep_show(int pct, long long done, long long total, int eta, int reading, const char *info);   /* pcmenu.c */
+void pcmenu_prep_show(int pct, long long done, long long total, int eta, int reading, const char *info);
 void pcmenu_prep_hide(void);
 int pcmenu_panel_size(int W, int H, int r[4], unsigned *gen);
 void pcmenu_panel_read(void *dst, int w, int h);

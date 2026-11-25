@@ -23,7 +23,6 @@ static uint64_t st_import(Ctx *c, const char *name, uint64_t a0, uint64_t a1, ui
 }
 
 
-/* ---- sscanf / printf through the AArch64 variadic reader */
 static int st_scan(Ctx *c, const char *in, const char *fmt, int n, ...) {
     va_list ap;
     va_start(ap, n);
@@ -105,7 +104,6 @@ static void st_scanf(void) {
 }
 
 
-/* ---- guard variables under contention */
 #define ST_GUARDS 400
 static uint64_t st_guards[ST_GUARDS];
 static volatile LONG st_guard_inits[ST_GUARDS];
@@ -140,7 +138,6 @@ static void st_guard(void) {
     CHECK(bad == 0, "%d of %d guard variables were initialised a wrong number of times under 12 threads", bad, ST_GUARDS);
 }
 
-/* ---- exception objects and the imported vtables */
 static void st_exceptions(void) {
     Ctx *c = st_ctx();
     uint64_t obj[4] = {0}, copy[4] = {0};
@@ -159,7 +156,6 @@ static void st_exceptions(void) {
     CHECK(e && (e & 15) == 0 && rd64(e) == 0 && rd64(e + 16) == 0, "__cxa_allocate_exception returns zeroed, aligned memory");
 }
 
-/* ---- facets, stream vtables */
 static void st_facets(void) {
     Ctx *c = st_ctx();
     uint64_t loc = 0;
@@ -183,7 +179,6 @@ static void st_facets(void) {
     CHECK(P64(os) + rd64(rd64(P64(os)) - 0x18) == P64(&os[1]), "the stream finds its basic_ios through vtable[-3]");
 }
 
-/* ---- promise<void> / future<void> */
 static uint64_t st_promise[1];
 
 /* ---- __dynamic_cast on the game's own RTTI

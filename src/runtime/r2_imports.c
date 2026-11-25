@@ -428,7 +428,7 @@ static const ImportDef r2_imports[] = {
 };
 
 void acc_ListOpenUsers(Ctx *c);                          /* nnfs.c: the host account model */
-void sdk_host_override(const char *name, ImportFn fn);   /* sdklift_rt.c */
+void sdk_host_override(const char *name, ImportFn fn);
 void register_r2_imports(void) {
     if (getenv("RECOMPS_SA_SELFTEST")) { sa_selftest(); fflush(stdout); }
     register_imports(r2_imports, (int)(sizeof r2_imports / sizeof r2_imports[0]));

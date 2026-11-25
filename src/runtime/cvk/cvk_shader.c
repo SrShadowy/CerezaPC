@@ -44,7 +44,6 @@ static double now_ms(void) {
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
 }
 
-/* ---- inputs and keys */
 void cvk_shader_input(MxIn *in, const CvkStage *st, const uint8_t *code, const uint8_t *cdata) {
     int s = in->stage;
     in->code = code;
@@ -86,7 +85,6 @@ uint64_t cvk_shader_key(const MxIn *in) {
     return h;
 }
 
-/* ---- the table */
 CvkShader *cvk_shader_get(uint64_t key, int stage, int *mine) {
     pthread_mutex_lock(&g_sh_lock);
     CvkShader **b = &g_bucket[key % CVK_SH_BUCKETS], *sh = *b;
@@ -117,7 +115,6 @@ static void finish(CvkShader *sh, int state) {
     pthread_mutex_unlock(&g_sh_lock);
 }
 
-/* ---- the disk cache */
 static int cache_dir(void) {
     if (g_cache_on >= 0) return g_cache_on;
     const char *e = getenv("CVK_SHADER_CACHE");
@@ -194,7 +191,6 @@ static void cache_store(const CvkShader *sh, const uint32_t *words, uint32_t nwo
     }
 }
 
-/* ---- making a module */
 static void dump_glsl(const CvkShader *sh, const char *glsl) {
     const char *dir = getenv("CVK_DUMP_GLSL");
     if (!dir || !dir[0] || !glsl) return;

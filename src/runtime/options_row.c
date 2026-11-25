@@ -35,7 +35,7 @@
 #include "hostrt.h"
 #include "nnpad.h"
 
-__declspec(dllimport) extern uint8_t game_rebind[2][16], game_rebind_on[2];      /* game_shim_eh.c (the game library) */
+__declspec(dllimport) extern uint8_t game_rebind[2][16], game_rebind_on[2];
 __declspec(dllimport) extern volatile int game_rebind_live;
 __declspec(dllimport) extern volatile int game_opt_five;                         /* 1: a fifth tab is wanted; 2: its layout is there */
 
@@ -45,7 +45,7 @@ __declspec(dllimport) extern volatile int game_opt_five;                        
 #define BRIGHTNESS  18
 #define LANGUAGE    19                   /* Display Language: the list row copied */
 #define PC_ROW      25
-#define FIRST       26                   /* our list rows */
+#define FIRST       26
 #define BANK_CORE   0x6b8d854fu          /* crc32("core") & 0x7fffffff: messcore.mcd (the menu bank: "menu") */
 #define PC_LABEL_ALT 0x5c8952aeu         /* PAUSEMENU_CATEGORY_002, the pause menu's "Options": when the label's text is missing */
 #define DECIDE_MASK 0x7100983930ULL      /* -> w0: the pad bits of "confirm" (A, or B with the buttons swapped) */
@@ -56,12 +56,12 @@ __declspec(dllimport) extern volatile int game_opt_five;                        
 #define CTL_LABEL_V 0x3652a8cau          /* Controls (Viola), 0x7100a71aa0 */
 #define SETTINGS    0x7104e7e4c0ULL      /* the game's settings; the control types at +4 and +0x30 (0x7100b31b60) */
 
-void pcmenu_open_game(void);             /* pcmenu.c */
+void pcmenu_open_game(void);
 void pcmenu_open_controls(int ch);
 int pcmenu_is_open(void);
 const char *pcmenu_key_get(const char *key, int *pending);
 void pcmenu_key_set(const char *key, const char *val);
-int fs_rom_mod_serves(const char *rel, const char *mod);      /* nnfs.c */
+int fs_rom_mod_serves(const char *rel, const char *mod);
 
 #define PC_VALUES 11
 typedef struct {

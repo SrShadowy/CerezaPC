@@ -25,7 +25,7 @@ typedef struct {
     const int *sym_count;
 } GameTables;
 
-void sdk_dispatch(Ctx *c, uint64_t addr);     /* sdklift_rt.c */
+void sdk_dispatch(Ctx *c, uint64_t addr);
 void sdk_host_call(Ctx *c, int index);
 void sdk_trap_call(Ctx *c, const char *name);
 __declspec(dllimport) void game_bind(const GameHost *h, GameTables *t);

@@ -17,8 +17,8 @@
 #include "runtime.h"
 #include "hostrt.h"
 
-uint64_t guest_function_of(uint64_t rip);            /* hostrt.c */
-const char *guest_thread_name_of(DWORD tid);         /* os_threads.c */
+uint64_t guest_function_of(uint64_t rip);
+const char *guest_thread_name_of(DWORD tid);
 
 extern volatile LONG64 g_prof15_frame;               /* defined and written by display.c at every presented frame */
 #define P15_THREADS 14

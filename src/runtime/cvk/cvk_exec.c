@@ -12,7 +12,7 @@
 #include "cvk_draw.h"
 
 struct CvkPass {
-    CvkRtsBlob rt;                  /* bound targets */
+    CvkRtsBlob rt;
     int have_rt, in_pass;
     VkRect2D area;
     VkImageView cview[8], dview;
@@ -73,7 +73,7 @@ int cvk_pass_begin(VkCommandBuffer cmd, CvkPass *p) {
     for (int i = 0; i < p->rt.count; i++) {
         CvkTex *t = p->rt.col[i];
         col[i].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-        if (!p->cview[i]) continue;                      /* an empty slot: imageView stays VK_NULL_HANDLE */
+        if (!p->cview[i]) continue;
         cvk_tex_sync(cmd, t);                            /* the pass loads the target: it must hold the guest texels */
         cvk_tex_drawn(t);
         cvk_tex_layout(cmd, t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -134,7 +134,6 @@ VkExtent2D cvk_pass_extent(const CvkPass *p) {
     return p->area.extent;
 }
 
-/* ---- clears */
 static void op_clear_color(VkCommandBuffer cmd, CvkPass *p, const CvkOp *o) {
     int idx = (int)o->a[0];
     if (idx < 0 || idx >= p->rt.count || !p->cview[idx] || !cvk_pass_begin(cmd, p)) return;
@@ -239,7 +238,7 @@ static void replay(VkCommandBuffer cmd, CvkPass *p, const CvkCmdBuf *cb, int dep
             break;
         case CVK_OP_DISPATCH: {
             uint32_t g[3] = {(uint32_t)o->a[0], (uint32_t)o->a[1], (uint32_t)o->a[2]};
-            if (o->a[3] >= 0x1000) memcpy(g, (const void *)(uintptr_t)o->a[3], 12);      /* DispatchComputeIndirect */
+            if (o->a[3] >= 0x1000) memcpy(g, (const void *)(uintptr_t)o->a[3], 12);
             if (g[0] && g[1] && g[2]) cvk_dispatch(cmd, p, &p->st, g);
             break;
         }

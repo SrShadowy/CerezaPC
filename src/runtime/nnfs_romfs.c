@@ -207,7 +207,6 @@ void rom_mods_init(void) {
     free(ini);
 }
 
-/* ---- tombstones ---- */
 static int tomb_find(Mount *m, const char *rel) {
     for (int i = 0; i < m->tomb_n; i++) {
         if (!strcasecmp(m->tomb[i], rel)) return i;
@@ -236,7 +235,6 @@ void tomb_clear(Mount *m) {
     m->tomb_n = 0;
 }
 
-/* ---- path resolution ---- */
 Mount *mount_find(const char *name, size_t n) {
     for (int i = 0; i < MOUNT_MAX; i++) {
         if (g_mounts[i].kind && strlen(g_mounts[i].name) == n && !strncmp(g_mounts[i].name, name, n)) {

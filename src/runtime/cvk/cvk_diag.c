@@ -50,7 +50,6 @@ static void write_ppm(const char *path, const uint8_t *px, int w, int h, int bgr
     fclose(f);
 }
 
-/* ---- one-off GPU work (rare: each waits for the queue; called with g_cvk.lock held) */
 typedef struct { VkBuffer buf; VkDeviceMemory mem; VkCommandBuffer cmd; void *map; } Readback;
 
 static int rb_begin(Readback *r, VkDeviceSize size) {
@@ -112,6 +111,31 @@ static void capture(CvkTex *t, const char *path) {
     rb_end(&r);
 }
 
+/* The window texture's level 0 as BGRA, malloc'd, for the PC menu's backdrop (called with g_cvk.lock held, a rare one-off). */
+int cvk_diag_read_window(CvkTex *t, uint8_t **bgra, int *w, int *h) {
+    int is_bgra = t->vkformat == VK_FORMAT_B8G8R8A8_UNORM || t->vkformat == VK_FORMAT_B8G8R8A8_SRGB;
+    int is_rgba = t->vkformat == VK_FORMAT_R8G8B8A8_UNORM || t->vkformat == VK_FORMAT_R8G8B8A8_SRGB;
+    if (!t->image || t->iw <= 0 || t->ih <= 0 || (!is_bgra && !is_rgba)) return 0;
+    Readback r;
+    if (!rb_begin(&r, (VkDeviceSize)t->iw * (VkDeviceSize)t->ih * 4)) return 0;
+    copy_level0(r.cmd, t, r.buf);
+    int ok = rb_wait(&r);
+    size_t n = (size_t)t->iw * t->ih;
+    uint8_t *out = ok ? malloc(n * 4) : NULL;
+    if (out) {
+        const uint8_t *src = r.map;
+        for (size_t i = 0; i < n; i++) {
+            out[i * 4 + 0] = src[i * 4 + (is_bgra ? 0 : 2)];
+            out[i * 4 + 1] = src[i * 4 + 1];
+            out[i * 4 + 2] = src[i * 4 + (is_bgra ? 2 : 0)];
+            out[i * 4 + 3] = 255;
+        }
+        *bgra = out; *w = t->iw; *h = t->ih;
+    }
+    rb_end(&r);
+    return out != NULL;
+}
+
 static int shot_due(long frame) {
     return (g_shot_frame > 0 && frame == g_shot_frame) || (g_shot_every > 0 && frame % g_shot_every == 0);
 }
@@ -167,7 +191,6 @@ void cvk_diag_present(CvkTex *t) {
     }
 }
 
-/* ---- CVK_DUMP_TEX */
 
 /* level 0 / layer 0 as RGBA8 from `src` (the image's bytes: ASTC already RGBA8, else as stored) */
 static int to_rgba8(const CvkTex *t, int kind, const uint8_t *src, uint8_t *rgba) {
@@ -222,7 +245,7 @@ static void dump_compare(CvkTex *t, int kind, const uint8_t *gpu, size_t bytes) 
 static void dump(CvkTex *t, const NvnVkTexView *v) {
     int kind = cvk_up_kind(t);
     if (kind < 0 || !cvk_tex_image(t) || t->L.lvl_d[0] != 1) return;
-    cvk_tex_view(t, v);                                      /* the view the shaders will sample: made, or counted */
+    cvk_tex_view(t, v);
     size_t bytes = kind == 1 ? (size_t)t->width * (size_t)t->height * 4 : t->L.lvl_linear_size[0];
     Readback r;
     if (!rb_begin(&r, bytes)) return;

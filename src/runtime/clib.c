@@ -27,9 +27,9 @@
 typedef struct {
     Ctx *c;
     int is_va;
-    int gp, fp;                  /* next x / v register for a direct call */
+    int gp, fp;
     uint64_t stack;              /* next stack argument */
-    uint64_t gr_top, vr_top;     /* va_list register save areas */
+    uint64_t gr_top, vr_top;
     int32_t gr_offs, vr_offs;
 } Args;
 
@@ -62,7 +62,7 @@ static double arg_double(Args *a) {
     return v;
 }
 /* long double (binary128): a whole q register, or 16 bytes on the stack aligned to 16 */
-double quad_to_double(const uint64_t in[2]);                 /* nnlibc2.c */
+double quad_to_double(const uint64_t in[2]);
 static double arg_long_double(Args *a) {
     uint64_t q[2];
     if (a->is_va && a->vr_offs < 0) { memcpy(q, (void *)(uintptr_t)(a->vr_top + (uint64_t)(int64_t)a->vr_offs), 16); a->vr_offs += 16; }
@@ -154,7 +154,7 @@ static int guest_format(char *out, size_t size, const char *fmt, Args *a) {
             snprintf(hex, sizeof hex, pv ? "0x%016llx" : "%016llx", pv);
             snprintf(piece, sizeof piece, left ? "%-*s" : "%*s", atoi(z), hex);
         } else if (conv == 'n') {
-            uint64_t dst = arg_int(a);                        /* characters written so far */
+            uint64_t dst = arg_int(a);
             if (dst) { if (longs) wr64(dst, n); else if (halves >= 2) wr8(dst, (uint8_t)n); else if (halves == 1) wr16(dst, (uint16_t)n); else wr32(dst, (uint32_t)n); }
         } else {
             PUT('%'); PUT(conv);
@@ -211,7 +211,7 @@ static int scan_float_token(const unsigned char *s, int width, char *tok, int to
         if (i < width && s[i] == '(') {
             int j = i + 1;
             while (j < width && (isalnum(s[j]) || s[j] == '_')) j++;
-            if (j < width && s[j] == ')') i = j + 1;                 /* the payload is accepted and ignored */
+            if (j < width && s[j] == ')') i = j + 1;
         }
         tok[n] = 0; return i;
     }
@@ -301,7 +301,7 @@ static int guest_scan(const char *input, const char *fmt, Args *a) {
                         p++;
                     } else set[*p] = (unsigned char)!invert;
                 }
-                if (!*p) return matches ? matches : -1;                 /* malformed set */
+                if (!*p) return matches ? matches : -1;
             }
             set[0] = 0;
             uint64_t dst = suppress ? 0 : arg_int(a);
@@ -314,7 +314,7 @@ static int guest_scan(const char *input, const char *fmt, Args *a) {
                 s += width;
             } else {
                 while (n < width && set[s[n]]) n++;
-                if (n == 0) break;                                     /* matching failure */
+                if (n == 0) break;
                 if (dst) { memcpy((void *)(uintptr_t)dst, s, (size_t)n); wr8(dst + (uint64_t)n, 0); }
                 s += n;
             }
@@ -330,7 +330,7 @@ static int guest_scan(const char *input, const char *fmt, Args *a) {
             if ((base == 0 || base == 16) && i < width && s[i] == '0') {
                 if (i + 1 < width && (s[i + 1] | 0x20) == 'x') {
                     if (i + 2 < width && isxdigit(s[i + 2])) { i += 2; base = 16; }
-                    else { i++; digits = 1; base = base ? base : 8; s += i; goto int_done; }   /* "0x" alone reads the 0 */
+                    else { i++; digits = 1; base = base ? base : 8; s += i; goto int_done; }
                 } else if (base == 0) base = 8;
             }
             if (base == 0) base = 10;
@@ -340,7 +340,7 @@ static int guest_scan(const char *input, const char *fmt, Args *a) {
                 if (v > (~0ull - (uint64_t)d) / (uint64_t)base) overflow = 1; else v = v * (uint64_t)base + (uint64_t)d;
                 digits++;
             }
-            if (!digits) break;                                        /* matching failure */
+            if (!digits) break;
             s += i;
         int_done:
             if (overflow) v = ~0ull;
@@ -369,7 +369,7 @@ static int guest_scan(const char *input, const char *fmt, Args *a) {
             }
             continue;
         }
-        break;                                                         /* unknown conversion */
+        break;
     }
     return matches == 0 && input_failure ? -1 : matches;
 }
@@ -416,7 +416,6 @@ static void c_qsort(Ctx *c) {                             /* (base, nmemb, size,
     c->x[30] = saved_lr; c->x[31] = saved_sp;
 }
 
-/* ---------------------------------------------------------------- strings, ctype, numbers */
 static void c_atoi(Ctx *c) { RET((int64_t)atoi(STR(0))); }
 static void c_atol(Ctx *c) { RET((int64_t)strtoll(STR(0), NULL, 10)); }
 static void c_atof(Ctx *c) { double r = atof(STR(0)); vzero(&c->v[0]); c->v[0].df[0] = r; }

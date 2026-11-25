@@ -9,7 +9,6 @@
 #define SS 4                                /* subsamples per texel, per axis */
 #define S (CELL * SS)
 
-/* ---- shapes, in cell coordinates; v = 1 paints, 0 cuts */
 static void disc(uint8_t *s, float cx, float cy, float r, int v) {
     for (int j = 0; j < S; j++) for (int i = 0; i < S; i++) {
         float x = (i + .5f) / SS - cx, y = (j + .5f) / SS - cy;

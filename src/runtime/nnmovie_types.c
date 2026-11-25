@@ -41,7 +41,6 @@ void gfree(Ctx *c, void *p, int owns) {
     }
 }
 
-/* ---------------------------------------------------------------- movie::MediaData */
 enum {
     MD_NONE, MD_I32, MD_I64, MD_F32, MD_F64,
     MD_STR, MD_PTR, MD_SIZE, MD_RECT, MD_BUF
@@ -188,7 +187,6 @@ void mdata_FindString(Ctx *c) {
     RET(ok);
 }
 
-/* ---------------------------------------------------------------- movie::Buffer */
 static void buf_zero(uint64_t b) {
     memset((void *)(uintptr_t)b, 0, 0x40);
 }
