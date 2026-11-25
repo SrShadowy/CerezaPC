@@ -111,6 +111,9 @@ int cvk_tex_image(CvkTex *t) {
     }
     t->vkformat = f;
     t->aspect = cvk_aspect(f);
+    if (t->scale <= 0) t->scale = 1.0f;
+    t->iw = t->scale == 1.0f ? t->width : (int)((float)t->width * t->scale + 0.5f);
+    t->ih = t->scale == 1.0f ? t->height : (int)((float)t->height * t->scale + 0.5f);
     int layers = layers_of(t);
     VkImageCreateInfo ci = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -118,7 +121,7 @@ int cvk_tex_image(CvkTex *t) {
                  (t->aspect == VK_IMAGE_ASPECT_COLOR_BIT ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0),   /* views of another format */   /* views of another format */
         .imageType = image_type(t->target),
         .format = f,
-        .extent = {(uint32_t)t->width, (uint32_t)t->height, t->target == 2 ? (uint32_t)t->depth : 1u},
+        .extent = {(uint32_t)t->iw, (uint32_t)t->ih, t->target == 2 ? (uint32_t)t->depth : 1u},
         .mipLevels = (uint32_t)t->levels,
         .arrayLayers = (uint32_t)layers,
         .samples = (VkSampleCountFlagBits)t->samples,
@@ -265,14 +268,15 @@ VkImageView cvk_tex_view(CvkTex *t, const NvnVkTexView *v) {
 /* the view a pass draws into: one level and one layer of the texture (the game's view says which), all aspects */
 VkImageView cvk_tex_attach(CvkTex *t, const NvnVkTexView *v, VkExtent2D *ext, VkFormat *format) {
     static const uint8_t identity[4] = {2, 3, 4, 5};
+    if (!t->image) t->scale = cvk_scale_target(t);       /* made here: a render target (cvk_scale.c) */
     if (!cvk_tex_image(t)) return VK_NULL_HANDLE;
     int l0 = v && (v->set & 1) ? v->lvl0 : 0, a0 = v && (v->set & 2) ? v->lay0 : 0;
     if (l0 < 0 || l0 >= t->levels) l0 = 0;
     if (a0 < 0 || a0 >= layers_of(t)) a0 = 0;
     if (image_type(t->target) == VK_IMAGE_TYPE_3D) return VK_NULL_HANDLE;     /* a slice of a 3D image: not drawn into */
     VkFormat f = view_format(t, v && (v->set & 4) ? v->format : t->format);
-    ext->width = (uint32_t)(t->width >> l0 ? t->width >> l0 : 1);
-    ext->height = (uint32_t)(t->height >> l0 ? t->height >> l0 : 1);
+    ext->width = (uint32_t)(t->iw >> l0 ? t->iw >> l0 : 1);
+    ext->height = (uint32_t)(t->ih >> l0 ? t->ih >> l0 : 1);
     *format = f;
     VkImageViewType type = image_type(t->target) == VK_IMAGE_TYPE_1D ? VK_IMAGE_VIEW_TYPE_1D : VK_IMAGE_VIEW_TYPE_2D;
     return make_view(t, type, f, t->aspect, identity, l0, 1, a0, 1);

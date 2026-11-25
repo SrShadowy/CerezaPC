@@ -37,6 +37,8 @@ typedef struct {
     float poly_offset[3];           /* factor, units, clamp */
     uint32_t depth_clamp, depth_bounds_on, prim_restart_on, prim_restart_index;
     float depth_bounds[2];
+    float point_size;
+    uint32_t sample_mask, rasterizer_discard, render_off;     /* SetSampleMask, SetRasterizerDiscard, !SetRenderEnable */
     CvkTexPool *tpool;
     CvkSmpPool *spool;
 } CvkDrawState;
@@ -47,14 +49,8 @@ typedef struct {
     uint64_t index_addr;            /* 0: not indexed */
     int32_t base_vertex;
     uint32_t base_instance, instances;
+    uint64_t indirect;              /* *Indirect: the arguments' guest address, read when the commands run */
 } CvkDrawArgs;
-
-/* CVK_OP_SET:    a[0] offset in CvkDrawState; blob: the bytes.
- * CVK_OP_DEFER:  a[0] offset, a[1] guest address, a[2] bytes (read when the commands run).
- * CVK_OP_DRAW:   blob: CvkDrawArgs.
- * CVK_OP_UBO_UPDATE: a[0] guest address; blob: the bytes (nvnCommandBufferUpdateUniformBuffer).
- * CVK_OP_BARRIER: a[0] NVNbarrierBits.
- * CVK_OP_DISPATCH: a[0..2] work groups x, y, z. */
 
 void cvk_draw_state_reset(CvkDrawState *s);
 
@@ -102,6 +98,10 @@ void cvk_bind_report(FILE *out);
 int cvk_draw(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const CvkDrawArgs *a);
 int cvk_dispatch(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const uint32_t groups[3]);
 void cvk_comp_report(FILE *out);
+/* cvk_xfer.c: copies, clears, downsamples, counters, events (CVK_OP_XFER) */
+ImportFn cvk_pick_xfer(const char *name);
+void cvk_xfer_run(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const void *blob);
+void cvk_xfer_report(FILE *out);
 void cvk_draw_report(FILE *out);
 
 /* cvk_exec.c: the pass, for cvk_draw.c */
@@ -110,6 +110,8 @@ void cvk_pass_end(VkCommandBuffer cmd, CvkPass *pass);
 void cvk_pass_formats(const CvkPass *pass, CvkPipeIn *in);
 int cvk_pass_uses(const CvkPass *pass, const CvkTex *t);                   /* t is one of the pass's attachments */
 VkExtent2D cvk_pass_extent(const CvkPass *pass);
+void cvk_pass_scale(const CvkPass *pass, float *sx, float *sy);            /* image / game pixels of the targets */
+CvkTex *cvk_pass_target(const CvkPass *pass);                              /* the first bound colour target */
 
 
 #endif /* CEREZA_CVK_DRAW_H */

@@ -35,6 +35,8 @@ ImportFn cvk_pick(const char *name) {
     if (!fn) fn = cvk_pick_texels(name);
     if (!fn) fn = cvk_pick_cmd(name);
     if (!fn) fn = cvk_pick_rec(name);
+    if (!fn) fn = cvk_pick_xfer(name);
+    if (!fn) fn = cvk_pick_get(name);
     if (!fn) fn = cvk_pick_pending(name);
     return fn;
 }
@@ -53,6 +55,8 @@ void cvk_report(FILE *out) {
     cvk_draw_report(out);
     cvk_comp_report(out);
     cvk_bind_report(out);
+    cvk_xfer_report(out);
+    cvk_scale_report(out);
     cvk_buf_report(out);
     cvk_pending_report(out);
 }

@@ -18,6 +18,7 @@ struct CvkPass {
     VkImageView cview[8], dview;
     VkFormat cformat[8], dformat;
     int samples;
+    float sx, sy;                   /* image pixels per game pixel of the targets (internal resolution scale) */
     CvkDrawState st;
 };
 
@@ -53,6 +54,8 @@ static int attachments(CvkPass *p) {
     p->area.offset.x = p->area.offset.y = 0;
     p->area.extent.width = any ? w : 0;
     p->area.extent.height = any ? h : 0;
+    CvkTex *first = p->rt.count && p->cview[0] ? p->rt.col[0] : p->dview ? d : NULL;
+    p->sx = p->sy = first ? first->scale : 1.0f;
     return any;
 }
 
@@ -118,6 +121,15 @@ int cvk_pass_uses(const CvkPass *p, const CvkTex *t) {
     return p->dview && p->rt.depth == t;
 }
 
+CvkTex *cvk_pass_target(const CvkPass *p) {
+    return p->rt.count && p->cview[0] ? p->rt.col[0] : NULL;
+}
+
+void cvk_pass_scale(const CvkPass *p, float *sx, float *sy) {
+    *sx = p->sx > 0 ? p->sx : 1.0f;
+    *sy = p->sy > 0 ? p->sy : 1.0f;
+}
+
 VkExtent2D cvk_pass_extent(const CvkPass *p) {
     return p->area.extent;
 }
@@ -155,6 +167,30 @@ static void op_barrier(VkCommandBuffer cmd, CvkPass *p) {
                          NULL);
 }
 
+/* a draw; an indirect one takes its arguments from guest memory now: arrays {count, instances, first, base instance},
+ * elements {count, instances, first index, base vertex, base instance} */
+static void draw_op(VkCommandBuffer cmd, CvkPass *p, const CvkDrawArgs *a) {
+    if (!a->indirect) {
+        cvk_draw(cmd, p, &p->st, a);
+        return;
+    }
+    const uint32_t *w = (const uint32_t *)(uintptr_t)a->indirect;
+    CvkDrawArgs d = *a;
+    d.indirect = 0;
+    d.count = w[0];
+    d.instances = w[1];
+    if (a->index_addr) {
+        uint32_t isz = a->index_type == 0 ? 1 : a->index_type == 1 ? 2 : 4;
+        d.index_addr = a->index_addr + (uint64_t)w[2] * isz;
+        d.base_vertex = (int32_t)w[3];
+        d.base_instance = w[4];
+    } else {
+        d.first = w[2];
+        d.base_instance = w[3];
+    }
+    if (d.count && d.instances) cvk_draw(cmd, p, &p->st, &d);
+}
+
 static void replay(VkCommandBuffer cmd, CvkPass *p, const CvkCmdBuf *cb, int depth) {
     size_t pos = 0;
     while (pos + sizeof(CvkOp) <= cb->len) {
@@ -188,7 +224,7 @@ static void replay(VkCommandBuffer cmd, CvkPass *p, const CvkCmdBuf *cb, int dep
                 memcpy((uint8_t *)&p->st + o->a[0], (const void *)(uintptr_t)o->a[1], (size_t)o->a[2]);
             break;
         case CVK_OP_DRAW:
-            cvk_draw(cmd, p, &p->st, (const CvkDrawArgs *)(o + 1));
+            if (!p->st.render_off) draw_op(cmd, p, (const CvkDrawArgs *)(o + 1));
             break;
         case CVK_OP_UBO_UPDATE:                          /* the GPU writes the bytes into the buffer at this point */
             memcpy((void *)(uintptr_t)o->a[0], o + 1, o->blob);
@@ -198,9 +234,13 @@ static void replay(VkCommandBuffer cmd, CvkPass *p, const CvkCmdBuf *cb, int dep
         case CVK_OP_BARRIER:
             op_barrier(cmd, p);
             break;
+        case CVK_OP_XFER:
+            cvk_xfer_run(cmd, p, &p->st, o + 1);
+            break;
         case CVK_OP_DISPATCH: {
             uint32_t g[3] = {(uint32_t)o->a[0], (uint32_t)o->a[1], (uint32_t)o->a[2]};
-            cvk_dispatch(cmd, p, &p->st, g);
+            if (o->a[3] >= 0x1000) memcpy(g, (const void *)(uintptr_t)o->a[3], 12);      /* DispatchComputeIndirect */
+            if (g[0] && g[1] && g[2]) cvk_dispatch(cmd, p, &p->st, g);
             break;
         }
         default:

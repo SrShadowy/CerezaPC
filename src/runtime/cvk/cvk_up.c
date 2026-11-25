@@ -28,7 +28,7 @@ static Stage g_ring, g_spill[CVK_SPILLS];
 static int g_nspill;
 static uint8_t *g_tmp;              /* ASTC: the deswizzled blocks before decoding */
 static size_t g_tmp_cap;
-static long g_uploads, g_levels, g_bytes, g_out_of_bounds, g_no_stage;
+static long g_uploads, g_levels, g_bytes, g_out_of_bounds, g_no_stage, g_scaled_writes;
 static long g_skipped[TEX_FMT_COUNT];
 
 static int stage_make(Stage *s, VkDeviceSize cap) {
@@ -143,6 +143,12 @@ int cvk_tex_sync(VkCommandBuffer cmd, CvkTex *t) {
     int written = cvk_watch_written(t->addr, t->size, t->seen);      /* always asked: it takes the pending writes */
     if (t->filled && !written) return 1;
     uint32_t epoch = cvk_watch_epoch();
+    if (t->scale != 1.0f) {                              /* a scaled target: the game only draws into it (cvk_scale.c) */
+        if (t->filled) g_scaled_writes++;
+        t->filled = 1;
+        t->seen = epoch;
+        return 1;
+    }
     int kind = cvk_up_kind(t);
     t->filled = 1;
     t->seen = epoch;
@@ -168,8 +174,9 @@ void cvk_tex_drawn(CvkTex *t) {
 }
 
 void cvk_up_report(FILE *out) {
-    fprintf(out, "cvk: uploads %ld (%ld levels, %ld MiB), %ld levels out of bounds, %ld without staging space", g_uploads,
-            g_levels, g_bytes >> 20, g_out_of_bounds, g_no_stage);
+    fprintf(out, "cvk: uploads %ld (%ld levels, %ld MiB), %ld levels out of bounds, %ld without staging space, "
+                 "%ld CPU writes to scaled targets not taken", g_uploads, g_levels, g_bytes >> 20, g_out_of_bounds, g_no_stage,
+            g_scaled_writes);
     for (int i = 0; i < TEX_FMT_COUNT; i++) {
         if (g_skipped[i]) fprintf(out, ", not uploaded fmt 0x%x: %ld", i, g_skipped[i]);
     }

@@ -92,7 +92,7 @@ static void rb_end(Readback *r) {
 static void copy_level0(VkCommandBuffer cmd, CvkTex *t, VkBuffer buf) {
     cvk_tex_layout(cmd, t, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     VkBufferImageCopy r = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-                           .imageExtent = {(uint32_t)t->width, (uint32_t)t->height, 1}};
+                           .imageExtent = {(uint32_t)t->iw, (uint32_t)t->ih, 1}};
     vkCmdCopyImageToBuffer(cmd, t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buf, 1, &r);
 }
 
@@ -102,9 +102,9 @@ static void capture(CvkTex *t, const char *path) {
     int rgba = t->vkformat == VK_FORMAT_R8G8B8A8_UNORM || t->vkformat == VK_FORMAT_R8G8B8A8_SRGB;
     if (!t->image || (!bgra && !rgba)) return;
     Readback r;
-    if (!rb_begin(&r, (VkDeviceSize)t->width * (VkDeviceSize)t->height * 4)) return;
+    if (!rb_begin(&r, (VkDeviceSize)t->iw * (VkDeviceSize)t->ih * 4)) return;
     copy_level0(r.cmd, t, r.buf);
-    if (rb_wait(&r)) write_ppm(path, r.map, t->width, t->height, bgra);
+    if (rb_wait(&r)) write_ppm(path, r.map, t->iw, t->ih, bgra);
     rb_end(&r);
 }
 

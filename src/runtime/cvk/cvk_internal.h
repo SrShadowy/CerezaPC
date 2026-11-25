@@ -23,7 +23,7 @@
 /* object tags written at guest object + 8 (cvk's own, never mixed with another engine's objects) */
 enum { CVK_K_DEV = 0x6476636bu, CVK_K_TEX = 0x7476636bu, CVK_K_WIN = 0x7776636bu, CVK_K_QUEUE = 0x7176636bu,
        CVK_K_SYNC = 0x7376636bu, CVK_K_CMD = 0x6376636bu, CVK_K_PROG = 0x7076636bu, CVK_K_TPOOL = 0x5476636bu,
-       CVK_K_SPOOL = 0x5376636bu };
+       CVK_K_SPOOL = 0x5376636bu, CVK_K_EVENT = 0x4576636bu };
 
 typedef struct {
     SDL_Window *window;
@@ -65,14 +65,20 @@ typedef struct {
     struct CvkShader *sh[6];        /* the translated stages (cvk_shq.c), valid once ready == gen */
     uint32_t gen, ready;            /* SetShaders count; the count whose stages are in sh */
 } CvkProgram;     /* NVN stages: 0 vertex 1 fragment 2 geometry 3 tess ctl 4 tess eval 5 compute */
-typedef struct { uint64_t mem; uint32_t count; CvkTex **tex; NvnVkTexView *view; } CvkTexPool;
-typedef struct { uint64_t mem; uint32_t count; uint8_t (*params)[48]; VkSampler *vk; } CvkSmpPool;
+typedef struct { uint64_t mem, pool, offset; uint32_t count; CvkTex **tex; NvnVkTexView *view; } CvkTexPool;
+typedef struct { uint64_t mem, pool, offset; uint32_t count; uint8_t (*params)[48]; VkSampler *vk; } CvkSmpPool;
 
 /* a recorded NVN command buffer: a byte stream of CvkOp headers, each followed by `blob` bytes */
 typedef struct { uint32_t op, blob; uint64_t a[6]; } CvkOp;
-typedef struct { uint8_t *data; size_t len, cap; int recording; } CvkCmdBuf;
+typedef struct {
+    uint8_t *data;
+    size_t len, cap;
+    int recording;
+    int64_t copy_row_stride, copy_image_stride;   /* SetCopyRowStride / SetCopyImageStride: taken by the copies recorded */
+    uint64_t mem_callback, mem_callback_data;
+} CvkCmdBuf;
 enum { CVK_OP_CALL = 1, CVK_OP_SET_RTS, CVK_OP_CLEAR_COLOR, CVK_OP_CLEAR_DS, CVK_OP_PENDING, CVK_OP_SET, CVK_OP_DEFER,
-       CVK_OP_DRAW, CVK_OP_UBO_UPDATE, CVK_OP_BARRIER, CVK_OP_DISPATCH };
+       CVK_OP_DRAW, CVK_OP_UBO_UPDATE, CVK_OP_BARRIER, CVK_OP_DISPATCH, CVK_OP_XFER };
 
 /* cvk_device.c / cvk_swap.c */
 int cvk_device_init(SDL_Window *window);
@@ -86,7 +92,9 @@ VkFormat cvk_vertex_format(int nvn_format, int *kind);     /* kind: 0 float, 1 u
 /* cvk_obj.c / cvk_cmd.c / cvk_exec.c / cvk_diag.c */
 ImportFn cvk_pick_obj(const char *name);
 int cvk_depth_mode(void);                                  /* nvnDeviceSetDepthMode: 0 near is -w, 1 near is 0 */
+uint64_t cvk_device_guest(void);                           /* the game's NVNdevice */
 ImportFn cvk_pick_cmd(const char *name);
+ImportFn cvk_pick_get(const char *name);                  /* cvk_get.c: queries, events, entries without effect */
 CvkCmdBuf *cvk_cmd_of(uint64_t guest);
 void cvk_exec_submit(CvkCmdBuf *cb);
 void cvk_pending_report(FILE *out);

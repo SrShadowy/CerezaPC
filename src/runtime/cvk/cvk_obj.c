@@ -14,7 +14,9 @@ static void o_nop(Ctx *c) { (void)c; }
 static void o_one(Ctx *c) { RET(1); }
 
 /* ---- device: handles are (texture id | sampler id << 20), as the game's shaders read them from c2 */
-static void dev_initialize(Ctx *c) { nvn_hnew(A0, CVK_K_DEV, 8); RET(1); }
+static uint64_t g_device;
+static void dev_initialize(Ctx *c) { nvn_hnew(A0, CVK_K_DEV, 8); g_device = A0; RET(1); }
+uint64_t cvk_device_guest(void) { return g_device; }
 static void dev_tex_handle(Ctx *c) { RET((uint64_t)(int64_t)(int32_t)((uint32_t)A1 | (uint32_t)A2 << 20) | 0x100000000ull); }
 static void dev_texel_handle(Ctx *c) { RET((uint64_t)(int64_t)(int32_t)(uint32_t)A1 | 0x100000000ull); }
 static void dev_image_handle(Ctx *c) { RET((uint64_t)(int64_t)(int32_t)(uint32_t)A1); }
@@ -37,6 +39,8 @@ static uint64_t pool_base(uint64_t pool, uint64_t offset) {
 static void tpool_initialize(Ctx *c) {
     CvkTexPool *p = nvn_hnew(A0, CVK_K_TPOOL, sizeof *p);
     p->mem = pool_base(A1, A2);
+    p->pool = A1;
+    p->offset = A2;
     p->count = (uint32_t)A3;
     p->tex = calloc(p->count ? p->count : 1, sizeof *p->tex);
     p->view = calloc(p->count ? p->count : 1, sizeof *p->view);
@@ -56,6 +60,8 @@ static void tpool_register(Ctx *c) {                     /* (pool, id, texture, 
 static void spool_initialize(Ctx *c) {
     CvkSmpPool *p = nvn_hnew(A0, CVK_K_SPOOL, sizeof *p);
     p->mem = pool_base(A1, A2);
+    p->pool = A1;
+    p->offset = A2;
     p->count = (uint32_t)A3;
     p->params = calloc(p->count ? p->count : 1, sizeof *p->params);
     p->vk = calloc(p->count ? p->count : 1, sizeof *p->vk);
@@ -118,6 +124,7 @@ static void win_initialize(Ctx *c) {                     /* (window, builder) */
     w->interval = rd8(A1 + 4);
     display_set_interval(w->interval);
     for (int i = 0; i < w->count; i++) w->tex[i] = cvk_tex_of(rd64(A1 + 8 + (uint64_t)i * 8));
+    if (w->count && w->tex[0]) cvk_scale_screen(w->tex[0]->width, w->tex[0]->height);   /* what resolution_scale scales */
     RET(1);
 }
 

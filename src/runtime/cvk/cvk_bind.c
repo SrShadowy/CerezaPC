@@ -143,11 +143,13 @@ static void c2_table(const CvkDrawState *s, int st, uint32_t *w) {
     for (int u = 0; u < 32; u++) {
         CvkTexBind b;
         if (!resolve(s, s->tex[st][u], &b)) continue;
+        int l0 = b.has_v && (b.v.set & 1) && b.v.lvl0 > 0 && b.v.lvl0 < b.t->levels ? b.v.lvl0 : 0;   /* the view's base */
+        int nl = b.has_v && (b.v.set & 1) && b.v.nlvl > 0 ? b.v.nlvl : b.t->levels - l0;
         w[8 + 2 * u] = (uint32_t)s->tex[st][u];
-        w[96 + 4 * u] = (uint32_t)b.t->width;
-        w[97 + 4 * u] = (uint32_t)b.t->height;
+        w[96 + 4 * u] = (uint32_t)(b.t->width >> l0 ? b.t->width >> l0 : 1);
+        w[97 + 4 * u] = (uint32_t)(b.t->height >> l0 ? b.t->height >> l0 : 1);
         w[98 + 4 * u] = (uint32_t)(b.t->target == 2 ? b.t->depth : b.t->L.layers);
-        w[99 + 4 * u] = (uint32_t)b.t->levels | (b.t->target == 2 ? 1u << 16 : 0u);
+        w[99 + 4 * u] = (uint32_t)nl | (b.t->target == 2 ? 1u << 16 : 0u);
     }
 }
 

@@ -23,6 +23,8 @@ typedef struct CvkTex {
     VkFormat vkformat;
     VkImageAspectFlags aspect;
     VkImageLayout layout;
+    int iw, ih;                     /* the image's size: width / height times scale */
+    float scale;                    /* internal resolution scale of the image (cvk_scale.c); 0 until it is made */
     uint32_t seen;                  /* write-watch epoch of the guest texels the image holds (cvk_watch.c) */
     uint8_t filled;                 /* the image holds the texels: uploaded (cvk_up.c) or drawn by the GPU */
     int nviews;
@@ -47,8 +49,10 @@ void cvk_up_reset(void);
 int cvk_up_kind(const CvkTex *t);                   /* 0 bytes as stored, 1 ASTC decoded to RGBA8, -1 not uploaded */
 void cvk_up_report(FILE *out);
 
-/* cvk_texels.c: nvnTextureWriteTexels(Strided), FlushTexels, InvalidateTexels */
+/* cvk_texels.c: nvnTextureWrite/ReadTexels(Strided), FlushTexels, InvalidateTexels; rows <-> guest storage */
 ImportFn cvk_pick_texels(const char *name);
+int cvk_texels_copy(CvkTex *t, const NvnVkTexView *v, const int32_t *region, uint8_t *data, int64_t row_stride,
+                    int64_t img_stride, int to_texture);
 void cvk_texels_report(FILE *out);
 
 /* cvk_watch.c: which guest pages the CPU wrote, from the kernel write watch (GetWriteWatch over userfaultfd) */
@@ -74,5 +78,13 @@ void cvk_buf_report(FILE *out);
 /* cvk_dummy.c: 1x1 stand-ins for a texture slot the game left empty or bound with another shape */
 VkImageView cvk_dummy_view(const char *glsl_type);                        /* MxOut.smp type, e.g. "usampler2DArray" */
 VkSampler cvk_dummy_sampler(int shadow);
+
+/* cvk_scale.c: internal resolution scale, the upscaler to the window */
+float cvk_scale_factor(void);
+int cvk_scale_active(void);
+void cvk_scale_screen(int w, int h);                                       /* the game's window texture size */
+float cvk_scale_target(const CvkTex *t);                                   /* for a texture made as a render target */
+void cvk_scale_present(VkCommandBuffer cmd, VkImage src, VkExtent2D se, VkImage dst, VkExtent2D de);
+void cvk_scale_report(FILE *out);
 
 #endif /* CEREZA_CVK_RES_H */

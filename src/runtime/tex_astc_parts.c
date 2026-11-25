@@ -171,7 +171,8 @@ int astc_unquant_weight(AstcEnc e, int m, int tq) {
 
 static uint32_t astc_hash52(uint32_t p) {
     p ^= p >> 15; p -= p << 17; p += p << 7; p += p << 4; p ^= p >> 5;
-    p += p << 16; p ^= p >> 7; p ^= p >> 3; p += p << 6; p ^= p >> 17;
+    p += p << 16; p ^= p >> 7; p ^= p >> 3; p ^= p << 6; p ^= p >> 17;      /* "^= << 6" as ARM's reference: "+=" moved
+                                                                                * multi-partition boundaries (blocky alpha edges) */
     return p;
 }
 

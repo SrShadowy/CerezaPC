@@ -131,6 +131,11 @@ static void set_depth_bounds(Ctx *c) {
     set(c, OFF(depth_bounds_on), &on, 4);
     set(c, OFF(depth_bounds), v, sizeof v);
 }
+static void set_point_size(Ctx *c) { set(c, OFF(point_size), &c->v[0].f[0], 4); }
+static void set_sample_mask(Ctx *c) { uint32_t v = (uint32_t)A1; set(c, OFF(sample_mask), &v, 4); }
+static void set_raster_discard(Ctx *c) { uint32_t v = (uint32_t)(A1 & 1); set(c, OFF(rasterizer_discard), &v, 4); }
+static void set_render_enable(Ctx *c) { uint32_t v = !(A1 & 1); set(c, OFF(render_off), &v, 4); }
+static void bind_imgs_def(Ctx *c) { if (stage_ok(A1)) defer(c, STAGE_ARRAY(img, 8, 8), 8, 8, (int)A2, (int)A3, c->x[4]); }
 static void set_prim_restart(Ctx *c) { uint32_t v[2] = {(uint32_t)(A1 & 1), (uint32_t)A2}; set(c, OFF(prim_restart_on), v, sizeof v); }
 
 /* ---- draws */
@@ -147,6 +152,22 @@ static void draw_elements(Ctx *c) { draw(c, (uint32_t)A1, (uint32_t)A2, 0, (uint
 static void draw_elements_bv(Ctx *c) { draw(c, (uint32_t)A1, (uint32_t)A2, 0, (uint32_t)A3, c->x[4], (int32_t)c->x[5], 0, 1); }
 static void draw_elements_inst(Ctx *c) {
     draw(c, (uint32_t)A1, (uint32_t)A2, 0, (uint32_t)A3, c->x[4], (int32_t)c->x[5], (uint32_t)c->x[6], (uint32_t)c->x[7]);
+}
+
+/* indirect: the arguments are read from guest memory when the commands run (shortcut: arguments a shader writes in the
+ * same submit are not seen yet; none seen) */
+static void draw_arrays_indirect(Ctx *c) {               /* (cmd, mode, indirect address) */
+    CvkDrawArgs d = {.mode = (uint32_t)A1, .count = 1, .instances = 1, .indirect = A2};
+    if (A2 >= 0x1000) cvk_rec_op(A0, CVK_OP_DRAW, NULL, 0, &d, sizeof d);
+}
+static void draw_elements_indirect(Ctx *c) {             /* (cmd, mode, index type, index address, indirect address) */
+    CvkDrawArgs d = {.mode = (uint32_t)A1, .index_type = (uint32_t)A2, .count = 1, .index_addr = A3, .instances = 1,
+                     .indirect = c->x[4]};
+    if (c->x[4] >= 0x1000 && A3 >= 0x1000) cvk_rec_op(A0, CVK_OP_DRAW, NULL, 0, &d, sizeof d);
+}
+static void dispatch_indirect(Ctx *c) {                  /* (cmd, indirect address): x, y, z work groups */
+    uint64_t a[4] = {0, 0, 0, A1};
+    if (A1 >= 0x1000) cvk_rec_op(A0, CVK_OP_DISPATCH, a, 4, NULL, 0);
 }
 
 /* (cmd, buffer address, buffer size, offset, data size, data): the bytes land in the buffer when the commands run */
@@ -188,7 +209,12 @@ ImportFn cvk_pick_rec(const char *name) {
         {"nvnCommandBufferDrawElements", draw_elements}, {"nvnCommandBufferDrawElementsBaseVertex", draw_elements_bv},
         {"nvnCommandBufferDrawElementsInstanced", draw_elements_inst},
         {"nvnCommandBufferUpdateUniformBuffer", update_ubo}, {"nvnCommandBufferBarrier", barrier},
-        {"nvnCommandBufferDispatchCompute", dispatch},
+        {"nvnCommandBufferDispatchCompute", dispatch}, {"nvnCommandBufferDispatchComputeIndirect", dispatch_indirect},
+        {"nvnCommandBufferDrawArraysIndirect", draw_arrays_indirect},
+        {"nvnCommandBufferDrawElementsIndirect", draw_elements_indirect},
+        {"nvnCommandBufferSetPointSize", set_point_size}, {"nvnCommandBufferSetSampleMask", set_sample_mask},
+        {"nvnCommandBufferSetRasterizerDiscard", set_raster_discard}, {"nvnCommandBufferSetRenderEnable", set_render_enable},
+        {"nvnCommandBufferBindImagesDeferred", bind_imgs_def},
         {"nvnCommandBufferSetShaderScratchMemory", no_effect},
     };
     for (size_t i = 0; i < sizeof tab / sizeof tab[0]; i++) {
@@ -215,4 +241,6 @@ void cvk_draw_state_reset(CvkDrawState *s) {
     for (int i = 0; i < 16; i++) s->dr[i][1] = 1.0f;
     for (int f = 0; f < 2; f++) s->stencil_mask[f] = s->stencil_vmask[f] = 0xffu;
     s->depth_bounds[1] = 1.0f;
+    s->point_size = 1.0f;
+    s->sample_mask = 0xffffffffu;
 }

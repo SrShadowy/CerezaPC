@@ -57,6 +57,7 @@ void cvk_shader_input(MxIn *in, const CvkStage *st, const uint8_t *code, const u
     in->tex_base = CVK_SH_STRIDE * (unsigned)s;
     in->image_base = CVK_SH_STRIDE * (unsigned)s + CVK_SH_IMAGE;
     in->lone_lane = s == MX_TESS_CONTROL || s == MX_TESS_EVAL;     /* [issue 207] of the old engine: every GPU */
+    in->screen_scale = s == MX_FRAGMENT && cvk_scale_active();      /* game pixels in a scaled pass (cvk_scale.c) */
     memcpy(in->local_size, st->local, sizeof in->local_size);
     in->smem_bytes = st->smem;
     in->lmem_bytes = st->lmem;

@@ -40,8 +40,9 @@ static int index_data(const CvkDrawArgs *a, CvkSpan *out, VkIndexType *type, uin
 }
 
 /* ---- dynamic state */
-static void dynamic_state(VkCommandBuffer cmd, const CvkDrawState *s, VkExtent2D ext, uint32_t topo_mode) {
-    float x = s->vp[0][0], y = s->vp[0][1], w = s->vp[0][2], h = s->vp[0][3];
+static void dynamic_state(VkCommandBuffer cmd, const CvkDrawState *s, VkExtent2D ext, uint32_t topo_mode, float sx,
+                          float sy) {
+    float x = s->vp[0][0] * sx, y = s->vp[0][1] * sy, w = s->vp[0][2] * sx, h = s->vp[0][3] * sy;   /* game -> image pixels */
     if (w <= 0 || h <= 0) {
         x = y = 0;
         w = (float)ext.width;
@@ -51,8 +52,10 @@ static void dynamic_state(VkCommandBuffer cmd, const CvkDrawState *s, VkExtent2D
     vkCmdSetViewportWithCount(cmd, 1, &vp);
     VkRect2D sc = {{0, 0}, ext};
     if (s->sc[0][2] > 0 && s->sc[0][3] > 0) {
-        int32_t x0 = s->sc[0][0] > 0 ? s->sc[0][0] : 0, y0 = s->sc[0][1] > 0 ? s->sc[0][1] : 0;
-        int32_t x1 = s->sc[0][0] + s->sc[0][2], y1 = s->sc[0][1] + s->sc[0][3];
+        int32_t gx0 = s->sc[0][0] > 0 ? s->sc[0][0] : 0, gy0 = s->sc[0][1] > 0 ? s->sc[0][1] : 0;
+        int32_t x0 = (int32_t)((float)gx0 * sx + 0.5f), y0 = (int32_t)((float)gy0 * sy + 0.5f);
+        int32_t x1 = (int32_t)((float)(s->sc[0][0] + s->sc[0][2]) * sx + 0.5f);
+        int32_t y1 = (int32_t)((float)(s->sc[0][1] + s->sc[0][3]) * sy + 0.5f);
         if (x1 > (int32_t)ext.width) x1 = (int32_t)ext.width;
         if (y1 > (int32_t)ext.height) y1 = (int32_t)ext.height;
         sc.offset = (VkOffset2D){x0, y0};
@@ -86,6 +89,7 @@ static void dynamic_state(VkCommandBuffer cmd, const CvkDrawState *s, VkExtent2D
     vkCmdSetStencilTestEnable(cmd, (s->ds >> 2) & 1);
     int strip = topo_mode == 3 || topo_mode == 5 || topo_mode == 6 || topo_mode == 8 || topo_mode == 9;
     vkCmdSetPrimitiveRestartEnable(cmd, strip && s->prim_restart_on);
+    vkCmdSetRasterizerDiscardEnable(cmd, s->rasterizer_discard != 0);
     if (g_cvk.has_depth_bounds) {
         vkCmdSetDepthBoundsTestEnable(cmd, s->depth_bounds_on);
         vkCmdSetDepthBounds(cmd, s->depth_bounds[0], s->depth_bounds[1]);
@@ -152,10 +156,14 @@ int cvk_draw(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const Cv
     }
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pp->pipe);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pp->lay->layout, 0, 2, sets, 0, NULL);
-    struct { uint32_t alpha[2]; float point_size, pad; } pc = {{s->color[2], 0}, 1.0f, 0};
+    float sx, sy;
+    cvk_pass_scale(pass, &sx, &sy);
+    /* the translator's MXPC block: alpha test, point size, then game pixels per image pixel (gl_FragCoord, screen_scale) */
+    struct { uint32_t alpha[2]; float point_size, fcs, fcs_y, pad; } pc = {{s->color[2], 0}, s->point_size > 0 ? s->point_size : 1.0f,
+                                                                           1.0f / sx, 1.0f / sy, 0};
     memcpy(&pc.alpha[1], &s->alpha_ref, 4);
     vkCmdPushConstants(cmd, pp->lay->layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
-    dynamic_state(cmd, s, cvk_pass_extent(pass), a->mode);
+    dynamic_state(cmd, s, cvk_pass_extent(pass), a->mode, sx, sy);
     if (a->index_addr || a->mode == 7 || a->mode == 2) {
         CvkSpan ib;
         VkIndexType it;

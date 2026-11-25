@@ -8,6 +8,7 @@
 #include <stdlib.h>
 
 #include "cvk_sh.h"
+#include "gfx_options.h"
 
 static void destroy_swapchain(void) {
     if (g_cvk.swapchain) vkQueueWaitIdle(g_cvk.queue);      /* its images may still be read by the queue */
@@ -33,6 +34,27 @@ static VkSurfaceFormatKHR pick_surface_format(void) {
     return pick;
 }
 
+/* graphics.ini vsync (gfx_options present; WT_VK_PRESENT wins): 1 on -> FIFO, 2 off -> IMMEDIATE, 3 mailbox -> MAILBOX,
+ * 0 clock / 5 auto -> MAILBOX (else IMMEDIATE) with the frame paced by display.c's clock, 4 display -> FIFO.
+ * A mode the surface lacks falls back to FIFO, which every surface has. */
+static VkPresentModeKHR present_mode(void) {
+    static const VkPresentModeKHR want[6][2] = {
+        {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR}, {VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_FIFO_KHR},
+        {VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR}, {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_FIFO_KHR},
+        {VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_FIFO_KHR}, {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR}};
+    VkPresentModeKHR have[8];
+    uint32_t n = 8;
+    vkGetPhysicalDeviceSurfacePresentModesKHR(g_cvk.gpu, g_cvk.surface, &n, have);
+    int opt = gfx_options()->present;
+    if (opt < 0 || opt > 5) opt = 5;
+    for (int k = 0; k < 2; k++) {
+        for (uint32_t i = 0; i < n; i++) {
+            if (have[i] == want[opt][k]) return want[opt][k];
+        }
+    }
+    return VK_PRESENT_MODE_FIFO_KHR;
+}
+
 static int create_swapchain(void) {
     VkSurfaceCapabilitiesKHR caps;
     vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_cvk.gpu, g_cvk.surface, &caps);
@@ -56,7 +78,7 @@ static int create_swapchain(void) {
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .preTransform = caps.currentTransform,
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
-        .presentMode = VK_PRESENT_MODE_FIFO_KHR,          /* shortcut: vsync modes of graphics.ini come with M7 */
+        .presentMode = present_mode(),
         .clipped = VK_TRUE,
         .oldSwapchain = g_cvk.swapchain,
     };
@@ -71,6 +93,8 @@ static int create_swapchain(void) {
     g_cvk.sc_extent = ext;
     g_cvk.sc_count = 8;
     vkGetSwapchainImagesKHR(g_cvk.dev, sc, &g_cvk.sc_count, g_cvk.sc_images);
+    LOG_I("CVK", "swapchain %ux%u, present mode %d (graphics.ini vsync %d)", ext.width, ext.height, (int)ci.presentMode,
+          gfx_options()->present);
     return 1;
 }
 
@@ -110,14 +134,8 @@ static void record_blit(VkCommandBuffer cmd, CvkTex *t, VkImage dst) {
         return;
     }
     cvk_tex_layout(cmd, t, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    VkImageBlit r = {
-        .srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-        .srcOffsets = {{0, 0, 0}, {t->width, t->height, 1}},
-        .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-        .dstOffsets = {{0, 0, 0}, {(int32_t)g_cvk.sc_extent.width, (int32_t)g_cvk.sc_extent.height, 1}},
-    };
-    vkCmdBlitImage(cmd, t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &r,
-                   VK_FILTER_LINEAR);
+    VkExtent2D se = {(uint32_t)t->iw, (uint32_t)t->ih};
+    cvk_scale_present(cmd, t->image, se, dst, g_cvk.sc_extent);  /* the upscaler of graphics.ini (cvk_scale.c) */
     sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 }
 

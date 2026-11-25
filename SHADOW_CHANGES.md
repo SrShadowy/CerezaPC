@@ -284,7 +284,7 @@ O sintoma de "grade/blocos" sobre a vinheta escura da tela de título vinha de d
 
 ---
 
-## 16. Motor gráfico próprio `cvk` — M0 (estrutura e seleção), M1 (device, swapchain, clear, apresentação), M2 (texturas), M3 (shaders), M4 (draws gráficos) e M5 (compute e coerência)
+## 16. Motor gráfico próprio `cvk` — M0 (estrutura e seleção), M1 (device, swapchain, clear, apresentação), M2 (texturas), M3 (shaders), M4 (draws gráficos), M5 (compute e coerência), M6 (cópias, consultas, nenhum MISSING) e M7 (escala, upscaler, vsync)
 Plano: reescrever o motor NVN → Vulkan como código nosso, independente do Eden, aplicando desde o início as lições das
 seções 9–11 (storage buffers dimensionados pelo descritor, coerência do compute, views de stencil, orientação
 viewport/face, layout único de textura, write-watch). O Eden fica como referência até o `cvk` empatar (etapas M1–M8).
@@ -394,3 +394,40 @@ viewport/face, layout único de textura, write-watch). O Eden fica como referên
 - **Validação M5**: rota até o portão com as criaturas (andando): quadros 900–1800 com diferença média 0,5–2,9 para o
   Eden (névoa, caminho, ruínas, círculo de pedra, portão, sombras, diálogo); 239 615 draws, 3164 dispatches, 4746
   faixas escritas devolvidas, 0 falhas. Sem avisos com `-Wall -Wextra`; Eden igual; `audit.sh` 0/0.
+- **M6 (cópias, consultas, nenhum MISSING)**:
+  - `cvk_xfer.c` (`CVK_OP_XFER`, executado fora de passe na ordem dos comandos): buffer→buffer e ClearBuffer na GPU
+    entre spans (o destino conta como escrito e volta à memória do jogo); buffer→textura na memória do jogo pela CPU
+    (`cvk_texels_copy`, marcada: o próximo uso sobe, em qualquer formato); textura→buffer na GPU quando a imagem tem os
+    bytes do jogo, senão da memória do jogo; textura→textura, Downsample e DrawTexture por cópia/blit (destino conta
+    como desenhado); ClearTexture de nível inteiro; ReportCounter/ReportValue e eventos escritos na memória quando os
+    comandos rodam (o submit espera a GPU). Os strides de cópia são estado do command buffer.
+  - `cvk_rec.c`: desenhos e dispatch indiretos (argumentos lidos da memória na execução), SetPointSize (constante de
+    push), SetSampleMask (chave do pipeline), SetRasterizerDiscard (estado dinâmico), SetRenderEnable,
+    BindImagesDeferred. `cvk_texels.c`: ReadTexels(Strided) a partir da memória do jogo.
+  - `cvk_get.c`: consultas de objetos de estado, views, pools, builders; eventos; timestamps; entradas sem efeito
+    (rótulos e marcadores de depuração, checkpoints, dicas do Maxwell, FenceSync/WaitSync de uma fila síncrona).
+  - Pendentes contados (aparecem no `cvk_report` se chamados): texturas/samplers separados, transform feedback,
+    tesselação, subrotinas, conservative raster, swizzle de viewport, ResolveDepthBuffer, render condicional,
+    MultiDraw*IndirectCount, MapVirtual.
+- **Validação M6**: nomes buscados pelo jogo sem implementação: 178 → **0**; nenhuma função MISSING chamada; nenhum
+  pendente chamado na rota até o portão; quadros iguais aos da M5 (diferença para o Eden 1,25–2,62). As cópias,
+  limpezas, contadores e eventos **não são usados pelo jogo nesta rota** (todos os contadores em 0): implementados,
+  ainda não exercitados. Sem avisos com `-Wall -Wextra`; Eden igual; `audit.sh` 0/0.
+- **M7 (escala de resolução, upscaler, vsync)**:
+  - `cvk_scale.c`: `resolution_scale` do `graphics.ini` (`WT_VK_SCALE` vence, 0,25–3,0). Escala os alvos de render
+    do tamanho da tela do jogo (as texturas da janela) ou de uma potência de dois abaixo (1600x900 … 100x56); o que a
+    CPU preenche e alvos de outros tamanhos ficam no tamanho do jogo. Imagem escalada não recebe texels da CPU.
+  - Passe escalado: viewport e scissor multiplicados (`cvk_pass_scale`); fragmentos traduzidos com
+    `MxIn.screen_scale` (gl_FragCoord volta a pixels do jogo pela constante `mx_fcs`; texelFetch mapeado da grade do
+    jogo, tabela de tamanhos do c2, para a da imagem). Cópias, blits e DrawTexture endereçam a imagem escalada.
+  - c2 (tamanhos do TXQ / texelFetch) passa a dar o nível base da view, não o nível 0 da textura.
+  - Upscaler plugável na apresentação (`cvk_scale_present`): bilinear agora; os modos FSR/DLSS do `graphics.ini`
+    caem nele com aviso até existirem aqui. `aspect = keep` mantém a forma com barras pretas; `stretch` preenche.
+  - `cvk_swap.c`: `vsync` do `graphics.ini` → modo de apresentação (on FIFO, off IMMEDIATE, mailbox MAILBOX,
+    clock/auto MAILBOX ou IMMEDIATE com o relógio do `display.c`, display FIFO; FIFO quando falta o modo).
+- **Validação M7**: rota até o portão em 1.0 / 1.5 / 2.0 (`WT_VK_SCALE`): 0 falhas; 1.0 idêntico à M6; capturas de
+  1.5 (2400x1350) e 2.0 (3200x1800) reduzidas a 1600x900 ficam a 1,4–2,8 do Eden (fora o quadro do vídeo do título,
+  3,7 / 7,9 por tempo de quadro); grade do portão e bordas visivelmente mais nítidas, texto e UI sem artefato. Com o
+  `graphics.ini` do usuário (1.2): 23 alvos escalados. `vsync = clock` escolheu MAILBOX. Eden igual; `audit.sh` 0/0.
+- Limites: shaders de compute leem alvos escalados com coordenadas do jogo (sem mapeamento; nenhum defeito visto);
+  imagens de storage em alvos escalados não são mapeadas.

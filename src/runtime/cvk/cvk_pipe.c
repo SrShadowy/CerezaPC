@@ -24,7 +24,7 @@ typedef struct {
     uint32_t topology, polygon, depth_clamp, clip_neg, samples, a2c, logic_op, ncolor;
     VkFormat color[8], depth, stencil;
     uint8_t blend[8][8];
-    uint32_t blend_on, chanmask;
+    uint32_t blend_on, chanmask, sample_mask;
 } PipeKey;
 
 typedef struct PipeEntry { PipeKey key; CvkPipe p; struct PipeEntry *next; } PipeEntry;
@@ -104,7 +104,7 @@ const CvkLayout *cvk_layout_get(const CvkShader *vs, const CvkShader *fs) {
     if (fs) layout_bindings(l, fs);
     l->set[0] = set_layout(l, 0);
     l->set[1] = set_layout(l, 1);
-    VkPushConstantRange pc = {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16};
+    VkPushConstantRange pc = {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 24};   /* MXPC with mx_fcs */
     VkPipelineLayoutCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 2,
                                      .pSetLayouts = l->set, .pushConstantRangeCount = vs->stage == 5 ? 0u : 1u,
                                      .pPushConstantRanges = &pc};
@@ -189,6 +189,7 @@ static void make_key(PipeKey *k, const CvkPipeIn *in, const CvkDrawState *s, con
     k->clip_neg = cvk_depth_mode() == 0 && g_cvk.has_clip_control;
     k->samples = (uint32_t)(in->samples > 0 ? in->samples : 1);
     k->a2c = s->ms[1] & 1;
+    k->sample_mask = s->sample_mask;
     k->logic_op = s->color[1] != 3 && g_cvk.has_logic_op ? s->color[1] : 3;
     k->ncolor = (uint32_t)in->ncolor;
     memcpy(k->color, in->color, sizeof k->color);
@@ -220,7 +221,7 @@ static VkPipeline build(const PipeKey *k) {
                                                  .lineWidth = 1.0f};
     VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
                                                .rasterizationSamples = (VkSampleCountFlagBits)k->samples,
-                                               .alphaToCoverageEnable = k->a2c};
+                                               .pSampleMask = &k->sample_mask, .alphaToCoverageEnable = k->a2c};
     VkPipelineDepthStencilStateCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
     VkPipelineColorBlendAttachmentState cb[8];
     for (uint32_t i = 0; i < k->ncolor; i++) {
@@ -240,7 +241,7 @@ static VkPipeline build(const PipeKey *k) {
         VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_STENCIL_REFERENCE, VK_DYNAMIC_STATE_CULL_MODE,
         VK_DYNAMIC_STATE_FRONT_FACE, VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE,
         VK_DYNAMIC_STATE_DEPTH_COMPARE_OP, VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE, VK_DYNAMIC_STATE_STENCIL_OP,
-        VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE, VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE,
+        VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE, VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE, VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE,
         VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE, VK_DYNAMIC_STATE_DEPTH_BOUNDS};
     VkPipelineDynamicStateCreateInfo dy = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
                                            .dynamicStateCount = (uint32_t)(sizeof dyn / sizeof dyn[0]) - (g_cvk.has_depth_bounds ? 0u : 2u),

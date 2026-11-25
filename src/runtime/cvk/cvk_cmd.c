@@ -47,6 +47,7 @@ static void cmd_begin(Ctx *c) {
     if (!cb) return;
     cb->len = 0;
     cb->recording = 1;
+    cb->copy_row_stride = cb->copy_image_stride = 0;
 }
 
 static void cmd_end(Ctx *c) {
@@ -102,17 +103,24 @@ static void cmd_clear_ds(Ctx *c) {                       /* (cmd, float depth [v
 /* ---- Maxwell-only hints (tiled cache, color reduction, ZCull save / restore): no Vulkan equivalent, no effect */
 static void cmd_hint(Ctx *c) { (void)c; }
 
-/* ---- pending: accepted, counted, no effect yet (the milestone that implements each is in the plan) */
+/* ---- pending: accepted, counted by name, no effect. Features the game is not seen to use (separate texture / sampler
+ * handles, transform feedback, tessellation levels, subroutines, conservative raster, sparse pools ...): a call shows
+ * in cvk_report instead of stopping the game. */
 #define CVK_PENDING_LIST(X) \
     X(nvnCommandBufferBindSeparateTexture) X(nvnCommandBufferBindSeparateTextures) \
     X(nvnCommandBufferBindSeparateTexturesDeferred) X(nvnCommandBufferBindSeparateSampler) \
     X(nvnCommandBufferBindSeparateSamplers) X(nvnCommandBufferBindSeparateSamplersDeferred) \
-    X(nvnCommandBufferBindImagesDeferred) X(nvnCommandBufferSetCopyRowStride) X(nvnCommandBufferSetCopyImageStride) \
-    X(nvnCommandBufferFenceSync) X(nvnCommandBufferWaitSync) \
-    X(nvnCommandBufferCopyBufferToBuffer) X(nvnCommandBufferCopyBufferToTexture) \
-    X(nvnCommandBufferCopyTextureToTexture) X(nvnCommandBufferCopyTextureToBuffer) X(nvnCommandBufferClearBuffer) \
-    X(nvnCommandBufferClearTexture) X(nvnCommandBufferClearTexturei) X(nvnCommandBufferClearTextureui) \
-    X(nvnTextureReadTexels)
+    X(nvnCommandBufferBeginTransformFeedback) X(nvnCommandBufferEndTransformFeedback) \
+    X(nvnCommandBufferPauseTransformFeedback) X(nvnCommandBufferResumeTransformFeedback) \
+    X(nvnCommandBufferBindTransformFeedbackBuffer) X(nvnCommandBufferBindTransformFeedbackBuffers) \
+    X(nvnCommandBufferDrawTransformFeedback) X(nvnCommandBufferSetInnerTessellationLevels) \
+    X(nvnCommandBufferSetOuterTessellationLevels) X(nvnCommandBufferSetPatchSize) \
+    X(nvnCommandBufferSetProgramSubroutines) X(nvnCommandBufferSetConservativeRasterEnable) \
+    X(nvnCommandBufferSetConservativeRasterDilate) X(nvnCommandBufferSetViewportSwizzles) \
+    X(nvnCommandBufferBindCoverageModulationTable) X(nvnCommandBufferSetSubpixelPrecisionBias) \
+    X(nvnCommandBufferResolveDepthBuffer) X(nvnCommandBufferSetRenderEnableConditional) \
+    X(nvnCommandBufferMultiDrawArraysIndirectCount) X(nvnCommandBufferMultiDrawElementsIndirectCount) \
+    X(nvnMemoryPoolMapVirtual)
 enum {
 #define X(n) PEND_##n,
     CVK_PENDING_LIST(X)
