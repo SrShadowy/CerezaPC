@@ -101,6 +101,7 @@ static void queue_present(Ctx *c) {                      /* (queue, window, text
         pthread_mutex_lock(&g_cvk.lock);
         cvk_swap_present(w->tex[i]);
         cvk_diag_present(w->tex[i]);
+        cvk_stall_frame();
         pthread_mutex_unlock(&g_cvk.lock);
     }
     display_pace();

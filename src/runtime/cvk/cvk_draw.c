@@ -14,6 +14,8 @@
 
 static long g_draws, g_skipped_prog, g_skipped_pipe, g_skipped_pass;
 
+long cvk_draw_total(void) { return g_draws; }
+
 static int index_data(const CvkDrawArgs *a, CvkSpan *out, VkIndexType *type, uint32_t *count) {
     uint32_t n = a->count, isz = a->index_type == 0 ? 1 : a->index_type == 1 ? 2 : 4;
     int quads = a->mode == 7, loop = a->mode == 2;

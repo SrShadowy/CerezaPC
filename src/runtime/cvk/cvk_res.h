@@ -85,4 +85,12 @@ float cvk_scale_target(const CvkTex *t);                                   /* fo
 void cvk_scale_present(VkCommandBuffer cmd, VkImage src, VkExtent2D se, VkImage dst, VkExtent2D de);
 void cvk_scale_report(FILE *out);
 
+/* cvk_astc.c: ASTC decoded on the GPU from blocks in staging into RGBA8 in staging (0 = not recorded: decode on the CPU) */
+int cvk_astc_ready(void);
+int cvk_astc_decode(VkCommandBuffer cmd, int fmt, VkBuffer in, VkDeviceSize in_off, VkBuffer out, VkDeviceSize out_off,
+                    int w, int h);
+void cvk_astc_barrier(VkCommandBuffer cmd);                                /* after the dispatches, before their copies */
+void cvk_astc_reset(void);
+void cvk_astc_report(FILE *out);
+
 #endif /* CEREZA_CVK_RES_H */

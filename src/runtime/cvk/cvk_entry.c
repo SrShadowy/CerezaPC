@@ -59,6 +59,7 @@ void cvk_report(FILE *out) {
     cvk_xfer_report(out);
     cvk_scale_report(out);
     cvk_post_report(out);
+    cvk_stall_report(out);
     cvk_buf_report(out);
     cvk_pending_report(out);
 }

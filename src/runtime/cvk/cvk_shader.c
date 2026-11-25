@@ -297,11 +297,13 @@ CvkShader *cvk_shader_variant(const CvkProgram *p, int s, uint32_t int_attrs, ui
     int mine = 0;
     CvkShader *sh = cvk_shader_get(cvk_shader_key(&in), s, &mine);
     if (!sh) return NULL;
+    double t0 = cvk_now_ms();
     if (mine) {
         cvk_shader_build(sh, &in);
         __atomic_fetch_add(&g_variants, 1, __ATOMIC_RELAXED);
     } else {
         cvk_shader_wait(sh);
     }
+    cvk_stall_add(CVK_STALL_VARIANT, cvk_now_ms() - t0);
     return sh;
 }

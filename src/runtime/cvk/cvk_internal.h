@@ -102,6 +102,11 @@ ImportFn cvk_pick_pending(const char *name);
 void cvk_diag_present(CvkTex *t);
 void cvk_diag_window(VkImage img, VkExtent2D ext, VkFormat fmt);   /* CEREZA_SHOT_WINDOW: before vkQueuePresentKHR */
 void cvk_diag_texture(CvkTex *t, const NvnVkTexView *v);   /* CVK_DUMP_TEX: at its registration in a texture pool */
+enum { CVK_STALL_WAIT, CVK_STALL_VARIANT, CVK_STALL_PIPE, CVK_STALL_COMP, CVK_STALL_TEX, CVK_STALL_COUNT };   /* cvk_stall.c */
+double cvk_now_ms(void);
+void cvk_stall_add(int kind, double ms);
+void cvk_stall_frame(void);
+void cvk_stall_report(FILE *out);
 
 /* display pacing (display.c) and pools (nvn_stub.c) */
 void display_present_plan(int vulkan);

@@ -71,12 +71,10 @@ OPTIONS: Tuple[Option, ...] = (
            "Suaviza serrilhados na resolução do jogo, antes de ampliar. FXAA é leve; SMAA é mais nítido."),
     Option("model_lod", "Detalhe dos modelos", "graphics", _c(("game", "Do jogo"), ("highest", "Máximo")), "game",
            "Máximo: modelos mantêm o detalhe mais fino a qualquer distância."),
-    # ---- Controles (o launcher os edita na aba Controles; aqui só para a paridade com o menu)
-    Option("button_prompts", "Ícones de botões", "input",
-           _c(("auto", "Automático"), ("playstation", "PlayStation"), ("xbox", "Xbox"), ("switch", "Switch"), ("keyboard", "Teclado")), "auto"),
-    Option("swap_confirm", "Trocar confirmar", "input", _c(("off", "Desligado"), ("on", "Ligado")), "off"),
-    Option("layout", "Botões de face", "input", _c(("auto", "Automático"), ("positional", "Posição"), ("labels", "Letra impressa")), "auto"),
-    Option("controls", "Controles", "input", _c(("open", "Abrir")), "open"),
+    # ---- Controles (o menu F1 tem só esta; button_prompts, swap_confirm e o rebind por personagem são do Bayonetta 3 e não fazem nada no Cereza)
+    Option("layout", "Botões de face", "input",
+           _c(("auto", "Automático"), ("positional", "Posição (como no Switch)"), ("labels", "Letra impressa")), "auto",
+           "Posição: o botão da direita age como A. Letra impressa: o botão marcado A (Cross no PlayStation)."),
 )
 
 # Só do launcher: um perfil que fixa escala, filtro e sincronia para GPUs fracas (profile = low no graphics.ini).
@@ -89,6 +87,18 @@ LEGACY_KEYS = ("window_mode", "target_fps", "vram_profile")
 UNSUPPORTED_OFF = {"upscaler": "off", "frame_generation": "off"}
 
 BY_KEY: Dict[str, Option] = {o.key: o for o in OPTIONS}
+
+# Aba Controles do launcher: [general] do controllers.ini (o que o jogo lê em nnpad_sdl.c). 'layout' é o mesmo do menu F1.
+CONTROLLER_OPTIONS: Tuple[Option, ...] = (
+    Option("input", "Dispositivos de entrada", "input",
+           _c(("both", "Teclado e controle"), ("keyboard", "Só teclado e mouse"), ("controller", "Só controle")), "both",
+           "Só controle ignora o teclado e o mouse; só teclado ignora os controles."),
+    BY_KEY["layout"],
+    Option("rumble", "Vibração", "input", _c(("on", "Ligada"), ("off", "Desligada")), "on", "Vibração dos controles."),
+    Option("deadzone", "Zona morta dos direcionais", "input",
+           _c(("0.05", "5 %"), ("0.10", "10 % (padrão)"), ("0.15", "15 %"), ("0.20", "20 %"), ("0.25", "25 %")), "0.10",
+           "Quanto o direcional precisa se mover antes de contar. Aumente se o personagem anda sozinho."),
+)
 
 
 def launcher_options(page: str) -> List[Option]:

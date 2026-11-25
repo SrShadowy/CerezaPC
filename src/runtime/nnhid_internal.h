@@ -65,7 +65,7 @@ int     nnhid_seq_key(int vk);
 void    nnhid_seq_tick(void);
 int     nnhid_mark_seen(const char *what);
 int     nnhid_frame_draws_seen(void);
-void    nnhid_record_or_replay(uint64_t *buttons, int *lx, int *ly);
+void    nnhid_record_or_replay(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry);
 void    nnhid_fight_shot_poll(int ticks);
 int64_t nnhid_seq_polls(void);
 

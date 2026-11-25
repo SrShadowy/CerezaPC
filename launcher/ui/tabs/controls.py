@@ -1,40 +1,28 @@
-"""Aba Controles: gamepad e teclado/mouse (controllers.ini)."""
+"""Aba Controles: as opções de entrada que o jogo lê do [general] do controllers.ini."""
+from typing import Dict
+
 from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtWidgets import QCheckBox, QGroupBox, QPushButton, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QComboBox, QPushButton, QVBoxLayout, QWidget
 
 from core.config import ControlsConfig
+from core.options_schema import CONTROLLER_OPTIONS
+from ..option_form import make_section
 
 
 class ControlsTab(QWidget):
-    """Aba de controles e mapeamento bimanual."""
+    """Dispositivos, botões de face, vibração e zona morta: só o que tem efeito no jogo."""
     save_requested = pyqtSignal(ControlsConfig)
 
     def __init__(self, initial_cfg: ControlsConfig, parent=None):
         super().__init__(parent)
+        self._combos: Dict[str, QComboBox] = {}
         layout = QVBoxLayout(self)
-
-        grp = QGroupBox("Duas Mãos, Duas Almas (Cereza & Cheshire)")
-        vbox = QVBoxLayout(grp)
-        vbox.setSpacing(10)
-
-        self.chk_gamepad = QCheckBox("Ativar Gamepad (Detecção automática SDL3)")
-        self.chk_gamepad.setChecked(initial_cfg.gamepad_enabled)
-        vbox.addWidget(self.chk_gamepad)
-
-        self.chk_kbm = QCheckBox("Ativar Teclado e Mouse")
-        self.chk_kbm.setChecked(initial_cfg.kbm_enabled)
-        vbox.addWidget(self.chk_kbm)
-
-        layout.addWidget(grp)
+        section, self._combos = make_section("Duas Mãos, Duas Almas", CONTROLLER_OPTIONS, initial_cfg.get)
+        layout.addWidget(section)
         layout.addStretch()
-
         btn_save = QPushButton("Salvar Configurações de Controles")
         btn_save.clicked.connect(self._emit_save)
         layout.addWidget(btn_save)
 
     def _emit_save(self):
-        cfg = ControlsConfig(
-            gamepad_enabled=self.chk_gamepad.isChecked(),
-            kbm_enabled=self.chk_kbm.isChecked(),
-        )
-        self.save_requested.emit(cfg)
+        self.save_requested.emit(ControlsConfig({key: combo.currentData() for key, combo in self._combos.items()}))

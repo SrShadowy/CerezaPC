@@ -136,6 +136,10 @@ def compile_host_file(src_path: Path, obj_path: Path):
     if src_path.parent.name == "cvk":                    # cvk: its headers are shared by every module
         for sub in src_path.parent.glob("*.h"):
             newest_mtime = max(newest_mtime, sub.stat().st_mtime)
+    embedded = {"cvk_post_src.c": "post", "cvk_astc.c": "comp"}   # cvk: shaders compiled in with #embed
+    if src_path.parent.name == "cvk" and src_path.name in embedded:
+        for sub in (src_path.parent / embedded[src_path.name]).glob("*"):
+            newest_mtime = max(newest_mtime, sub.stat().st_mtime)
     if src_path.name == "cvk_shader.c":                  # the translator's stamp (CVK_MX_STAMP) is compiled in there
         for sub in CVK_MX_SOURCES:
             newest_mtime = max(newest_mtime, sub.stat().st_mtime)

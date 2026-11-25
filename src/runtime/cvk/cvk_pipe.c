@@ -281,7 +281,9 @@ const CvkPipe *cvk_pipe_get(const CvkPipeIn *in, const CvkDrawState *s) {
     if (!e) return NULL;
     e->key = k;
     e->p.lay = lay;
+    double t0 = cvk_now_ms();
     e->p.pipe = build(&k);                       /* a failed key stays in the table: it is not tried again */
+    cvk_stall_add(CVK_STALL_PIPE, cvk_now_ms() - t0);
     e->next = *bucket;
     *bucket = e;
     g_npipes++;
@@ -308,7 +310,10 @@ const CvkPipe *cvk_pipe_compute(const CvkShader *cs) {
                                           .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
                                                     .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = cs->module, .pName = "main"},
                                           .layout = e->p.lay->layout};
-        if (vkCreateComputePipelines(g_cvk.dev, g_cache, 1, &ci, NULL, &e->p.pipe) != VK_SUCCESS) {
+        double t0 = cvk_now_ms();
+        VkResult r = vkCreateComputePipelines(g_cvk.dev, g_cache, 1, &ci, NULL, &e->p.pipe);
+        cvk_stall_add(CVK_STALL_COMP, cvk_now_ms() - t0);
+        if (r != VK_SUCCESS) {
             e->p.pipe = VK_NULL_HANDLE;
             if (g_failed_comp++ < 4) LOG_W("CVK", "vkCreateComputePipelines failed");
         }

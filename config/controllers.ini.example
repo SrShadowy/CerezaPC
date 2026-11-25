@@ -1,25 +1,13 @@
-# CerezaPC — Configuração de Controles (Padrão)
+; CerezaPC - controllers.ini (exemplo mínimo)
+; O jogo escreve o arquivo completo, com todos os comentários e as seções [keyboard] e [device <GUID>], quando ele não existe:
+; não copie este exemplo por cima. O launcher (aba Controles) edita só as chaves abaixo, no lugar.
 
-[gamepad]
-# Suporte a controles padrão (DualSense, Xbox, Switch Pro) via SDL3 Gamepad API
-enabled = true
-
-[keyboard_mouse]
-# Esquema bimanual para Teclado + Mouse
-enabled = true
-
-# Controles da Cereza (Mão Esquerda)
-cereza_up = W
-cereza_left = A
-cereza_down = S
-cereza_right = D
-cereza_action = Space
-cereza_magic = LeftShift
-
-# Controles do Cheshire (Mão Direita)
-cheshire_up = I
-cheshire_left = J
-cheshire_down = K
-cheshire_right = L
-cheshire_attack = LeftMouse
-cheshire_transform = RightMouse
+[general]
+; both | keyboard | controller: quais dispositivos o jogo usa
+input = both
+; auto | positional | labels: os botões de face do controle
+layout = auto
+; on | off: vibração
+rumble = on
+; zona morta dos direcionais, de 0 a 1
+deadzone = 0.10

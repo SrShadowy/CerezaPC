@@ -144,8 +144,12 @@ void cvk_shq_submit(CvkProgram *p) {
 int cvk_shq_wait(CvkProgram *p) {
     if (!p) return 0;
     pthread_mutex_lock(&g_q_lock);
-    if (p->ready != p->gen) g_waits++;
-    while (p->ready != p->gen) pthread_cond_wait(&g_q_ready, &g_q_lock);
+    if (p->ready != p->gen) {
+        g_waits++;
+        double t0 = cvk_now_ms();
+        while (p->ready != p->gen) pthread_cond_wait(&g_q_ready, &g_q_lock);
+        cvk_stall_add(CVK_STALL_WAIT, cvk_now_ms() - t0);
+    }
     pthread_mutex_unlock(&g_q_lock);
     return 1;
 }

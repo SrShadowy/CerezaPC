@@ -10,14 +10,14 @@ static struct {
     long long poll;
     int anchor;
     uint64_t buttons;
-    int lx, ly;
+    int lx, ly, rx, ry;                                  /* rx, ry: the camera (right stick and mouse) */
 } *g_play;
 
 static int g_play_count = -1, g_play_pos;
 static FILE *g_rec;
 static long long g_rec_poll, g_rec_mark = -1;
 static uint64_t g_rec_buttons = ~0ull;
-static int g_rec_lx, g_rec_ly;
+static int g_rec_lx, g_rec_ly, g_rec_rx, g_rec_ry;
 static int g_anchor = -1, g_anchor_class = -1, g_anchor_cand = -1, g_anchor_run;
 static long long g_anchor_poll, g_anchor_cand_poll;
 
@@ -26,15 +26,15 @@ static int draw_class(long d) {
 }
 
 static void anchor_tick(void) {
-    if (g_anchor < 0) {
-        if (!nnhid_mark_seen("movie")) return;
+    if (g_anchor < 0) {                                  /* the first poll: boot (the opening movie is skipped from a save) */
         g_anchor = 0;
         g_anchor_poll = g_rec_poll;
         g_anchor_class = -1;
         g_anchor_cand = -1;
-        printf("input anchor 0 at poll %lld: opening movie created\n", g_rec_poll);
+        printf("input anchor 0 at poll %lld: first poll\n", g_rec_poll);
         return;
     }
+    if (nnhid_frame_draws_seen() < 0) return;           /* no frame presented yet */
     int cls = draw_class(nnhid_frame_draws_seen());
     if (cls == g_anchor_class) {
         g_anchor_cand = -1;
@@ -56,7 +56,7 @@ static void anchor_tick(void) {
     }
 }
 
-void nnhid_record_or_replay(uint64_t *buttons, int *lx, int *ly) {
+void nnhid_record_or_replay(uint64_t *buttons, int *lx, int *ly, int *rx, int *ry) {
     if (g_play_count < 0) {
         const char *play = getenv("WT_PLAY"), *rec = getenv("WT_REC");
         g_play_count = 0;
@@ -67,9 +67,9 @@ void nnhid_record_or_replay(uint64_t *buttons, int *lx, int *ly) {
             while (fgets(line, sizeof(line), f)) {
                 long long poll;
                 unsigned long long b;
-                int x, y, anchor = -1;
+                int x, y, cx = 0, cy = 0, anchor = -1;
                 if (line[0] == '#') continue;
-                if (sscanf(line, "a %d %lld %llx %d %d", &anchor, &poll, &b, &x, &y) != 5 &&
+                if (sscanf(line, "a %d %lld %llx %d %d %d %d", &anchor, &poll, &b, &x, &y, &cx, &cy) < 5 &&
                     (anchor = -1, sscanf(line, "%lld %llx %d %d", &poll, &b, &x, &y) != 4)) {
                     continue;
                 }
@@ -81,18 +81,23 @@ void nnhid_record_or_replay(uint64_t *buttons, int *lx, int *ly) {
                 g_play[g_play_count].anchor = anchor;
                 g_play[g_play_count].buttons = b;
                 g_play[g_play_count].lx = x;
-                g_play[g_play_count++].ly = y;
+                g_play[g_play_count].ly = y;
+                g_play[g_play_count].rx = cx;
+                g_play[g_play_count++].ry = cy;
             }
             fclose(f);
             printf("input replay: %d changes from %s\n", g_play_count, play);
         } else if (play) {
             printf("input replay: cannot open %s\n", play);
         }
-        if (!g_play_count) {
+        /* a scripted run (WT_SEQ, WT_SCRIPT, WT_PRESS) keeps the player's last recording unless WT_REC names a file */
+        int scripted = getenv("WT_SEQ") || getenv("WT_SCRIPT") || getenv("WT_PRESS");
+        if (!g_play_count && (rec || !scripted)) {
             g_rec = fopen(rec ? rec : "input_last.rec", "w");
             if (g_rec) {
-                fprintf(g_rec, "# a <anchor> <polls since the anchor> <buttons hex> <lx> <ly>   "
+                fprintf(g_rec, "# a <anchor> <polls since the anchor> <buttons hex> <lx> <ly> <rx> <ry>   "
                                "(see nnhid.c; replay with WT_PLAY=<this file>)\n");
+                fflush(g_rec);
             }
         }
     }
@@ -111,7 +116,7 @@ void nnhid_record_or_replay(uint64_t *buttons, int *lx, int *ly) {
                 : (g_anchor > g_play[g_play_pos].anchor ||
                    (g_anchor == g_play[g_play_pos].anchor && since >= g_play[g_play_pos].poll));
             if (!due) break;
-            if (g_play[g_play_pos].buttons || g_play[g_play_pos].lx || g_play[g_play_pos].ly) {
+            if (g_play[g_play_pos].buttons) {                /* stick-only changes are too many to log */
                 printf("input replay: poll %lld (anchor %d + %lld) buttons %llx stick %d %d\n",
                        g_rec_poll, g_anchor, since,
                        (unsigned long long)g_play[g_play_pos].buttons,
@@ -123,19 +128,26 @@ void nnhid_record_or_replay(uint64_t *buttons, int *lx, int *ly) {
             *buttons = g_play[g_play_pos - 1].buttons;
             *lx = g_play[g_play_pos - 1].lx;
             *ly = g_play[g_play_pos - 1].ly;
+            *rx = g_play[g_play_pos - 1].rx;
+            *ry = g_play[g_play_pos - 1].ry;
         } else {
             *buttons = 0;
             *lx = 0;
             *ly = 0;
+            *rx = 0;
+            *ry = 0;
         }
         return;
     }
 
-    if (g_rec && g_anchor >= 0 && (*buttons != g_rec_buttons || *lx != g_rec_lx || *ly != g_rec_ly)) {
+    if (g_rec && g_anchor >= 0 && (*buttons != g_rec_buttons || *lx != g_rec_lx || *ly != g_rec_ly ||
+                                   *rx != g_rec_rx || *ry != g_rec_ry)) {
         g_rec_buttons = *buttons;
         g_rec_lx = *lx;
         g_rec_ly = *ly;
-        fprintf(g_rec, "a %d %lld %llx %d %d\n", g_anchor, since, (unsigned long long)*buttons, *lx, *ly);
+        g_rec_rx = *rx;
+        g_rec_ry = *ry;
+        fprintf(g_rec, "a %d %lld %llx %d %d %d %d\n", g_anchor, since, (unsigned long long)*buttons, *lx, *ly, *rx, *ry);
         fflush(g_rec);
     }
 }

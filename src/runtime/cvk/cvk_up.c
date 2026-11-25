@@ -4,13 +4,16 @@
  *
  * cvk_tex_sync uploads a texture when its image does not hold the current texels: never filled, or a page written
  * since (cvk_watch.c). Each level of each layer is deswizzled (tex_deswizzle_level) straight into a staging ring;
- * ASTC is decoded on the CPU to RGBA8 (cvk_fmt.c makes ASTC textures RGBA8). The ring is reused once the submit that
- * read it has finished (the submits wait for the GPU: cvk_exec.c), so cvk_up_reset runs after each wait.
+ * ASTC is decoded to RGBA8 (cvk_fmt.c makes ASTC textures RGBA8) on the GPU (cvk_astc.c), or with CVK_ASTC_CPU=1
+ * on the CPU, a large level over several threads.
+ * The ring is reused once the submit that read it has finished (the submits wait for the GPU: cvk_exec.c), so
+ * cvk_up_reset runs after each wait.
  * Not uploaded (counted per format): depth / stencil and multisample textures (only the GPU draws them), and
  * 3-component 8/16/32-bit formats (their Vulkan format has 4).
  */
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "cvk_internal.h"
 
@@ -30,11 +33,13 @@ static uint8_t *g_tmp;              /* ASTC: the deswizzled blocks before decodi
 static size_t g_tmp_cap;
 static long g_uploads, g_levels, g_bytes, g_out_of_bounds, g_no_stage, g_scaled_writes;
 static long g_skipped[TEX_FMT_COUNT];
+static long g_reuploads, g_reup_bytes;
+static double g_ms_deswizzle, g_ms_decode;      /* the CPU cost of the uploads, in the report */
 
 static int stage_make(Stage *s, VkDeviceSize cap) {
     memset(s, 0, sizeof *s);
     VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = cap,
-                             .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
+                             .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT};
     if (vkCreateBuffer(g_cvk.dev, &bi, NULL, &s->buf) != VK_SUCCESS) return 0;
     VkMemoryRequirements req;
     vkGetBufferMemoryRequirements(g_cvk.dev, s->buf, &req);
@@ -77,6 +82,7 @@ static uint8_t *stage_alloc(VkDeviceSize n, VkBuffer *buf, VkDeviceSize *off) {
 }
 
 void cvk_up_reset(void) {
+    cvk_astc_reset();
     g_ring.used = 0;
     for (int i = 0; i < g_nspill; i++) stage_free(&g_spill[i]);
     g_nspill = 0;
@@ -89,6 +95,100 @@ static uint8_t *scratch(size_t n) {
     g_tmp = p;
     g_tmp_cap = n;
     return p;
+}
+
+/* ---- ASTC decode split over threads. A level is cut in strips of CVK_DEC_ROWS block rows; the decode threads and the
+ * submitting thread take strips until none is left (the frame waits for the level anyway, so they all work on it).
+ * Measured on the first level of the game: 1.6 s of decoding on the submitting thread, up to 0.5 s in one frame. */
+#define CVK_DEC_MAX_THREADS 16
+#define CVK_DEC_ROWS 4
+#define CVK_DEC_MIN_PIXELS (128 * 128)           /* smaller levels decode inline: waking the threads costs more */
+
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t work, done;
+    int threads;
+    uint64_t gen;
+    int fmt, w, h, bh, chunks;
+    size_t row_in;                               /* bytes of one row of blocks */
+    const uint8_t *src;
+    uint8_t *dst;
+    int next, finished;                          /* atomics: the next strip to take, strips done */
+} g_dec = {.lock = PTHREAD_MUTEX_INITIALIZER, .work = PTHREAD_COND_INITIALIZER, .done = PTHREAD_COND_INITIALIZER};
+
+static void dec_run(void) {
+    int n = 0;
+    for (;;) {
+        int c = __atomic_fetch_add(&g_dec.next, 1, __ATOMIC_ACQ_REL);
+        if (c >= g_dec.chunks) break;
+        int y0 = c * CVK_DEC_ROWS * g_dec.bh;
+        int rows = g_dec.h - y0 < CVK_DEC_ROWS * g_dec.bh ? g_dec.h - y0 : CVK_DEC_ROWS * g_dec.bh;
+        tex_decode_rgba8(g_dec.fmt, g_dec.src + (size_t)c * CVK_DEC_ROWS * g_dec.row_in, g_dec.w, rows,
+                         g_dec.dst + (size_t)y0 * (size_t)g_dec.w * 4);
+        n++;
+    }
+    if (n && __atomic_add_fetch(&g_dec.finished, n, __ATOMIC_ACQ_REL) == g_dec.chunks) {
+        pthread_mutex_lock(&g_dec.lock);
+        pthread_cond_signal(&g_dec.done);
+        pthread_mutex_unlock(&g_dec.lock);
+    }
+}
+
+static void *dec_worker(void *arg) {
+    (void)arg;
+    uint64_t seen = 0;
+    pthread_mutex_lock(&g_dec.lock);
+    for (;;) {
+        while (g_dec.gen == seen) pthread_cond_wait(&g_dec.work, &g_dec.lock);
+        seen = g_dec.gen;
+        pthread_mutex_unlock(&g_dec.lock);
+        dec_run();
+        pthread_mutex_lock(&g_dec.lock);
+    }
+    return NULL;
+}
+
+/* half the CPU threads (the game's own keep running), at most CVK_DEC_MAX_THREADS */
+static int dec_start(void) {
+    if (g_dec.threads) return g_dec.threads > 0;
+    long n = sysconf(_SC_NPROCESSORS_ONLN) / 2;
+    if (n > CVK_DEC_MAX_THREADS) n = CVK_DEC_MAX_THREADS;
+    for (long i = 0; i < n; i++) {
+        pthread_t t;
+        if (pthread_create(&t, NULL, dec_worker, NULL) != 0) break;
+        pthread_detach(t);
+        g_dec.threads++;
+    }
+    LOG_I("CVK", "ASTC decode threads: %d", g_dec.threads);
+    if (!g_dec.threads) g_dec.threads = -1;
+    return g_dec.threads > 0;
+}
+
+static void decode_level(int fmt, const uint8_t *src, int w, int h, uint8_t *dst) {
+    const TexFormat *f = tex_format(fmt);
+    int hb = (h + f->bh - 1) / f->bh, chunks = (hb + CVK_DEC_ROWS - 1) / CVK_DEC_ROWS;
+    if ((long)w * h < CVK_DEC_MIN_PIXELS || chunks < 2 || !dec_start()) {
+        tex_decode_rgba8(fmt, src, w, h, dst);
+        return;
+    }
+    pthread_mutex_lock(&g_dec.lock);
+    g_dec.fmt = fmt;
+    g_dec.w = w;
+    g_dec.h = h;
+    g_dec.bh = f->bh;
+    g_dec.chunks = chunks;
+    g_dec.row_in = (size_t)((w + f->bw - 1) / f->bw) * f->bpb;
+    g_dec.src = src;
+    g_dec.dst = dst;
+    __atomic_store_n(&g_dec.finished, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_dec.next, 0, __ATOMIC_RELEASE);
+    g_dec.gen++;
+    pthread_cond_broadcast(&g_dec.work);
+    pthread_mutex_unlock(&g_dec.lock);
+    dec_run();
+    pthread_mutex_lock(&g_dec.lock);
+    while (__atomic_load_n(&g_dec.finished, __ATOMIC_ACQUIRE) < chunks) pthread_cond_wait(&g_dec.done, &g_dec.lock);
+    pthread_mutex_unlock(&g_dec.lock);
 }
 
 /* 0 the guest bytes are the image's, 1 ASTC (decoded to RGBA8), -1 not uploaded */
@@ -118,14 +218,33 @@ static int upload_level(VkCommandBuffer cmd, CvkTex *t, int kind, int layer, int
         g_no_stage++;
         return 0;
     }
+    double t0 = cvk_now_ms();
     if (kind == 0) {
         tex_deswizzle_level(L, lvl, src, dst);
+        g_ms_deswizzle += cvk_now_ms() - t0;
     } else {
-        uint8_t *blocks = scratch(lin);
+        VkBuffer ib = VK_NULL_HANDLE;                    /* the GPU decoder (cvk_astc.c) reads the blocks from staging */
+        VkDeviceSize io = 0;
+        uint8_t *blocks = cvk_astc_ready() ? stage_alloc(lin, &ib, &io) : NULL;
+        if (!blocks) {
+            ib = VK_NULL_HANDLE;
+            blocks = scratch(lin);
+        }
         if (!blocks) return 0;
         tex_deswizzle_level(L, lvl, src, blocks);
+        double t1 = cvk_now_ms();
+        g_ms_deswizzle += t1 - t0;
         size_t in_slice = lin / (size_t)d, out_slice = (size_t)w * (size_t)h * 4;
-        for (int z = 0; z < d; z++) tex_decode_rgba8(t->format, blocks + z * in_slice, w, h, dst + z * out_slice);
+        int on_gpu = 0;
+        for (int z = 0; z < d; z++) {
+            if (ib && cvk_astc_decode(cmd, t->format, ib, io + z * in_slice, buf, off + z * out_slice, w, h)) {
+                on_gpu = 1;
+                continue;
+            }
+            decode_level(t->format, blocks + z * in_slice, w, h, dst + z * out_slice);
+        }
+        if (on_gpu) cvk_astc_barrier(cmd);
+        g_ms_decode += cvk_now_ms() - t1;
     }
     VkBufferImageCopy r = {
         .bufferOffset = off,
@@ -150,12 +269,16 @@ int cvk_tex_sync(VkCommandBuffer cmd, CvkTex *t) {
         return 1;
     }
     int kind = cvk_up_kind(t);
+    int again = t->filled;
+    long bytes_before = g_bytes;
+    g_reuploads += again;
     t->filled = 1;
     t->seen = epoch;
     if (kind < 0) {
         if (t->format >= 0 && t->format < TEX_FMT_COUNT) g_skipped[t->format]++;
         return 0;
     }
+    double t0 = cvk_now_ms();
     cvk_tex_layout(cmd, t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     int layers = t->L.is3d ? 1 : t->L.layers, missed = 0;
     for (int layer = 0; layer < layers; layer++) {
@@ -163,6 +286,8 @@ int cvk_tex_sync(VkCommandBuffer cmd, CvkTex *t) {
     }
     if (missed) t->filled = 0;                           /* a level got no staging space: the next use uploads again */
     g_uploads++;
+    if (again) g_reup_bytes += g_bytes - bytes_before;
+    cvk_stall_add(CVK_STALL_TEX, cvk_now_ms() - t0);
     return !missed;
 }
 
@@ -181,4 +306,7 @@ void cvk_up_report(FILE *out) {
         if (g_skipped[i]) fprintf(out, ", not uploaded fmt 0x%x: %ld", i, g_skipped[i]);
     }
     fprintf(out, "\n");
+    fprintf(out, "cvk: uploads again after a CPU write: %ld (%ld MiB); %.0f ms deswizzling, %.0f ms decoding ASTC "
+                 "(on the CPU, or recording the GPU's dispatches)\n", g_reuploads, g_reup_bytes >> 20, g_ms_deswizzle, g_ms_decode);
+    cvk_astc_report(out);
 }

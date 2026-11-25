@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/cerezapc_banner.jpg" alt="CerezaPC — Native PC Static Recompilation" width="880">
+</p>
+
 # CerezaPC
 
 <p align="center">
@@ -16,6 +20,10 @@
 ---
 
 ## 1. Visão Geral
+
+<p align="center">
+  <img src="docs/images/cerezapc_storybook.jpg" alt="Ilustração em estilo livro de contos do CerezaPC" width="760">
+</p>
 
 Diferente de emuladores tradicionais (como Ryujinx ou Yuzu) que realizam interpretação e compilação JIT em tempo real com alto consumo de CPU e memória, o **CerezaPC** adota o modelo de **Recompilação Estática (AOT — Ahead-of-Time)**:
 
@@ -47,6 +55,11 @@ flowchart TD
 * **Vigilância Contínua de Memória e Leaks**: Scripts sentinelas em `tools/qa/leak_check.sh` e `tools/qa/perf_monitor.sh` monitoram a integridade da alocação de VRAM e RAM.
 * **mini-SDK Nativo (`cereza_sdk`)**: Engenharia reversa estruturada "de fora para dentro" ([docs/roadmap-cereza-sdk.md](docs/roadmap-cereza-sdk.md)) para permitir manipulação limpa de entidades, câmera e time-step dinâmico.
 * **Controle Bimanual Ergonômico**: Suporte total para a mecânica de controle independente de **Cereza** (lado esquerdo) e **Cheshire** (lado direito), tanto para Gamepads modernos quanto para Teclado e Mouse.
+
+<p align="center">
+  <img src="docs/images/cerezapc_shaders_thumb.jpg" alt="Ilustração da tela de preparação de shaders (AOT Warm-up)" width="440"><br>
+  <sub><i>Ilustração limpa da tela de carregamento inicial de shaders (<code>Preparing shaders</code>)</i></sub>
+</p>
 
 ---
 
@@ -97,11 +110,22 @@ O projeto conta com um **Launcher gráfico moderno em Python/PyQt6** com tema es
 
 ---
 
-## 6. Licença e Reconhecimentos
+## 6. Licença e Créditos
 
-Este projeto é disponibilizado sob a licença **GPLv3** (ver `LICENSE`).
+Este projeto é disponibilizado sob a licença **GPL-3.0-or-later** (consulte [LICENSE](LICENSE) e [NOTICE.md](NOTICE.md)).
 
-Reconhecimentos técnicos e tributos ao ecossistema aberto de recompilação estática do Nintendo Switch:
-* **[Witch-Time](https://github.com/Zexyen/witch-time)** / **B2recomp** / **ssbu-recomp**: Pela base sólida de HLE e arquitetura NVN-Vulkan em jogos da PlatinumGames e Nintendo.
-* **[AstralChain-PC](https://github.com/captainj-sparrow/astral-chain-pc-recomp)**: Pelas técnicas de otimização de SIMD/NEON, fast-relink e adaptação Linux First.
-* **[LASRecomp](https://github.com/peiikai/LASRecomp)**: Pela vanguarda na recompilação estática de jogos de Switch.
+### Ecossistema de Recompilação Estática e HLE
+* **[AstralChain-PC](https://github.com/SrShadowy/AstralChain-PC)** (*SrShadowy*): Projeto irmão de minha autoria que serviu de base direta para as técnicas de otimização SIMD/NEON portáteis para x86_64, subsistema de *fast-relink* e adaptação nativa **Linux First** (SDL3/POSIX).
+* **[Witch-Time](https://github.com/Zexyen/witch-time)** / **[B2recomp](https://github.com/K0NL)**: Arquitetura modular de recompilação, gerenciamento de threads de host, pipeline de opções/NVN e suporte à família de engines da PlatinumGames.
+* **[ssbu-recomp](https://github.com/Denkishi/ssbu-recomp)**: Referências de runtime HLE para Horizon OS e decodificação de texturas baseada nas especificações abertas da Khronos.
+* **[LASRecomp](https://github.com/peiikai/LASRecomp)**: Pioneirismo e referências abertas na recompilação estática de títulos de Nintendo Switch.
+* **[Eden](https://eden-emu.dev/) / suyu / yuzu / Citron** *(GPL-3.0)*: Tabelas abertas de opcodes Maxwell e documentação pública de comportamentos de hardware Tegra X1.
+
+### Bibliotecas, Shaders e Especificações de Terceiros
+* **[Khronos Group](https://www.khronos.org/)**: API **Vulkan 1.3**, cabeçalhos `vulkan` / `vk_video` e *Khronos Data Format Specification* (ASTC e BCn).
+* **[SDL3 (Simple DirectMedia Layer)](https://libsdl.org/)**: Camada nativa de janela, áudio, entrada bimanual e eventos de sistema.
+* **[AMD FidelityFX™ (FSR 1 / FSR 3)](https://gpuopen.com/fidelityfx-superresolution/)**: Shaders e SDK aberto de super-resolução em `src/runtime/third_party/`.
+* **[SMAA](https://github.com/iryoku/smaa)** *(Jorge Jimenez et al. — Licença MIT)*: *Enhanced Subpixel Morphological Antialiasing* (`src/runtime/third_party/smaa/`).
+* **[stb_truetype](https://github.com/nothings/stb)** *(Sean Barrett)*: Rasterização leve de fontes TrueType para o menu em-tela e tela de preparação de shaders.
+* **Tipografia (SIL Open Font License)**: Fontes **Marcellus** e **Source Sans 3** utilizadas no menu de configurações (`pcmenu`) e no Launcher.
+* **Toolchain e Launcher**: **Zig / Clang**, **Python 3** e **PyQt6**.

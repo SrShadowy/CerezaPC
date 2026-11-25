@@ -524,3 +524,60 @@ viewport/face, layout único de textura, write-watch). O Eden fica como referên
 - **Verificado**: harness com o `menu_thread` real e teclas simuladas (17 passos de navegação, incluindo ida e volta pela página
   Controls e reabertura), renderização das páginas com e sem o fundo, launcher (leitura/gravação sobre uma cópia do `graphics.ini`,
   navegação por controle na aba) e `audit.sh` 0/0.
+
+---
+
+## 18. Opções de controle: só as que têm efeito no Cereza
+- **Menu F1**: saem `button_prompts`, `swap_confirm` e a página Controls (rebind por personagem). Os dois primeiros repintam o atlas
+  de botões e reescrevem variáveis do **Bayonetta 3** (`prompts.c`, endereços de `options_row.c`) e o rebind usa os endereços e as
+  ações daquele jogo (Bayonetta/Viola, Demon Slave, Weapon Switch: `hooks_input.c`). A página Input fica só com **Face buttons**
+  (`layout`), que decide o mapeamento real do controle em `dev_state` (`nnpad_sdl.c`). As linhas continuam na tabela `k_rows`, sem
+  página em `k_tabs`.
+- **Launcher, aba Controles**: a antiga gravava `[gamepad]` / `[keyboard_mouse]` / `cereza_*`, seções que o jogo não lê, e reescrevia
+  o arquivo inteiro (apagava comentários, `[general]` e `[device <GUID>]`). Agora edita **no lugar** só chaves reais do `[general]`
+  (`input`, `layout`, `rumble`, `deadzone`: `CONTROLLER_OPTIONS` em `options_schema.py`), preservando o resto e a quebra de linha.
+  O launcher não copia mais `controllers.ini.example` para `controllers.ini`: sem o arquivo, o jogo escreve o seu, completo e
+  comentado, ao iniciar. O exemplo foi reescrito no formato real.
+- **Verificado**: navegação do menu com o `menu_thread` real (18 passos, incluindo "linhas ocultas não aparecem"), paridade
+  menu x launcher (14 x 14), edição do `controllers.ini` sobre um arquivo no formato do jogo (CRLF, comentários e `[device]`
+  intactos) e sobre um no formato antigo, aba Controles com navegação por controle.
+
+---
+
+## 18. Rotas gravadas pelo jogador e medição de engasgos
+- `tools/qa/route.sh record <nome>`: copia o save atual (`../userdata`) para `build/routes/<nome>/userdata`, abre o
+  jogo sobre uma cópia dele (o save real não é escrito) e grava o controle em `build/routes/<nome>/input.rec`.
+  `tools/qa/route.sh play <nome> [VAR=valor ...]` repete com uma cópia nova do mesmo save (`WT_PLAY`), com o limite de
+  memória dos testes, e mostra os quadros lentos.
+- `nnhid_replay.c` (gravação já existente, `WT_REC`/`WT_PLAY`): agora grava e repete também o analógico direito e a
+  câmera do mouse (linhas `a <âncora> <polls> <botões> <lx> <ly> <rx> <ry>`; as de 5 campos continuam válidas).
+  Execuções com roteiro (`WT_SEQ`, `WT_SCRIPT`, `WT_PRESS`) não sobrescrevem mais o `input_last.rec` do jogador, a
+  menos que `WT_REC` seja dado.
+- As âncoras tinham parado de andar desde a saída do Eden (ninguém mais informava os draws por quadro, e o filme de
+  abertura não aparece ao carregar um save): a âncora 0 é o primeiro poll, e `cvk_stall.c` informa os draws de cada
+  quadro (`input_frame_draws`). Ida e volta verificada: gravação e repetição passam pelas mesmas 7 âncoras (4 polls de
+  diferença) e terminam no mesmo ponto, com a mesma câmera.
+- `cvk_stall.c`: mede o tempo que a thread de submissão passa criando o que um draw precisa pela primeira vez (espera
+  pelos workers de shader, variantes, pipelines gráficos e de compute, upload de textura com deswizzle/ASTC). Só os
+  caminhos lentos são medidos; um quadro com mais de 20 ms disso vira um `WARN` com a divisão, e o total entra no
+  relatório.
+- **Causa dos engasgos (rota `ponte`, gravada pelo usuário):** não eram shaders (pipelines 54 ms e variantes 9 ms no
+  total), e sim **upload de texturas**: 1.825 ms na thread de submissão, até 517 ms num quadro, quase tudo decodificando
+  ASTC na CPU (1.585 ms). Acontece no começo da fase, quando o jogo carrega as texturas da fase na memória que antes
+  era dos menus (1.278 reenvios, 877 MiB).
+- **Correção (`cvk_up.c`):** cada nível ASTC de 128x128 ou mais é dividido em faixas de 4 linhas de blocos,
+  decodificadas por metade das threads da CPU (até 16) junto com a thread de submissão. Na mesma rota: decodificação
+  1.585 → 207 ms; uploads 1.825 → 442 ms; pior quadro 517 → 77 ms; quadros acima de 20 ms 13 → 3. `CVK_DUMP_TEX`:
+  2.000 texturas iguais à decodificação de uma thread (1.394 ASTC, 1.287 delas pelo caminho com threads), 0 diferentes.
+  O relatório ganhou `uploads again after a CPU write` e o tempo de deswizzle/decodificação.
+- **ASTC na GPU (`cvk_astc.c`, `cvk/comp/astc*.comp|glsl`):** port linha a linha do decodificador da CPU
+  (`tex_astc.c`, `tex_astc_parts.c`, que continua como referência) para um compute shader, uma invocação por bloco.
+  A CPU só faz o deswizzle dos blocos para o staging (16 bytes por bloco); o shader escreve RGBA8 no staging ao lado
+  e a cópia para a imagem segue como antes (uma barreira compute → transfer por nível). Conjuntos de descritores de
+  um pool esvaziado junto com o ring (`cvk_up_reset`). `CVK_ASTC_CPU=1` volta para a CPU (com as threads); se faltar
+  descritor ou o shader falhar, o nível é decodificado na CPU. O staging ganhou `STORAGE_BUFFER`. O build agora
+  recompila `cvk_post_src.c`/`cvk_astc.c` quando um shader embutido muda.
+- Verificação: `CVK_DUMP_TEX` 2.000 texturas idênticas à CPU (1.394 ASTC), 0 diferentes. Rota `ponte`: uploads
+  442 → 265 ms; nenhum quadro de jogo acima de 20 ms (antes: 3, com pior de 77 ms; no começo: 13, pior de 517 ms).
+  Sobra um quadro no boot (tela de preparação de shaders) que às vezes espera pelos workers (2 esperas, 324 ms, numa
+  execução; 0 nas outras).
