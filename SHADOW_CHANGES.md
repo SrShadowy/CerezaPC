@@ -581,3 +581,18 @@ viewport/face, layout único de textura, write-watch). O Eden fica como referên
   442 → 265 ms; nenhum quadro de jogo acima de 20 ms (antes: 3, com pior de 77 ms; no começo: 13, pior de 517 ms).
   Sobra um quadro no boot (tela de preparação de shaders) que às vezes espera pelos workers (2 esperas, 324 ms, numa
   execução; 0 nas outras).
+- **A causa real dos 2 FPS no diálogo ("Here, use this!"):** não era o upload de texturas (aquela correção vale para os
+  engasgos do começo da fase, mas a medição anterior só cobria o estado de draw). Medindo o intervalo real entre
+  apresentações (`cvk_stall.c` agora loga todo quadro ≥ 100 ms, com a divisão do submit: gravação, espera pela GPU e
+  cópia de volta): ~430 ms por quadro, dos quais ~420 ms **copiando de volta** os storage buffers que a GPU escreveu
+  (`cvk_buf_reset`). Os chunks de `cvk_buf.c` ficavam na VRAM via resizable BAR, e a CPU lê VRAM sem cache.
+- **Correção (`cvk_buf.c`):** os chunks vão para memória do sistema *host-cached* (a de leitura de volta), com a
+  visível+coerente como reserva. Rota `ponte` até o quadro 1440: cópia de volta 2.535 → 44 ms, espera pela GPU
+  2.588 → 2.619 ms (a GPU lendo vértices/uniforms da RAM não custou nada mensurável), gravação 2.863 → 2.938 ms.
+  No diálogo (quadros 1443–1650): nenhum quadro acima de 100 ms (antes ~430 ms cada).
+- **VRAM (`cvk_tex.c`, relatório `cvk: image memory`):** memória de imagem por tipo. Rota `ponte` (scale 1.2, FXAA,
+  até o diálogo do 1º nível), medido também no kernel (`/proc/<pid>/fdinfo`, `drm-memory-vram`): pico de 764 MiB de VRAM
+  do processo e 137 MiB de GTT (os chunks e o staging, agora na RAM). Imagens: 715 MiB, dos quais ASTC descomprimido
+  em RGBA8 466 MiB (em BC7 seriam 116 MiB), alvos e texturas sem compressão 212 MiB, BC 14 MiB, depth/stencil 22 MiB.
+  As imagens nunca são liberadas (uma por endereço de textura, 242 nesta rota): o crescimento em sessões longas não foi
+  medido.

@@ -261,6 +261,7 @@ void cvk_exec_submit(CvkCmdBuf *cb) {
     vkBeginCommandBuffer(cmd, &bi);
     g_pass.in_pass = 0;                                  /* a submit starts with no pass; targets and state stay bound */
     if (!g_submits) cvk_draw_state_reset(&g_pass.st);
+    double t0 = cvk_now_ms();
     replay(cmd, &g_pass, cb, 0);
     cvk_pass_end(cmd, &g_pass);
     VkMemoryBarrier host = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
@@ -268,13 +269,18 @@ void cvk_exec_submit(CvkCmdBuf *cb) {
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, NULL, 0, NULL);
     vkEndCommandBuffer(cmd);                             /* the barrier above: shader writes visible to cvk_buf_reset */
     VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd};
+    double t1 = cvk_now_ms();
     if (vkQueueSubmit(g_cvk.queue, 1, &si, g_cvk.xfence) == VK_SUCCESS) {
         vkWaitForFences(g_cvk.dev, 1, &g_cvk.xfence, VK_TRUE, UINT64_MAX);
         vkResetFences(g_cvk.dev, 1, &g_cvk.xfence);
     }
+    double t2 = cvk_now_ms();
     cvk_up_reset();                                      /* the GPU has read the staging ring, the buffers and descriptors */
     cvk_buf_reset();
     cvk_bind_reset();
+    cvk_stall_add(CVK_STALL_RECORD, t1 - t0);
+    cvk_stall_add(CVK_STALL_GPU, t2 - t1);
+    cvk_stall_add(CVK_STALL_AFTER, cvk_now_ms() - t2);
     g_submits++;
     pthread_mutex_unlock(&g_cvk.lock);
 }

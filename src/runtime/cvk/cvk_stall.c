@@ -11,11 +11,13 @@
 #include "cvk_internal.h"
 
 #define CVK_STALL_LOG_MS 20.0
+#define CVK_FRAME_LOG_MS 100.0              /* a frame this long is logged even when the draw state took nothing */
 
 long cvk_draw_total(void);                       /* cvk_draw.c */
 void input_frame_draws(int draws);               /* nnhid_script.c */
 
-static const char *const k_kind[CVK_STALL_COUNT] = {"program waits", "shader variants", "pipelines", "compute pipelines", "texture uploads"};
+static const char *const k_kind[CVK_STALL_COUNT] = {"program waits", "shader variants", "pipelines", "compute pipelines", "texture uploads", "submits recording", "submits waiting for the GPU",
+                                                    "submits copying back"};
 static double g_frame_ms[CVK_STALL_COUNT], g_total_ms[CVK_STALL_COUNT];
 static long g_frame_n[CVK_STALL_COUNT], g_total_n[CVK_STALL_COUNT], g_frames, g_logged;
 
@@ -33,18 +35,23 @@ void cvk_stall_add(int kind, double ms) {
 
 /* called once per presented frame */
 void cvk_stall_frame(void) {
-    double sum = 0.0;
-    for (int k = 0; k < CVK_STALL_COUNT; k++) sum += g_frame_ms[k];
+    double sum = 0.0;                            /* the draw state only: the submits' parts include it */
+    for (int k = 0; k < CVK_STALL_RECORD; k++) sum += g_frame_ms[k];
     g_frames++;
+    static double last_present;
+    double now = cvk_now_ms(), interval = last_present > 0.0 ? now - last_present : 0.0;
+    last_present = now;
     static long last_draws;
     long draws = cvk_draw_total();
     input_frame_draws((int)(draws - last_draws));
     last_draws = draws;
-    if (sum >= CVK_STALL_LOG_MS && g_logged++ < 200) {
-        LOG_W("CVK", "frame %ld: %.0f ms making draw state: program waits %ld (%.0f ms), variants %ld (%.0f ms), "
-                     "pipelines %ld (%.0f ms), compute pipelines %ld (%.0f ms), texture uploads %ld (%.0f ms)",
-              g_frames, sum, g_frame_n[0], g_frame_ms[0], g_frame_n[1], g_frame_ms[1], g_frame_n[2], g_frame_ms[2],
-              g_frame_n[3], g_frame_ms[3], g_frame_n[4], g_frame_ms[4]);
+    if ((sum >= CVK_STALL_LOG_MS || interval >= CVK_FRAME_LOG_MS) && g_logged++ < 200) {
+        LOG_W("CVK", "frame %ld: %.0f ms since the last one; %ld submits: %.0f ms recording, %.0f ms waiting for the GPU, "
+                     "%.0f ms copying back; %.0f ms of the recording making draw state: program waits %ld (%.0f ms), "
+                     "variants %ld (%.0f ms), pipelines %ld (%.0f ms), compute pipelines %ld (%.0f ms), texture uploads %ld (%.0f ms)",
+              g_frames, interval, g_frame_n[CVK_STALL_RECORD], g_frame_ms[CVK_STALL_RECORD], g_frame_ms[CVK_STALL_GPU],
+              g_frame_ms[CVK_STALL_AFTER], sum, g_frame_n[0], g_frame_ms[0], g_frame_n[1], g_frame_ms[1], g_frame_n[2],
+              g_frame_ms[2], g_frame_n[3], g_frame_ms[3], g_frame_n[4], g_frame_ms[4]);
     }
     for (int k = 0; k < CVK_STALL_COUNT; k++) {
         g_total_ms[k] += g_frame_ms[k];

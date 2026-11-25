@@ -14,6 +14,8 @@
 #include "nvn_sdk.h"
 
 static long g_tex_made, g_tex_size_mismatch, g_img_made, g_img_failed;
+enum { MEM_ASTC, MEM_BC, MEM_COLOR, MEM_DEPTH, MEM_KINDS };      /* image memory by kind (cvk_tex_report) */
+static uint64_t g_img_bytes[MEM_KINDS], g_astc_px;
 
 CvkTex *cvk_tex_of(uint64_t guest) {
     return (CvkTex *)nvn_hobj(guest, CVK_K_TEX);
@@ -148,6 +150,11 @@ int cvk_tex_image(CvkTex *t) {
         return 0;
     }
     vkBindImageMemory(g_cvk.dev, t->image, t->memory, 0);
+    const TexFormat *tf = tex_format(t->format);
+    int kind = t->aspect != VK_IMAGE_ASPECT_COLOR_BIT ? MEM_DEPTH : !tf || !tf->compressed ? MEM_COLOR
+             : tf->codec == TEX_CODEC_ASTC ? MEM_ASTC : MEM_BC;
+    g_img_bytes[kind] += req.size;
+    if (kind == MEM_ASTC) g_astc_px += req.size / 4;            /* RGBA8: 4 bytes per texel, levels included */
     VkImageViewCreateInfo vi = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .image = t->image,
@@ -344,6 +351,13 @@ ImportFn cvk_pick_tex(const char *name) {
 }
 
 void cvk_tex_report(FILE *out) {
+    uint64_t sum = 0;
+    for (int k = 0; k < MEM_KINDS; k++) sum += g_img_bytes[k];
+    fprintf(out, "cvk: image memory %llu MiB (images are kept): ASTC decoded to RGBA8 %llu MiB (as BC7 it would be %llu MiB), "
+                 "BC %llu MiB, uncompressed color %llu MiB, depth / stencil %llu MiB\n", (unsigned long long)(sum >> 20),
+            (unsigned long long)(g_img_bytes[MEM_ASTC] >> 20), (unsigned long long)(g_astc_px >> 20),
+            (unsigned long long)(g_img_bytes[MEM_BC] >> 20), (unsigned long long)(g_img_bytes[MEM_COLOR] >> 20),
+            (unsigned long long)(g_img_bytes[MEM_DEPTH] >> 20));
     fprintf(out, "cvk: textures %ld made (%ld with a layout size other than the NVN SDK's), images %ld made, %ld failed, "
             "views: %ld failed, %ld evicted\n", g_tex_made, g_tex_size_mismatch, g_img_made, g_img_failed, g_view_failed,
             g_view_evicted);

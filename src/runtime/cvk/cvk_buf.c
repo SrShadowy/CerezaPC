@@ -2,8 +2,10 @@
  * CerezaPC cvk — guest buffers (vertex, index, uniform, storage, constants) as the GPU reads them.
  * Linux First: POSIX / C11. Budget: <= 300 lines.
  *
- * Each draw copies the guest ranges it reads into a ring of host-visible chunks (device-local when the GPU has
- * resizable BAR) at the moment the commands are replayed, which is when NVN's GPU would read them. A range is copied once
+ * Each draw copies the guest ranges it reads into a ring of host-visible, host-cached chunks at the moment the commands
+ * are replayed, which is when NVN's GPU would read them. Cached system memory, not VRAM through resizable BAR: what a
+ * shader writes is read back by the CPU after the submit (cvk_buf_reset), and the CPU reads VRAM uncached, slowly (the
+ * dialogue of the first level: about 420 ms per frame copying back from VRAM, 0-1 ms from cached memory). A range is copied once
  * per submit (cvk_buf_invalidate forgets the copies when guest memory changes inside the submit:
  * UpdateUniformBuffer). The chunks are reused after the submit's wait (cvk_buf_reset).
  * shortcut: every range is copied at every submit; a cache with the write watch replaces it if the copies are measured
@@ -45,7 +47,7 @@ static int chunk_make(Chunk *c, VkDeviceSize cap) {
     VkMemoryRequirements req;
     vkGetBufferMemoryRequirements(g_cvk.dev, c->buf, &req);
     VkMemoryPropertyFlags host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    uint32_t type = cvk_memory_type(req.memoryTypeBits, host | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    uint32_t type = cvk_memory_type(req.memoryTypeBits, host | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
     if (type == UINT32_MAX) type = cvk_memory_type(req.memoryTypeBits, host);
     VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size,
                                .memoryTypeIndex = type};
