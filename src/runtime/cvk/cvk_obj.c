@@ -49,6 +49,7 @@ static void tpool_register(Ctx *c) {                     /* (pool, id, texture, 
     p->tex[id] = cvk_tex_of(A2);
     memset(&p->view[id], 0, sizeof p->view[id]);
     if (A3 >= 0x1000) p->view[id] = *(const NvnVkTexView *)(uintptr_t)A3;
+    cvk_diag_texture(p->tex[id], A3 >= 0x1000 ? &p->view[id] : NULL);
 }
 
 static void spool_initialize(Ctx *c) {
@@ -56,6 +57,7 @@ static void spool_initialize(Ctx *c) {
     p->mem = pool_base(A1, A2);
     p->count = (uint32_t)A3;
     p->params = calloc(p->count ? p->count : 1, sizeof *p->params);
+    p->vk = calloc(p->count ? p->count : 1, sizeof *p->vk);
     RET(1);
 }
 
@@ -64,6 +66,7 @@ static void spool_register(Ctx *c) {                     /* (pool, id, sampler o
     uint32_t id = (uint32_t)A1;
     if (!p || id >= p->count || A2 < 0x1000) return;
     memcpy(p->params[id], (const void *)(uintptr_t)A2, sizeof p->params[id]);
+    p->vk[id] = cvk_sampler((const NvnVkSamplerParams *)(uintptr_t)A2);
 }
 
 /* ---- queue */

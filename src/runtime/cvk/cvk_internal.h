@@ -47,24 +47,11 @@ typedef struct {
     VkSemaphore sem_acquired, sem_done;
     VkFence present_fence;
     VkCommandBuffer present_cmd;
+    uint8_t has_border, has_minmax, has_mirror_clamp;   /* optional sampler features the device enabled */
 } CvkDevice;
 extern CvkDevice g_cvk;
 
-typedef struct CvkTex {
-    NvnVkTexBuilder b;              /* the builder it was made from */
-    uint64_t addr;                  /* guest address of the texels */
-    uint64_t size;                  /* bytes of storage (all levels, layers) */
-    int width, height, depth, levels, format, target, samples, dsmode, flags;
-    uint32_t stride;
-    uint8_t swz[4];
-    uint8_t bh_log2, is_linear;
-    VkImage image;                  /* made at first use as a target / for present (cvk_tex_image) */
-    VkDeviceMemory memory;
-    VkImageView view;               /* attachment view: level 0, layer 0 */
-    VkFormat vkformat;
-    VkImageAspectFlags aspect;
-    VkImageLayout layout;
-} CvkTex;
+#include "cvk_res.h"             /* textures, views, samplers, uploads, write watch */
 
 typedef struct { int count, interval, active, crop[4]; CvkTex *tex[8]; } CvkWindow;
 typedef struct {
@@ -74,7 +61,7 @@ typedef struct {
 } CvkStage;
 typedef struct { CvkStage st[6]; } CvkProgram;     /* NVN stages: 0 vertex 1 fragment 2 geometry 3 tess ctl 4 tess eval 5 compute */
 typedef struct { uint64_t mem; uint32_t count; CvkTex **tex; NvnVkTexView *view; } CvkTexPool;
-typedef struct { uint64_t mem; uint32_t count; uint8_t (*params)[48]; } CvkSmpPool;
+typedef struct { uint64_t mem; uint32_t count; uint8_t (*params)[48]; VkSampler *vk; } CvkSmpPool;
 
 /* a recorded NVN command buffer: a byte stream of CvkOp headers, each followed by `blob` bytes */
 typedef struct { uint32_t op, blob; uint64_t a[6]; } CvkOp;
@@ -89,20 +76,15 @@ void cvk_swap_present(CvkTex *t);
 /* cvk_fmt.c */
 VkFormat cvk_vkformat(int nvn_format);
 VkImageAspectFlags cvk_aspect(VkFormat f);
-/* cvk_tex.c */
-ImportFn cvk_pick_tex(const char *name);
-CvkTex *cvk_tex_of(uint64_t guest);
-int cvk_tex_image(CvkTex *t);
-void cvk_tex_layout(VkCommandBuffer cmd, CvkTex *t, VkImageLayout to);
 /* cvk_obj.c / cvk_cmd.c / cvk_exec.c / cvk_diag.c */
 ImportFn cvk_pick_obj(const char *name);
 ImportFn cvk_pick_cmd(const char *name);
 CvkCmdBuf *cvk_cmd_of(uint64_t guest);
 void cvk_exec_submit(CvkCmdBuf *cb);
 void cvk_pending_report(FILE *out);
-void cvk_tex_report(FILE *out);
 ImportFn cvk_pick_pending(const char *name);
 void cvk_diag_present(CvkTex *t);
+void cvk_diag_texture(CvkTex *t, const NvnVkTexView *v);   /* CVK_DUMP_TEX: at its registration in a texture pool */
 
 /* display pacing (display.c) and pools (nvn_stub.c) */
 void display_present_plan(int vulkan);

@@ -1,0 +1,62 @@
+/*
+ * CerezaPC cvk — resources: textures and their views, samplers, texel uploads, the write watch.
+ * Included by cvk_internal.h (after CvkDevice). Linux First: POSIX / C11. Budget: <= 120 lines.
+ */
+#ifndef CEREZA_CVK_RES_H
+#define CEREZA_CVK_RES_H
+
+#include "tex_decode.h"
+
+#define CVK_TEX_VIEWS 12            /* sampled views kept per texture (cvk_tex_view) */
+
+typedef struct CvkTex {
+    NvnVkTexBuilder b;              /* the builder it was made from */
+    TexLayout L;                    /* guest layout: levels, layers, block-linear parameters (tex_swizzle.c) */
+    uint64_t addr;                  /* guest address of the texels */
+    uint64_t size;                  /* bytes of storage, as the NVN SDK computes it */
+    int width, height, depth, levels, format, target, samples, dsmode, flags;
+    uint32_t stride;
+    uint8_t swz[4];
+    VkImage image;                  /* one image per texture, made at first use (cvk_tex_image) */
+    VkDeviceMemory memory;
+    VkImageView view;               /* attachment view: level 0, layer 0 */
+    VkFormat vkformat;
+    VkImageAspectFlags aspect;
+    VkImageLayout layout;
+    uint32_t seen;                  /* write-watch epoch of the guest texels the image holds (cvk_watch.c) */
+    uint8_t filled;                 /* the image holds the texels: uploaded (cvk_up.c) or drawn by the GPU */
+    int nviews;
+    uint64_t vkey[CVK_TEX_VIEWS];
+    VkImageView vview[CVK_TEX_VIEWS];
+} CvkTex;
+
+/* cvk_tex.c */
+ImportFn cvk_pick_tex(const char *name);
+CvkTex *cvk_tex_of(uint64_t guest);
+int cvk_tex_image(CvkTex *t);
+void cvk_tex_layout(VkCommandBuffer cmd, CvkTex *t, VkImageLayout to);
+VkImageView cvk_tex_view(CvkTex *t, const NvnVkTexView *v);     /* a sampled view (v NULL: the whole texture) */
+void cvk_tex_report(FILE *out);
+
+/* cvk_up.c: guest texels -> image (deswizzle, ASTC decode), through a staging ring reset after each waited submit */
+int cvk_tex_sync(VkCommandBuffer cmd, CvkTex *t);   /* 1: the image holds the current texels */
+void cvk_tex_drawn(CvkTex *t);                      /* the GPU wrote the image: CPU writes before this are superseded */
+void cvk_up_reset(void);
+int cvk_up_kind(const CvkTex *t);                   /* 0 bytes as stored, 1 ASTC decoded to RGBA8, -1 not uploaded */
+void cvk_up_report(FILE *out);
+
+/* cvk_texels.c: nvnTextureWriteTexels(Strided), FlushTexels, InvalidateTexels */
+ImportFn cvk_pick_texels(const char *name);
+void cvk_texels_report(FILE *out);
+
+/* cvk_watch.c: which guest pages the CPU wrote, from the kernel write watch (GetWriteWatch over userfaultfd) */
+uint32_t cvk_watch_epoch(void);
+int cvk_watch_written(uint64_t addr, uint64_t size, uint32_t since);   /* 1: a page of the range changed after `since` */
+void cvk_watch_mark(uint64_t addr, uint64_t size);                     /* written by a path the watch may not see */
+void cvk_watch_report(FILE *out);
+
+/* cvk_smp.c */
+VkSampler cvk_sampler(const NvnVkSamplerParams *p);  /* deduplicated; never destroyed (the game has a few hundred) */
+void cvk_smp_report(FILE *out);
+
+#endif /* CEREZA_CVK_RES_H */

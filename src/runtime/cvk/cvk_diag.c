@@ -1,8 +1,11 @@
 /*
- * CerezaPC cvk — test tools at the present (the same variables as the Eden bridge, so runs compare 1:1):
+ * CerezaPC cvk — test tools (the capture variables are the Eden bridge's, so runs compare 1:1):
  *   CEREZA_SHOT_FRAME=N        one capture of presented frame N to CEREZA_SHOT_PATH (default /tmp/cereza_shot.ppm)
  *   CEREZA_SHOT_EVERY=N        one capture every N frames, to <CEREZA_SHOT_PATH>.<frame>.ppm
- *   CEREZA_EXIT_FRAME=N        the run ends after frame N
+ *   CEREZA_EXIT_FRAME=N        the run ends after frame N (cvk_report is printed first)
+ *   CVK_DUMP_TEX=<dir>         each texture registered in a pool is uploaded, level 0 / layer 0 is read back from the GPU
+ *                              and compared with a CPU decode of the guest texels; the GPU's is written as PNG
+ *                              (CVK_DUMP_MAX, default 300 textures)
  * Linux First: POSIX / C11. Budget: <= 300 lines.
  */
 #include <stdio.h>
@@ -11,9 +14,9 @@
 
 #include "cvk_internal.h"
 
-static int g_shot_frame = -1, g_shot_every, g_exit_frame;
-static char g_shot_path[512];
-static long g_frame;
+static int g_shot_frame = -1, g_shot_every, g_exit_frame, g_dump_max;
+static char g_shot_path[512], g_dump_dir[512];
+static long g_frame, g_dumped, g_dump_same, g_dump_differ;
 
 static void diag_options(void) {
     if (g_shot_frame != -1) return;
@@ -25,6 +28,10 @@ static void diag_options(void) {
     g_exit_frame = e && *e ? atoi(e) : 0;
     e = getenv("CEREZA_SHOT_PATH");
     snprintf(g_shot_path, sizeof g_shot_path, "%s", e && *e ? e : "/tmp/cereza_shot.ppm");
+    e = getenv("CVK_DUMP_TEX");
+    snprintf(g_dump_dir, sizeof g_dump_dir, "%s", e && *e ? e : "");
+    e = getenv("CVK_DUMP_MAX");
+    g_dump_max = e && *e ? atoi(e) : 300;
 }
 
 static void write_ppm(const char *path, const uint8_t *px, int w, int h, int bgra) {
@@ -39,50 +46,66 @@ static void write_ppm(const char *path, const uint8_t *px, int w, int h, int bgr
     fclose(f);
 }
 
-/* Copies level 0 of the window texture to the host and writes it (rare: waits for the queue). */
-static void capture(CvkTex *t, const char *path) {
-    int bgra = t->vkformat == VK_FORMAT_B8G8R8A8_UNORM || t->vkformat == VK_FORMAT_B8G8R8A8_SRGB;
-    int rgba = t->vkformat == VK_FORMAT_R8G8B8A8_UNORM || t->vkformat == VK_FORMAT_R8G8B8A8_SRGB;
-    if (!t->image || (!bgra && !rgba)) return;
-    VkDeviceSize size = (VkDeviceSize)t->width * (VkDeviceSize)t->height * 4;
+/* ---- one-off GPU work (rare: each waits for the queue; called with g_cvk.lock held) */
+typedef struct { VkBuffer buf; VkDeviceMemory mem; VkCommandBuffer cmd; void *map; } Readback;
+
+static int rb_begin(Readback *r, VkDeviceSize size) {
+    memset(r, 0, sizeof *r);
     VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size,
                              .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
-    VkBuffer buf;
-    if (vkCreateBuffer(g_cvk.dev, &bi, NULL, &buf) != VK_SUCCESS) return;
+    if (vkCreateBuffer(g_cvk.dev, &bi, NULL, &r->buf) != VK_SUCCESS) return 0;
     VkMemoryRequirements req;
-    vkGetBufferMemoryRequirements(g_cvk.dev, buf, &req);
+    vkGetBufferMemoryRequirements(g_cvk.dev, r->buf, &req);
     VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size,
                                .memoryTypeIndex = cvk_memory_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                                                   VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)};
-    VkDeviceMemory mem;
-    if (vkAllocateMemory(g_cvk.dev, &ai, NULL, &mem) != VK_SUCCESS) {
-        vkDestroyBuffer(g_cvk.dev, buf, NULL);
-        return;
+    if (vkAllocateMemory(g_cvk.dev, &ai, NULL, &r->mem) != VK_SUCCESS) {
+        vkDestroyBuffer(g_cvk.dev, r->buf, NULL);
+        return 0;
     }
-    vkBindBufferMemory(g_cvk.dev, buf, mem, 0);
+    vkBindBufferMemory(g_cvk.dev, r->buf, r->mem, 0);
     VkCommandBufferAllocateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = g_cvk.pool,
                                       .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
-    VkCommandBuffer cmd;
-    vkAllocateCommandBuffers(g_cvk.dev, &ci, &cmd);
+    vkAllocateCommandBuffers(g_cvk.dev, &ci, &r->cmd);
     VkCommandBufferBeginInfo b = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                   .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
-    vkBeginCommandBuffer(cmd, &b);
+    vkBeginCommandBuffer(r->cmd, &b);
+    return 1;
+}
+
+/* submits, waits, maps: r->map holds the copied bytes until rb_end */
+static int rb_wait(Readback *r) {
+    vkEndCommandBuffer(r->cmd);
+    VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &r->cmd};
+    vkQueueSubmit(g_cvk.queue, 1, &si, VK_NULL_HANDLE);
+    vkQueueWaitIdle(g_cvk.queue);
+    return vkMapMemory(g_cvk.dev, r->mem, 0, VK_WHOLE_SIZE, 0, &r->map) == VK_SUCCESS;
+}
+
+static void rb_end(Readback *r) {
+    if (r->map) vkUnmapMemory(g_cvk.dev, r->mem);
+    vkFreeCommandBuffers(g_cvk.dev, g_cvk.pool, 1, &r->cmd);
+    vkFreeMemory(g_cvk.dev, r->mem, NULL);
+    vkDestroyBuffer(g_cvk.dev, r->buf, NULL);
+}
+
+static void copy_level0(VkCommandBuffer cmd, CvkTex *t, VkBuffer buf) {
     cvk_tex_layout(cmd, t, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     VkBufferImageCopy r = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
                            .imageExtent = {(uint32_t)t->width, (uint32_t)t->height, 1}};
     vkCmdCopyImageToBuffer(cmd, t->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buf, 1, &r);
-    vkEndCommandBuffer(cmd);
-    VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd};
-    vkQueueSubmit(g_cvk.queue, 1, &si, VK_NULL_HANDLE);
-    vkQueueWaitIdle(g_cvk.queue);
-    void *p = NULL;
-    if (vkMapMemory(g_cvk.dev, mem, 0, size, 0, &p) == VK_SUCCESS) {
-        write_ppm(path, p, t->width, t->height, bgra);
-        vkUnmapMemory(g_cvk.dev, mem);
-    }
-    vkFreeCommandBuffers(g_cvk.dev, g_cvk.pool, 1, &cmd);
-    vkFreeMemory(g_cvk.dev, mem, NULL);
-    vkDestroyBuffer(g_cvk.dev, buf, NULL);
+}
+
+/* Copies level 0 of the window texture to the host and writes it. */
+static void capture(CvkTex *t, const char *path) {
+    int bgra = t->vkformat == VK_FORMAT_B8G8R8A8_UNORM || t->vkformat == VK_FORMAT_B8G8R8A8_SRGB;
+    int rgba = t->vkformat == VK_FORMAT_R8G8B8A8_UNORM || t->vkformat == VK_FORMAT_R8G8B8A8_SRGB;
+    if (!t->image || (!bgra && !rgba)) return;
+    Readback r;
+    if (!rb_begin(&r, (VkDeviceSize)t->width * (VkDeviceSize)t->height * 4)) return;
+    copy_level0(r.cmd, t, r.buf);
+    if (rb_wait(&r)) write_ppm(path, r.map, t->width, t->height, bgra);
+    rb_end(&r);
 }
 
 /* Called after each present, with g_cvk.lock held. */
@@ -96,7 +119,85 @@ void cvk_diag_present(CvkTex *t) {
         capture(t, path);
     }
     if (g_exit_frame > 0 && g_frame > g_exit_frame) {
+        if (g_dump_dir[0]) printf("cvk: texture dump: %ld textures, %ld equal to the CPU decode, %ld differ\n", g_dumped,
+                                  g_dump_same, g_dump_differ);
+        cvk_report(stdout);
         fflush(stdout);
         _Exit(0);
     }
+}
+
+/* ---- CVK_DUMP_TEX */
+
+/* level 0 / layer 0 as RGBA8 from `src` (the image's bytes: ASTC already RGBA8, else as stored) */
+static int to_rgba8(const CvkTex *t, int kind, const uint8_t *src, uint8_t *rgba) {
+    if (kind == 1) {
+        memcpy(rgba, src, (size_t)t->width * (size_t)t->height * 4);
+        return 0;
+    }
+    const TexFormat *f = tex_format(t->format);
+    if (f && f->compressed) return tex_decode_rgba8(t->format, src, t->width, t->height, rgba);
+    return tex_convert_rgba8(t->format, src, t->width, t->height, rgba);
+}
+
+/* the CPU's reference: the guest texels deswizzled (and ASTC-decoded) as cvk_up.c does, from guest memory */
+static int reference(const CvkTex *t, int kind, uint8_t *bytes) {
+    const TexLayout *L = &t->L;
+    if (L->lvl_size[0] > t->size) return -1;
+    if (kind == 0) {
+        tex_deswizzle_level(L, 0, (const void *)(uintptr_t)t->addr, bytes);
+        return 0;
+    }
+    uint8_t *blocks = malloc(L->lvl_linear_size[0]);
+    if (!blocks) return -1;
+    tex_deswizzle_level(L, 0, (const void *)(uintptr_t)t->addr, blocks);
+    int r = tex_decode_rgba8(t->format, blocks, t->width, t->height, bytes);
+    free(blocks);
+    return r;
+}
+
+static void dump_compare(CvkTex *t, int kind, const uint8_t *gpu, size_t bytes) {
+    uint8_t *ref = malloc(bytes);
+    uint8_t *rgba = malloc((size_t)t->width * (size_t)t->height * 4);
+    if (ref && rgba && reference(t, kind, ref) == 0) {
+        int same = memcmp(ref, gpu, bytes) == 0;
+        if (same) {
+            g_dump_same++;
+        } else if (g_dump_differ++ < 8) {
+            LOG_W("CVK", "dump: texture %llx %dx%d fmt 0x%x: GPU copy differs from the guest texels",
+                  (unsigned long long)t->addr, t->width, t->height, t->format);
+        }
+        if (to_rgba8(t, kind, gpu, rgba) == 0) {
+            char path[700];
+            snprintf(path, sizeof path, "%s/%04ld_%llx_%dx%d_f%02x%s.png", g_dump_dir, g_dumped,
+                     (unsigned long long)t->addr, t->width, t->height, t->format, same ? "" : "_DIFF");
+            tex_write_png(path, rgba, t->width, t->height);
+        }
+        g_dumped++;
+    }
+    free(ref);
+    free(rgba);
+}
+
+static void dump(CvkTex *t, const NvnVkTexView *v) {
+    int kind = cvk_up_kind(t);
+    if (kind < 0 || !cvk_tex_image(t) || t->L.lvl_d[0] != 1) return;
+    cvk_tex_view(t, v);                                      /* the view the shaders will sample: made, or counted */
+    size_t bytes = kind == 1 ? (size_t)t->width * (size_t)t->height * 4 : t->L.lvl_linear_size[0];
+    Readback r;
+    if (!rb_begin(&r, bytes)) return;
+    int synced = cvk_tex_sync(r.cmd, t);
+    if (synced) copy_level0(r.cmd, t, r.buf);
+    int ok = rb_wait(&r);
+    cvk_up_reset();
+    if (synced && ok) dump_compare(t, kind, r.map, bytes);
+    rb_end(&r);
+}
+
+void cvk_diag_texture(CvkTex *t, const NvnVkTexView *v) {
+    diag_options();
+    if (!g_dump_dir[0] || !t || !t->addr || g_dumped >= g_dump_max || t->filled) return;
+    pthread_mutex_lock(&g_cvk.lock);
+    dump(t, v);
+    pthread_mutex_unlock(&g_cvk.lock);
 }

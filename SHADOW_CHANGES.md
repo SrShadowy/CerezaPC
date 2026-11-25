@@ -284,7 +284,7 @@ O sintoma de "grade/blocos" sobre a vinheta escura da tela de título vinha de d
 
 ---
 
-## 16. Motor gráfico próprio `cvk` — M0 (estrutura e seleção) e M1 (device, swapchain, clear, apresentação)
+## 16. Motor gráfico próprio `cvk` — M0 (estrutura e seleção), M1 (device, swapchain, clear, apresentação) e M2 (texturas)
 Plano: reescrever o motor NVN → Vulkan como código nosso, independente do Eden, aplicando desde o início as lições das
 seções 9–11 (storage buffers dimensionados pelo descritor, coerência do compute, views de stencil, orientação
 viewport/face, layout único de textura, write-watch). O Eden fica como referência até o `cvk` empatar (etapas M1–M8).
@@ -308,5 +308,30 @@ viewport/face, layout único de textura, write-watch). O Eden fica como referên
 - **Validação**: `WT_RENDERER=cereza` roda até o quadro 900 sem nenhuma função MISSING chamada; o jogo limpa a janela
   com preto (0,0,0,1) a cada quadro e a captura sai preta; com a cor de clear forçada (teste temporário, removido) a
   captura saiu 100% magenta, confirmando clear → apresentação. Eden (padrão) continua renderizando; `audit.sh` 0/0.
-- Pendência real para a M2: texturas comprimidas com mips (fmt 0x42, 0x8e) têm `tex_layout` **maior** que o SDK
-  (ex.: 512x512 0x8e 9 níveis: 131072 vs 89600): a cauda de mips pequenos ainda não segue o SDK.
+- **M2 (texturas)**:
+  - `cvk_up.c`: upload no uso (alvos de render antes do passe; amostragem na M4). Cada nível de cada camada é
+    desembaralhado direto num ring de staging de 64 MiB (reaproveitado após cada submit esperado); ASTC decodificado na
+    CPU para RGBA8. Não enviados (contados por formato): depth/stencil, multisample, RGB de 3 componentes.
+  - `cvk_watch.c`: o heap já é `MEM_WRITE_WATCH`; o `cvk` pergunta ao kernel por faixa e guarda uma época por página de
+    4 KiB, assim duas texturas na mesma página veem a escrita (o reset do kernel é global).
+  - `cvk_texels.c`: `WriteTexels(Strided)` grava (com swizzle) na memória do jogo e marca as páginas;
+    `Flush/InvalidateTexels` só marcam.
+  - `cvk_tex.c`: views amostradas em cache por textura (formato compatível, tipo, níveis, camadas, swizzle; STENCIL →
+    aspecto stencil, lição 3); imagens 1D; `MUTABLE_FORMAT` nas de cor. O tamanho vem do SDK; a conferência usa o
+    `data_size` do `tex_layout` (uma camada não é preenchida até um bloco inteiro do nível 0): 0 divergências em 2260.
+  - `cvk_smp.c`: `VkSampler` por conjunto de parâmetros, criado no registro do pool; mirror-clamp, min/max e borda
+    customizada quando o device tem (ativados em `cvk_device.c`); `aniso` e `texture_lod_bias` do `graphics.ini`.
+  - `cvk_res.h`: contrato dos recursos (o `cvk_internal.h` ficaria acima de 120 linhas).
+  - `CVK_DUMP_TEX=<dir>`: sobe cada textura registrada, lê o nível 0 de volta da GPU e compara com a decodificação da
+    CPU da memória do jogo.
+- **Correção no layout compartilhado (`tex_swizzle.c`)**: a largura de bloco do layout empacotado (`layout[1]`) só
+  arredonda a linha para blocos inteiros; os GOBs **não** são intercalados dentro do bloco (como a TIC do Maxwell e o
+  Eden leem). A intercalação embaralhava em faixas de 32 texels os atlas BC1 da UI (ex.: 512x512 fmt 0x46). Tamanhos e
+  offsets não mudam (o self-test de layout continua passando).
+- **Correção em `tex_png.c`**: o Adler-32 do zlib não contava o byte de filtro de cada linha; nenhum PNG gravado abria.
+- `build_game.py`: um `.c` de `cvk/` recompila quando um header de `cvk/` muda (antes ficava objeto velho com layout
+  antigo do `CvkTex` e o driver caía no blit da apresentação).
+- **Validação M2**: 400 texturas despejadas, as 400 iguais byte a byte à decodificação da CPU; arte reconhecível
+  (fontes, normal maps, atlas de UI, folhagem). Métrica de descontinuidade nas bordas de GOB: antes 4,7–41,5 nos atlas
+  BC1, depois ≈1,0 (o único alto é o padrão de cores de teste, que é assim). `WT_RENDERER=cereza` até o quadro 900:
+  0 MISSING, 666 WriteTexels, 94 samplers, 0 falhas de imagem/view. Eden igual; `audit.sh` 0/0.

@@ -127,6 +127,9 @@ def compile_host_file(src_path: Path, obj_path: Path):
     if src_path.name == "nvn_gl.c":
         for sub in (src_path.parent / "nvn_gl").glob("*"):
             newest_mtime = max(newest_mtime, sub.stat().st_mtime)
+    if src_path.parent.name == "cvk":                    # cvk: its headers are shared by every module
+        for sub in src_path.parent.glob("*.h"):
+            newest_mtime = max(newest_mtime, sub.stat().st_mtime)
     if obj_path.exists() and obj_path.stat().st_mtime >= newest_mtime:
         return False
     cmd = [CLANG, "-c", str(src_path), "-o", str(obj_path)] + HOST_FLAGS

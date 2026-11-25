@@ -97,11 +97,48 @@ static int pick_queue_family(void) {
     return 1;
 }
 
+static int has_extension(const char *name) {
+    uint32_t n = 0;
+    vkEnumerateDeviceExtensionProperties(g_cvk.gpu, NULL, &n, NULL);
+    VkExtensionProperties *e = calloc(n ? n : 1, sizeof *e);
+    if (!e) return 0;
+    vkEnumerateDeviceExtensionProperties(g_cvk.gpu, NULL, &n, e);
+    int found = 0;
+    for (uint32_t i = 0; i < n && !found; i++) found = strcmp(e[i].extensionName, name) == 0;
+    free(e);
+    return found;
+}
+
+/* the optional sampler features (cvk_smp.c): mirror-clamp wrap, min / max reduction, custom border colours */
+static void query_sampler_features(VkPhysicalDeviceVulkan12Features *f12,
+                                   VkPhysicalDeviceCustomBorderColorFeaturesEXT *border) {
+    VkPhysicalDeviceVulkan12Features q12 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    VkPhysicalDeviceCustomBorderColorFeaturesEXT qb = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT};
+    int border_ext = has_extension(VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
+    if (border_ext) q12.pNext = &qb;
+    VkPhysicalDeviceFeatures2 q = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &q12};
+    vkGetPhysicalDeviceFeatures2(g_cvk.gpu, &q);
+    f12->samplerMirrorClampToEdge = q12.samplerMirrorClampToEdge;
+    f12->samplerFilterMinmax = q12.samplerFilterMinmax;
+    border->customBorderColors = border_ext && qb.customBorderColors;
+    border->customBorderColorWithoutFormat = border_ext && qb.customBorderColorWithoutFormat;
+    g_cvk.has_mirror_clamp = q12.samplerMirrorClampToEdge != 0;
+    g_cvk.has_minmax = q12.samplerFilterMinmax != 0;
+    g_cvk.has_border = border->customBorderColors && border->customBorderColorWithoutFormat;
+}
+
 static int create_device(void) {
     VkPhysicalDeviceFeatures have;
     vkGetPhysicalDeviceFeatures(g_cvk.gpu, &have);
+    VkPhysicalDeviceCustomBorderColorFeaturesEXT border = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CUSTOM_BORDER_COLOR_FEATURES_EXT,
+    };
+    VkPhysicalDeviceVulkan12Features f12 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+    query_sampler_features(&f12, &border);
+    if (g_cvk.has_border) f12.pNext = &border;
     VkPhysicalDeviceVulkan13Features f13 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
+        .pNext = &f12,
         .dynamicRendering = VK_TRUE,
         .synchronization2 = VK_TRUE,
     };
@@ -130,13 +167,13 @@ static int create_device(void) {
         .queueCount = 1,
         .pQueuePriorities = &prio,
     };
-    const char *exts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    const char *exts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME};
     VkDeviceCreateInfo ci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         .pNext = &f,
         .queueCreateInfoCount = 1,
         .pQueueCreateInfos = &qi,
-        .enabledExtensionCount = 1,
+        .enabledExtensionCount = g_cvk.has_border ? 2u : 1u,
         .ppEnabledExtensionNames = exts,
     };
     if (vkCreateDevice(g_cvk.gpu, &ci, NULL, &g_cvk.dev) != VK_SUCCESS) {
@@ -179,7 +216,8 @@ int cvk_device_init(SDL_Window *window) {
         return 0;
     }
     if (!cvk_swap_init()) return 0;
-    LOG_I("CVK", "device ready: queue family %u, swapchain %ux%u (%u images)", g_cvk.qfamily, g_cvk.sc_extent.width,
-          g_cvk.sc_extent.height, g_cvk.sc_count);
+    LOG_I("CVK", "device ready: queue family %u, swapchain %ux%u (%u images); samplers: mirror-clamp %d, min/max %d, "
+          "custom border %d", g_cvk.qfamily, g_cvk.sc_extent.width, g_cvk.sc_extent.height, g_cvk.sc_count,
+          g_cvk.has_mirror_clamp, g_cvk.has_minmax, g_cvk.has_border);
     return 1;
 }

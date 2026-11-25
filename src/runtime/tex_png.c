@@ -55,6 +55,7 @@ int tex_write_png(const char *path, const uint8_t *rgba, int w, int h) {
     uint32_t a = 1, b = 0;
     for (int y = 0; y < h; y++) {
         const uint8_t *row = rgba + (size_t)y * w * 4;
+        b = (b + a) % 65521;                               /* the row's filter byte (0) is part of the checksummed data */
         for (size_t i = 0; i < (size_t)w * 4; i++) {
             a = (a + row[i]) % 65521;
             b = (b + a) % 65521;

@@ -65,6 +65,10 @@ size_t tex_bl_offset_ext(int x, int y, int z, int wbytes, int gobs_x_in, int hro
     if (bw > 0 && (gobs_x & (blk_gobs_x - 1))) {
         gobs_x = (gobs_x + blk_gobs_x - 1) & ~(blk_gobs_x - 1);
     }
+    /* The block width only pads the row to a whole number of blocks: the GOBs of a block row still follow each other
+     * one GOB wide (as the Maxwell TIC and Eden read them; interleaving them scrambled the game's BC1 UI atlases). */
+    bw = 0;
+    blk_gobs_x = 1;
     size_t block_bytes = (size_t)512 << (bw + bh + bd);
     size_t blocks_x = gobs_x >> bw;
     size_t rob = block_bytes * blocks_x;
@@ -97,6 +101,10 @@ static void bl_copy(void *linear, void *bl, int wbytes, int gobs_x_in, int hrows
     if (bw > 0 && (gobs_x & (blk_gobs_x - 1))) {
         gobs_x = (gobs_x + blk_gobs_x - 1) & ~(blk_gobs_x - 1);
     }
+    /* The block width only pads the row to a whole number of blocks: the GOBs of a block row still follow each other
+     * one GOB wide (as the Maxwell TIC and Eden read them; interleaving them scrambled the game's BC1 UI atlases). */
+    bw = 0;
+    blk_gobs_x = 1;
     size_t block_bytes = (size_t)512 << (bw + bh + bd);
     size_t blocks_x = gobs_x >> bw;
     size_t rob = block_bytes * blocks_x;

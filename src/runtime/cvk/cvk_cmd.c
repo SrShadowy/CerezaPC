@@ -123,8 +123,7 @@ static void cmd_hint(Ctx *c) { (void)c; }
     X(nvnCommandBufferCopyBufferToBuffer) X(nvnCommandBufferCopyBufferToTexture) X(nvnCommandBufferCopyTextureToTexture) \
     X(nvnCommandBufferCopyTextureToBuffer) X(nvnCommandBufferClearBuffer) X(nvnCommandBufferClearTexture) \
     X(nvnCommandBufferClearTexturei) X(nvnCommandBufferClearTextureui) X(nvnCommandBufferUpdateUniformBuffer) \
-    X(nvnTextureWriteTexels) X(nvnTextureWriteTexelsStrided) X(nvnTextureFlushTexels) X(nvnTextureReadTexels) \
-    X(nvnTextureInvalidateTexels)
+    X(nvnTextureReadTexels)
 
 enum {
 #define X(n) PEND_##n,

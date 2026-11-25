@@ -32,6 +32,7 @@ ImportFn cvk_pick(const char *name) {
     if (!name) return NULL;
     ImportFn fn = cvk_pick_obj(name);
     if (!fn) fn = cvk_pick_tex(name);
+    if (!fn) fn = cvk_pick_texels(name);
     if (!fn) fn = cvk_pick_cmd(name);
     if (!fn) fn = cvk_pick_pending(name);
     return fn;
@@ -41,5 +42,9 @@ void cvk_report(FILE *out) {
     if (!out) return;
     fprintf(out, "cvk: %s\n", g_active ? "active" : "not active (renderer = cereza, device not started)");
     cvk_tex_report(out);
+    cvk_up_report(out);
+    cvk_texels_report(out);
+    cvk_watch_report(out);
+    cvk_smp_report(out);
     cvk_pending_report(out);
 }

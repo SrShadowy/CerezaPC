@@ -3,6 +3,7 @@
  * Linux First: POSIX / C11. Budget: <= 450 lines (engine).
  *
  * Milestone M1: render targets (dynamic rendering, begun lazily at the first operation that needs the pass) and clears.
+ * M2: a target takes the guest texels before its pass loads it (cvk_tex_sync) and counts as drawn after.
  * The submit waits for the GPU (shortcut: synchronous execution; a fence ring replaces it when draws are measured).
  */
 #include <string.h>
@@ -53,6 +54,8 @@ static int begin_pass(VkCommandBuffer cmd, ExecState *s) {
         CvkTex *t = s->rt.col[i];
         col[i].sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
         if (!t || !cvk_tex_image(t)) continue;           /* an empty slot: imageView stays VK_NULL_HANDLE */
+        cvk_tex_sync(cmd, t);                            /* the pass loads the target: it must hold the guest texels */
+        cvk_tex_drawn(t);
         cvk_tex_layout(cmd, t, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         col[i].imageView = t->view;
         col[i].imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -63,6 +66,7 @@ static int begin_pass(VkCommandBuffer cmd, ExecState *s) {
     CvkTex *d = s->rt.depth;
     int have_d = d && cvk_tex_image(d);
     if (have_d) {
+        cvk_tex_drawn(d);                                /* depth / stencil: only the GPU writes them (cvk_up.c) */
         cvk_tex_layout(cmd, d, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
         ds.imageView = d->view;
         ds.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
@@ -160,6 +164,7 @@ void cvk_exec_submit(CvkCmdBuf *cb) {
         vkWaitForFences(g_cvk.dev, 1, &g_cvk.xfence, VK_TRUE, UINT64_MAX);
         vkResetFences(g_cvk.dev, 1, &g_cvk.xfence);
     }
+    cvk_up_reset();                                      /* the GPU has read the staging ring */
     g_submits++;
     pthread_mutex_unlock(&g_cvk.lock);
 }
