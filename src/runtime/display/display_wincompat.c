@@ -65,7 +65,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_CLOSE) {                             /* the exit request: nn::oe decides (nnmisc.c oe_exit_request) whether the game ends now or after its exit-request handling section */
         mouse_release();
         printf("\nwindow closed by the user after %lld frames\n", (long long)g_frames);
-        { extern volatile LONG g_display_close; InterlockedExchange(&g_display_close, 1); }      /* session 14: a hold of ours (the first-run shader preparation) ends at once */
+        { extern volatile LONG g_display_close; InterlockedExchange(&g_display_close, 1); }      /* a hold of ours (the first-run shader preparation) ends at once */
         if (!oe_exit_request()) report_and_exit(0);
         return 0;
     }

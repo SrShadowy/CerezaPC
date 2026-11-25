@@ -167,3 +167,5 @@ int cvk_prep_record(VkCommandBuffer cmd, VkImage dst, VkExtent2D ext) {
                    1, &blit, VK_FILTER_NEAREST);
     return 1;
 }
+
+int cvk_prep_active(void) { return g_p.on; }

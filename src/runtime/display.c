@@ -18,11 +18,24 @@ volatile LONG g_display_close;
 volatile LONG g_display_holding;
 
 /* Frame intervals and pacing rate */
+extern volatile int game_cutscene_fps;
 static volatile LONG g_interval = 1;
 static int g_pace_hz = 60;
 static inline LONG64 eff_interval(void) {
     LONG iv = g_interval;
-    return iv ? iv : (g_pace_hz > 60 ? 1 : 0);
+    if (iv == 0) {
+        return (g_pace_hz > 60) ? 1 : 0;
+    }
+    if (iv == 2) {
+        int cut60 = game_cutscene_fps ? (game_cutscene_fps == 60) : (gfx_options()->cutscene_fps == 60);
+        if (cut60) {
+            return gfx_fg_clock() && g_pace_hz > 60 ? (LONG64)(g_pace_hz + 30) / 60 : 1;      /* frame rate 60 + framegen: 2 ticks at 120 */
+        }
+        if (g_pace_hz > 60) {
+            return (LONG64)(2 * g_pace_hz + 30) / 60;
+        }
+    }
+    return iv;
 }
 
 /* VSync state */
@@ -159,8 +172,18 @@ void display_init(void) {
 }
 
 void display_set_interval(int n) {
-    InterlockedExchange(&g_interval, n < 0 ? 0 : n > 5 ? 5 : n);
+    int clamped = n < 0 ? 0 : (n > 5 ? 5 : n);
+    LONG prev = InterlockedExchange(&g_interval, clamped);
+    if (prev != clamped) {
+        printf("[INFO ] [Display] present_interval=%d -> eff=%lld (cutscene_fps=%d, pace_hz=%d)\n",
+               clamped, (long long)eff_interval(), game_cutscene_fps, g_pace_hz);
+        fflush(stdout);
+    }
 }
+
+long long display_probe_frame(void) { return (long long)g_frames; }   /* os_threads.c WT_TIMING_PROBE: presented frames */
+
+int display_interval_effective(void) { return (int)eff_interval(); }     /* refreshes per game frame, as paced */
 
 int display_interval(void) {
     return (int)g_interval;

@@ -40,16 +40,16 @@ typedef struct {
     unsigned smem_words;
     int uses_smem;
     int uses_fcs, uses_tf;                    /* MxIn.screen_scale: gl_FragCoord.xy was scaled / a texelFetch was mapped */
-    int uses_sg;                              /* [witchtime] Vulkan: KHR subgroup functions (SHFL, VOTE, lane masks) */
-    int nbar;                                 /* [issue 163] compute: BAR sites that leave the dispatcher (see MXOP_BAR) */
-    int has_back, seq;                        /* [issue 92] a jump to an earlier word; seq: a stage with none that runs its blocks in order (see the blocks in mx_translate) */
-    int uses_quad;                            /* [issue 66] a fragment SHFL: the dispatcher runs wave-uniform and reads the quad at its header */
-    uint8_t *qlead;                           /* [issue 66] a case that starts with a fragment SHFL: entered through, never by falling through */
-    uint8_t qidx[256]; int nqsrc;             /* [issue 66] register -> 1 + its snapshot bit (0: none) */
-    unsigned qcase_pc[256]; uint32_t qcase_mask[256]; int nqcase; unsigned cur_case;      /* [issue 66] the snapshot bits each shuffle case needs */
-    int uses_guard;                           /* [issue 26] a graphics stage with a step back: counts them (loop_guard) */
-    int uses_kill, uses_spun;                 /* [issue 26] the dispatcher's KIL flag / WT_VK_LOOPDEBUG's "limit hit" flag */
-    uint64_t gatom;                           /* [witchtime] global atomics used: bit op + 11 * class (0 u32, 1 s32, 2 f32) */
+    int uses_sg;                              /* Vulkan: KHR subgroup functions (SHFL, VOTE, lane masks) */
+    int nbar;                                 /* compute: BAR sites that leave the dispatcher (see MXOP_BAR) */
+    int has_back, seq;                        /* a jump to an earlier word; seq: a stage with none that runs its blocks in order (see the blocks in mx_translate) */
+    int uses_quad;                            /* a fragment SHFL: the dispatcher runs wave-uniform and reads the quad at its header */
+    uint8_t *qlead;                           /* a case that starts with a fragment SHFL: entered through, never by falling through */
+    uint8_t qidx[256]; int nqsrc;             /* register -> 1 + its snapshot bit (0: none) */
+    unsigned qcase_pc[256]; uint32_t qcase_mask[256]; int nqcase; unsigned cur_case;      /* the snapshot bits each shuffle case needs */
+    int uses_guard;                           /* a graphics stage with a step back: counts them (loop_guard) */
+    int uses_kill, uses_spun;                 /* the dispatcher's KIL flag / WT_VK_LOOPDEBUG's "limit hit" flag */
+    uint64_t gatom;                           /* global atomics used: bit op + 11 * class (0 u32, 1 s32, 2 f32) */
     uint32_t images, images_read, images_written;
     uint16_t image_fmt[8]; uint8_t image_type[8];
     uint32_t *jt;                             /* static jump target of SYNC / BRK / CONT */
@@ -98,9 +98,9 @@ static void fail(Mx *e, const char *op, const char *fmt, ...) {
     va_end(ap);
 }
 
-/* [issue 26] A jump back to an earlier instruction (a loop) in a vertex, fragment or tessellation stage is counted; after
+/* A jump back to an earlier instruction (a loop) in a vertex, fragment or tessellation stage is counted; after
  * MX_LOOP_MAX of them (MxIn.loopdebug, if set) the dispatcher is left as at an EXIT, with the outputs the stage has. On an
- * RTX 5070 the GPU hung in one of B3's lighting fragment stages (VK_ERROR_DEVICE_LOST at the end of the opening movie); a wrong
+ * RTX 5070 the GPU hung in a lighting fragment stage (VK_ERROR_DEVICE_LOST at the end of the opening movie); a wrong
  * pixel beats a lost device. Compute stages are left alone: they may loop over a whole buffer.
  * shortcut: the limit is a guess above the longest loop seen (that lighting stage: 2 x 32 lights x (32 bits + 2 BRX), about
  * 2,240 jumps back at most); raise it if a stage loses detail. */
@@ -115,14 +115,14 @@ static void loop_guard(Mx *e, int back) {
 /* ---------------------------------------------------------------- operands */
 /* Finding 124. Vulkan, a graphics stage: the rest of c0 is NVN's driver constant buffer, which no pipeline layout of ours
  * declares (layout_bindings starts at c1). Reading it named a binding the layout lacks: invalid Vulkan that NVIDIA lets
- * through and AMD's compiler refuses (VK_ERROR_INITIALIZATION_FAILED). Seen only as the point size limit c0[0x610] of
- * B2's particle vertex shaders, which Vulkan ignores (mx_psize; the size comes from MXPC): it reads 0. */
+ * through and AMD's compiler refuses (VK_ERROR_INITIALIZATION_FAILED). Seen as the point size limit c0[0x610] of
+ * particle vertex shaders, which Vulkan ignores (mx_psize; the size comes from MXPC): it reads 0. */
 static int c0_unbacked(const Mx *e) { return e->in->target == 1 && e->in->stage != MX_COMPUTE; }
-/* [issue 66] A lane on Vulkan. gl_SubgroupInvocationID is no place in a quad in a fragment stage: AMD's compiler (Windows, AMDVLK) leaves whole
+/* A lane on Vulkan. gl_SubgroupInvocationID is no place in a quad in a fragment stage: AMD's compiler (Windows, AMDVLK) leaves whole
  * quad mode early and counts it over the live lanes, so one helper lane shifts every lane after it in the wave. The pixel says where it is. */
 static const char *vk_lane(Mx *e) {
     if (e->in->stage == MX_FRAGMENT) return "((uint(gl_FragCoord.x) & 1u) | (uint(gl_FragCoord.y) & 1u) << 1)";
-    if (e->in->lone_lane) return "0u";         /* [witchtime] MxIn.lone_lane */
+    if (e->in->lone_lane) return "0u";         /* MxIn.lone_lane */
     e->uses_sg = 1;
     return "gl_SubgroupInvocationID";
 }
@@ -221,7 +221,7 @@ static void fres(Mx *e, uint64_t i, const char *expr, int sat, int cc) {
     emit(e, " %s = U(f);", DST);
     if (cc) { e->uses_cc = 1; emit(e, " cz = f == 0.0 || isnan(f); cs = f < 0.0 || isnan(f); ccf = false; cov = false;"); }
 }
-/* [issue 66] a killed pixel runs on (see KIL) but, as a helper invocation would, stores nothing any more */
+/* a killed pixel runs on (see KIL) but, as a helper invocation would, stores nothing any more */
 static const char *kg(const Mx *e) { return e->in->stage == MX_FRAGMENT ? "if (!mx_kill) " : ""; }
 static const char *fmz_mul(Mx *e, const char *a, const char *b, int fmz) {
     if (!fmz) return S(e, "%s * %s", a, b);
@@ -247,7 +247,7 @@ static const char *attr_in(Mx *e, unsigned a, const char *vx) {
         if (st == MX_TESS_EVAL && (a == 0x2f0 || a == 0x2f4)) return S(e, "U(gl_TessCoord[%u])", (a - 0x2f0) >> 2);
     }
     if (st == MX_FRAGMENT) {
-        if (a >= 0x70 && a < 0x80 && c < 2 && e->in->screen_scale && e->in->target == 1) { e->uses_fcs = 1; return S(e, c ? "U(gl_FragCoord[1] * mx_fcs_y)" : "U(gl_FragCoord[0] * mx_fcs)"); }      /* track O: the game's pixel position */
+        if (a >= 0x70 && a < 0x80 && c < 2 && e->in->screen_scale && e->in->target == 1) { e->uses_fcs = 1; return S(e, c ? "U(gl_FragCoord[1] * mx_fcs_y)" : "U(gl_FragCoord[0] * mx_fcs)"); }      /* the game's pixel position */
         if (a >= 0x70 && a < 0x80) return S(e, "U(gl_FragCoord[%u])", c);
         if (a == 0x3fc) return "(gl_FrontFacing ? 0xffffffffu : 0u)";
         if ((a == 0x2e0 || a == 0x2e4) && e->in->target == 1 && c == 1) return "U(1.0 - gl_PointCoord[1])";      /* Vulkan: t runs the other way (flipped viewport) */
@@ -267,7 +267,7 @@ static const char *attr_in(Mx *e, unsigned a, const char *vx) {
     fail(e, "attribute read", "read of attribute 0x%x in stage %u", a, st);
     return "0u";
 }
-/* Round 17 (track V session 17): clip distances in the Vulkan text. OpenGL clips by gl_ClipDistance[i] only when
+/* Round 17: clip distances in the Vulkan text. OpenGL clips by gl_ClipDistance[i] only when
  * GL_CLIP_DISTANCEi is enabled, and nvn_gl.c never enables one; Vulkan clips by every element the vertex stage DECLARES,
  * and an element the code did not write on the path taken is undefined (the array is sized by the highest index written).
  * WT_VK_CLIP: 0 = as before (declared, not initialised); 1 = every element starts at 0.0 (on the plane = kept) and is
@@ -280,7 +280,7 @@ static int mx_vk_clip(const MxIn *in) {
 }
 static void attr_out(Mx *e, unsigned a, const char *v) {
     unsigned c = (a >> 2) & 3, st = (unsigned)e->in->stage;
-    if (st == MX_TESS_CONTROL) {                    /* [witchtime] the invocation's own output vertex (suyu: [gl_InvocationID]) */
+    if (st == MX_TESS_CONTROL) {                    /* the invocation's own output vertex (suyu: [gl_InvocationID]) */
         if (a >= 0x70 && a < 0x80) emit(e, " gl_out[gl_InvocationID].gl_Position[%u] = F(%s);", c, v);
         else if (a >= 0x80 && a < 0x280) { e->out_attr |= 1u << ((a - 0x80) >> 4); emit(e, " out_attr%u[gl_InvocationID][%u] = F(%s);", (a - 0x80) >> 4, c, v); }
         else fail(e, "attribute store", "tessellation control store to attribute 0x%x", a);
@@ -298,19 +298,19 @@ static void attr_out(Mx *e, unsigned a, const char *v) {
     else fail(e, "attribute store", "store to attribute 0x%x", a);
 }
 
-/* [witchtime] a video instruction's operand (suyu ExtractVideoOperandValue): width 0 / 1 = byte sel, 2 = short sel, 3 = the word */
+/* a video instruction's operand (suyu ExtractVideoOperandValue): width 0 / 1 = byte sel, 2 = short sel, 3 = the word */
 static const char *vid_operand(Mx *e, const char *v, unsigned w, unsigned sel, int sg) {
     if (w == 3) return v;
     unsigned bits = w == 2 ? 16 : 8;
     return sg ? S(e, "uint(bitfieldExtract(int(%s), %u, %u))", v, sel * bits, bits) : S(e, "bitfieldExtract(%s, %u, %u)", v, sel * bits, bits);
 }
-/* [witchtime] patch attribute p (address / 4; suyu's IR::Patch): 0..3 the outer tessellation levels, 4 / 5 the inner ones, 6 + 4k + c
+/* patch attribute p (address / 4; suyu's IR::Patch): 0..3 the outer tessellation levels, 4 / 5 the inner ones, 6 + 4k + c
  * component c of generic patch vector k (not supported). write: the lvalue (float) of the control stage, else the value as uint. */
 static const char *patch_attr(Mx *e, unsigned p, int write) {
     const char *lv;
     if (p < 4) lv = S(e, "gl_TessLevelOuter[%u]", p);
     else if (p < 6) lv = S(e, "gl_TessLevelInner[%u]", p - 4);
-    else { fail(e, "patch attribute", "generic patch attribute %u (shortcut: not declared; B3's 29 control stages have only the 6 levels)", p); return "0u"; }
+    else { fail(e, "patch attribute", "generic patch attribute %u (shortcut: not declared; control stages read only the 6 levels)", p); return "0u"; }
     return write ? lv : S(e, "U(%s)", lv);
 }
 
@@ -374,7 +374,7 @@ static const char *tex_offset(Mx *e, unsigned t, const char *reg, int bits) {   
     return S(e, "ivec3(bitfieldExtract(int(%s), 0, %d), bitfieldExtract(int(%s), %d, %d), bitfieldExtract(int(%s), %d, %d))", reg, bits, reg, step, bits, reg, 2 * step, bits);
 }
 /* stores the components selected by mask into consecutive registers from rd */
-/* [witchtime] Vulkan GLSL wants texel offsets that are constant expressions; Maxwell's come from a register. Lowered for target 1:
+/* Vulkan GLSL wants texel offsets that are constant expressions; Maxwell's come from a register. Lowered for target 1:
  * an integer fetch adds the offset to its coordinates (exact); a filtered sample moves its coordinates by offset / size of
  * level lvl (exact at that level). shortcut: implicit-LOD samples use level 0 (wrong by a factor 2^lod on mip levels
  * above 0); fine for unmipped screen-space textures, upgrade with a textureQueryLod-based size if mipmapped ones show it. */
@@ -457,7 +457,7 @@ static void op_texs(Mx *e, uint64_t i) {
     unsigned mask = rd1 == 255 ? rg[sw] : (sw < 5 ? rgba[sw] : 0);
     if (!mask) { fail(e, "TEXS", "TEXS swizzle %u", sw); return; }
     int vs = e->in->stage != MX_FRAGMENT, is_int = tex_is_int(e, unit, shadow);
-    /* V1 session 5: the 2D sampler is named only by the encodings that use it. SMP() DECLARES the sampler in the Vulkan text;
+    /* V1 the 2D sampler is named only by the encodings that use it. SMP() DECLARES the sampler in the Vulkan text;
      * asked for every encoding it left an unused "sampler2D" on the unit of a 3D / cube / array fetch (the real one then
      * sat at binding 240 + unit and the back end bound a dummy to the unused 2D one). */
     const char *call = NULL, *s2 = enc >= 1 && enc <= 6 ? SMP(e, unit, "2D", shadow) : NULL;
@@ -537,7 +537,7 @@ static void op_tlds(Mx *e, uint64_t i) {
     switch (enc) {
     case 0: call = S(e, "texelFetch(%s, %s, 0)", SMP(e, unit, "1D", 0), IR(e, a)); break;
     case 1: call = S(e, "texelFetch(%s, %s, %s)", SMP(e, unit, "1D", 0), IR(e, a), IR(e, b)); break;
-#define TLDS_RS (e->in->screen_scale && e->in->target == 1 && e->in->stage == MX_FRAGMENT)       /* track O: see tf_scaled */
+#define TLDS_RS (e->in->screen_scale && e->in->target == 1 && e->in->stage == MX_FRAGMENT)       /* see tf_scaled */
     case 2: if (TLDS_RS) { const char *sm = SMP(e, unit, "2D", 0); call = S(e, "texelFetch(%s, %s, 0)", sm, tf_scaled(e, unit, sm, S(e, "ivec2(%s, %s)", IR(e, a), IR(e, b)), NULL)); break; }
         call = S(e, "texelFetch(%s, ivec2(%s, %s), 0)", SMP(e, unit, "2D", 0), IR(e, a), IR(e, b)); break;
     case 4: off = tex_offset(e, 2, X(e, b), 4);
@@ -707,8 +707,8 @@ static const char *img_qualifier(uint16_t fmt, int *cls) {
     return NULL;
 }
 
-/* [witchtime] SULD / SUST with the image handle in a register: B3's shaders load that register from the bound image slot's
- * handle word (MOV rN, c2[72 + 2k]) shortly before (all 799 such stores of B3's stages). The last instruction before pc,
+/* SULD / SUST with the image handle in a register: the shaders load that register from the bound image slot's
+ * handle word (MOV rN, c2[72 + 2k]) shortly before. The last instruction before pc,
  * in code order, that writes the register must be that load; the slot k, else -1 (the stage is not translated). */
 static int handle_slot(Mx *e, unsigned pc, unsigned reg) {
     for (unsigned k = pc - 1; k >= 1 && k < pc; k--) {
@@ -822,7 +822,7 @@ static void insn(Mx *e, unsigned pc, uint64_t i) {
         break;
     }
     case MXOP_VOTE:
-        if (e->in->target == 1) {               /* [witchtime] Vulkan: over the 32 lanes of the Maxwell warp inside a subgroup of 32 or 64 */
+        if (e->in->target == 1) {               /* Vulkan: over the 32 lanes of the Maxwell warp inside a subgroup of 32 or 64 */
             unsigned m = MXB(i, 48, 2);
             if (e->in->lone_lane) emit(e, "uint vb = %s ? 1u : 0u, va = 1u;", PR(e, MXB(i, 39, 3), (int)MXB(i, 42, 1)));
             else { e->uses_sg = 1;
@@ -838,11 +838,11 @@ static void insn(Mx *e, unsigned pc, uint64_t i) {
         if (MXB(i, 0, 8) != 255) emit(e, " %s = uint(ballotARB(vp));", DST);
         break;
         }
-    case MXOP_SHFL: {                           /* [witchtime] warp shuffle, as suyu's recompiler: b = lane (bits 20..24 or Rb), c = clamp (bits 0..4)
+    case MXOP_SHFL: {                           /* warp shuffle, as suyu's recompiler: b = lane (bits 20..24 or Rb), c = clamp (bits 0..4)
                                                  * and segment mask (bits 8..12), immediate (bits 34..46) or Rc; Pd (48..50) = the source lane is in range.
                                                  * The 32-lane warp is emulated inside a subgroup of 32 or 64 (lanes 0..31 / 32..63). A fragment stage shuffles
                                                  * inside its quad (the game's own operands are 0..3) from the snapshot mq_rN its dispatcher took at the loop
-                                                 * header, where every lane of the quad is present (issue 66: inside a case a neighbour that has left the loop or
+                                                 * header, where every lane of the quad is present (inside a case a neighbour that has left the loop or
                                                  * sits in another case is not executing, and AMD's Windows compiler then reads it as garbage; the game's
                                                  * killed pixels zero the registers their neighbours will read and EXIT, so those values must stay readable). */
         static const char *const range[4] = {
@@ -872,7 +872,7 @@ static void insn(Mx *e, unsigned pc, uint64_t i) {
         if (PD(e, MXB(i, 48, 3))) emit(e, " %s = ib;", PD(e, MXB(i, 48, 3)));
         break;
     }
-    case MXOP_FSWZADD: {                        /* [witchtime] a * la[q] + b * lb[q], q = the 2-bit field of the swizzle (bits 28..35) for this lane of
+    case MXOP_FSWZADD: {                        /* a * la[q] + b * lb[q], q = the 2-bit field of the swizzle (bits 28..35) for this lane of
                                                  * its quad (suyu's tables: la = 1 -1 1 0, lb = 1 1 -1 1). NDV (bit 38, "no divergence") is a hint: the
                                                  * same arithmetic. CC is not modelled. */
         if (MXB(i, 47, 1)) { fail(e, "FSWZADD", "FSWZADD with CC"); break; }
@@ -881,11 +881,11 @@ static void insn(Mx *e, unsigned pc, uint64_t i) {
         fres(e, i, S(e, "F(%s) * vec4(1.0, -1.0, 1.0, 0.0)[q] + F(%s) * vec4(1.0, 1.0, -1.0, 1.0)[q]", A8, R20), 0, 0);
         break;
     }
-    /* [witchtime] SAM / RAM: set / restore the active mask around hand-made quad derivatives (SHFL, FSWZADD, TEX). No-ops: the derivatives
-     * of a fragment stage's SHFL make the driver keep the helper lanes active (issue 66). */
+    /* SAM / RAM: set / restore the active mask around hand-made quad derivatives (SHFL, FSWZADD, TEX). No-ops: the derivatives
+     * of a fragment stage's SHFL make the driver keep the helper lanes active. */
     case MXOP_SAM: case MXOP_RAM:
         break;
-    case MXOP_VMNMX: {                          /* [witchtime] as suyu: d = op(min/max(a, b), c); a word-wide, selectors 2; op 0 MRG_16H 1 MRG_16L
+    case MXOP_VMNMX: {                          /* as suyu: d = op(min/max(a, b), c); a word-wide, selectors 2; op 0 MRG_16H 1 MRG_16L
                                                  * 2 MRG_8B0 3 MRG_8B2 4 ACC 5 MIN 6 MAX; b = Rb (bit 50) or a 16-bit immediate read as a byte */
         unsigned bsel = MXB(i, 28, 2), bw = MXB(i, 29, 2), asel = MXB(i, 36, 2), aw = MXB(i, 37, 2), vop = MXB(i, 51, 3);
         int bsg = (int)MXB(i, 49, 1), dsg = (int)MXB(i, 54, 1), breg = (int)MXB(i, 50, 1);
@@ -906,11 +906,11 @@ static void insn(Mx *e, unsigned pc, uint64_t i) {
         emit(e, "uint vl = %s; %s = vl;", res, DST);
         break;
     }
-    case MXOP_ISBERD:                           /* [witchtime] as suyu: the default form only, a move (the vertex index of ALD / AST) */
+    case MXOP_ISBERD:                           /* as suyu: the default form only, a move (the vertex index of ALD / AST) */
         if (MXB(i, 31, 1) || MXB(i, 32, 1) || MXB(i, 33, 2) || MXB(i, 47, 2)) { fail(e, "ISBERD", "ISBERD form %016llx", (unsigned long long)i); break; }
         emit(e, "%s = %s;", DST, A8);
         break;
-    case MXOP_VMAD: case MXOP_VSETP: {          /* [witchtime] as suyu: video operands (width 0/1 byte, 2 short, 3 word; immediates 16-bit, no selector
+    case MXOP_VMAD: case MXOP_VSETP: {          /* as suyu: video operands (width 0/1 byte, 2 short, 3 word; immediates 16-bit, no selector
                                                  * for VMAD). VMAD: d = a * b + c (no CC / SAT / scale / negation). VSETP: compare (its sign = b's), with
                                                  * the boolean op on Pa / !compare on Pb */
         unsigned asel = MXB(i, 36, 2), aw = MXB(i, 37, 2), bsel = MXB(i, 28, 2), bw = MXB(i, 29, 2);
@@ -1289,7 +1289,7 @@ static void insn(Mx *e, unsigned pc, uint64_t i) {
         unsigned a = MXB(i, 20, 10), n = MXB(i, 47, 2) + 1, rd = MXB(i, 0, 8);
         if (MXB(i, 8, 8) != 255) { fail(e, "ALD.indexed", "indexed attribute load"); break; }
         if (e->in->stage == MX_GEOMETRY) { fail(e, "ALD (vertex array)", "attribute load in stage %d", e->in->stage); break; }
-        if (tess_stage(e)) {                     /* [witchtime] as suyu: vertex register bits 39..46; .P (31) a patch attribute, .O (32) the
+        if (tess_stage(e)) {                     /* as suyu: vertex register bits 39..46; .P (31) a patch attribute, .O (32) the
                                                   * control stage's own outputs */
             const char *vx = X(e, MXB(i, 39, 8));
             for (unsigned k = 0; k < n && !e->fail; k++) {
@@ -1315,7 +1315,7 @@ static void insn(Mx *e, unsigned pc, uint64_t i) {
     case MXOP_AST: {
         unsigned a = MXB(i, 20, 10), n = MXB(i, 47, 2) + 1, rs = MXB(i, 0, 8);
         if (MXB(i, 8, 8) != 255) { fail(e, "AST.indexed", "indexed attribute store"); break; }
-        if (MXB(i, 31, 1)) {                     /* [witchtime] patch attribute (tessellation control) */
+        if (MXB(i, 31, 1)) {                     /* patch attribute (tessellation control) */
             if (e->in->stage != MX_TESS_CONTROL) { fail(e, "AST.P", "patch attribute store in stage %d", e->in->stage); break; }
             for (unsigned k = 0; k < n && !e->fail; k++) { const char *dst = patch_attr(e, (a >> 2) + k, 1); if (!e->fail) emit(e, " %s = F(%s);", dst, X(e, rs == 255 ? 255 : rs + k)); }
             break;
@@ -1339,11 +1339,11 @@ static void insn(Mx *e, unsigned pc, uint64_t i) {
         emit(e, " %s = U(f);", DST);
         break;
     }
-    case MXOP_BAR: {                            /* [witchtime] BAR.SYNC 0 with immediate zero operands (suyu: the only form it translates) */
+    case MXOP_BAR: {                            /* BAR.SYNC 0 with immediate zero operands (suyu: the only form it translates) */
         if ((i & 0x0000009b00000000ull) != 0x0000008000000000ull || !MXB(i, 43, 1) || !MXB(i, 44, 1) || MXB(i, 8, 8) || MXB(i, 20, 12) || e->in->stage != MX_COMPUTE) {
             fail(e, "BAR", "BAR form %016llx", (unsigned long long)i); break;
         }
-        /* [issue 163] barrier() must be in uniform control flow: every thread of the work group at the same dynamic instance. In the
+        /* barrier() must be in uniform control flow: every thread of the work group at the same dynamic instance. In the
          * dispatcher the threads reach a BAR in different trips of the loop (7839: its second BAR after 2 or 3 cases), which is
          * undefined; an Arc A770 and a UHD 620 never finished the first frame with such stages (Intel's barrier is a real wait for the
          * group's other threads), AMD and NVIDIA got through. A BAR now parks its thread at the next case and leaves the dispatcher;
@@ -1354,7 +1354,7 @@ static void insn(Mx *e, unsigned pc, uint64_t i) {
         else emit(e, "memoryBarrierShared(); memoryBarrierBuffer(); barrier();");
         break;
     }
-    case MXOP_ATOM: case MXOP_RED: {            /* [witchtime] global atomics (suyu's fields): ATOM d 0..7, b 20..27, size 49..51, op 52..55; RED b 0..7, size
+    case MXOP_ATOM: case MXOP_RED: {            /* global atomics (suyu's fields): ATOM d 0..7, b 20..27, size 49..51, op 52..55; RED b 0..7, size
                                                  * 20..22, op 23..25; address register 8..15 + signed offset 28..47. Ops 0 add 1 min 2 max 3 inc 4 dec 5 and 6 or
                                                  * 7 xor 8 exch 10 safe add; sizes 0 u32 1 s32 3 f32 (add only). Result = the old value. */
         int red = op == MXOP_RED;
@@ -1369,7 +1369,7 @@ static void insn(Mx *e, unsigned pc, uint64_t i) {
         if (rd != 255) emit(e, " %s = old;", D(e, rd));
         break;
     }
-    case MXOP_ATOMS: {                          /* [witchtime] shared-memory atomics: d 0..7, address register 8..15, b 20..27, size 28..29 (0 u32, 1 s32),
+    case MXOP_ATOMS: {                          /* shared-memory atomics: d 0..7, address register 8..15, b 20..27, size 28..29 (0 u32, 1 s32),
                                                  * word offset 30..51 (signed, x 4), op 52..55 as ATOM */
         unsigned sz = MXB(i, 28, 2), aop = MXB(i, 52, 4), rd = MXB(i, 0, 8), words = e->smem_words;
         int rel = (int)(MXB(i, 30, 22) << 10) >> 10;
@@ -1502,8 +1502,8 @@ static void insn(Mx *e, unsigned pc, uint64_t i) {
     }
     case MXOP_KIL:
         if (e->in->stage != MX_FRAGMENT) { fail(e, "KIL", "KIL outside a fragment shader"); break; }
-        /* [issue 26] a flag, discarded after the dispatcher (ScarletNX PR #512, kirikae #48: a pixel demoted inside the loop, the
-         * quad's others still in it, hung the GPU; Vulkan's discard only demotes). [issue 66] The killed pixel runs on to EXIT as
+        /* a flag, discarded after the dispatcher (ScarletNX PR #512, kirikae #48: a pixel demoted inside the loop, the
+         * quad's others still in it, hung the GPU; Vulkan's discard only demotes). The killed pixel runs on to EXIT as
          * on Maxwell (KIL only marks it): the quad's later SHFL / FSWZADD reads from it (the light-mask words, derivatives) see the
          * values it computes. Its stores are suppressed from here on (kg), as a helper invocation's are, and its outputs
          * discarded after the loop. A stage without a dispatcher (so without a fragment SHFL) discards at the KIL: glslang
@@ -1621,7 +1621,7 @@ static void insn(Mx *e, unsigned pc, uint64_t i) {
         break;
     }
     case MXOP_EXIT:
-        if (e->any_jump) emit(e, "if (%s) { pc = 0u; continue; }", FLOW(e, MXB(i, 0, 5)));      /* [issue 26] the outputs after the loop */
+        if (e->any_jump) emit(e, "if (%s) { pc = 0u; continue; }", FLOW(e, MXB(i, 0, 5)));      /* the outputs after the loop */
         else emit(e, "if (%s) { %s return; }", FLOW(e, MXB(i, 0, 5)), e->exitcode);
         break;
 
@@ -1739,7 +1739,7 @@ static void analyze(Mx *e) {
                 if (always && ft == 15) break;
                 continue;
             }
-            if (op == MXOP_BAR && e->in->stage == MX_COMPUTE && e->in->target == 1) {      /* [issue 163] the thread resumes at a case of its own */
+            if (op == MXOP_BAR && e->in->stage == MX_COMPUTE && e->in->target == 1) {      /* the thread resumes at a case of its own */
                 unsigned nx = pc + 1; if ((nx & 3) == 0) nx++;
                 if (nx < e->words) { e->leader[nx] = 1; e->any_jump = 1; e->nbar++; }
                 continue;
@@ -1752,7 +1752,7 @@ static void analyze(Mx *e) {
         }
     }
     free(wpc); free(wst);
-    /* [issue 66] a fragment SHFL reads its quad from the snapshot the dispatcher takes at its loop header, so the case it is in
+    /* a fragment SHFL reads its quad from the snapshot the dispatcher takes at its loop header, so the case it is in
      * must start at the header: a SHFL that is not the first instruction of its case, or whose source an earlier SHFL of the
      * case wrote, starts a new case; a case that starts with a SHFL is entered through (qlead). */
     if (e->in->stage == MX_FRAGMENT && e->in->target == 1 && !e->fail) {
@@ -1842,16 +1842,16 @@ int mx_translate(const MxIn *in, MxOut *out) {
     }
 
     if (!e->fail) analyze(e);
-    /* [issue 92] A vertex stage with no step back runs its blocks once, in order: a jump leaves its block (continue ends the do) and
+    /* A vertex stage with no step back runs its blocks once, in order: a jump leaves its block (continue ends the do) and
      * the blocks up to the target skip themselves. In the dispatcher every jump is a new trip through all the cases, per lane: the
      * goo's skinning stage (98 cases, about 120 jumps a vertex) took 5.7 ms of an RX 9070 XT's frame that way, 0.13 ms like this.
      * Fragment stages stay: their quad reads depend on how the lanes of a quad move through the blocks.
-     * [issue 107] Except a long chain with shuffles: the clouds of erasure (#5318 .. #5438, 26 to 49 blocks cut at their quad SHFLs)
+     * Except a long chain with shuffles: the clouds of erasure (#5318 .. #5438, 26 to 49 blocks cut at their quad SHFLs)
      * cost an RX 9070 XT 5.6 ns a fragment in the wave-uniform dispatcher, 0.14 ns in order. There the snapshot of a shuffle's block is taken just
      * before it, between two blocks, where every lane of every quad is (a lane that left waits there with its registers frozen, as in
      * the dispatcher; one that jumped ahead waits too, as at a Maxwell reconvergence point, where the dispatcher let it run on: the
      * clouds' jumps are uniform for the draw and land on the next block). Shorter shuffle stages keep the dispatcher.
-     * [issue 100] And a long chain with no shuffle: the gold cracks' 16-step parallax march (#7760 and its variants, 31 blocks) cost an
+     * And a long chain with no shuffle: the gold cracks' 16-step parallax march (#7760 and its variants, 31 blocks) cost an
      * RX 9070 XT 0.59 ns a fragment that way, 0.06 like this. Shorter stages stay: all 1,644 of them in order gave no clear gain outside
      * this family, and a wrong quad read could then be anywhere in the game. */
     int chain = 0;
@@ -1860,11 +1860,11 @@ int mx_translate(const MxIn *in, MxOut *out) {
     for (unsigned pc = 1; pc < e->words && !e->fail; pc++) {
         if (!e->reach[pc]) continue;
         if (e->leader[pc] && e->any_jump) {
-            if (e->qlead[pc] && pc != 1 && !e->seq) emit(e, "{ pc = %uu; continue; }\n", pc);      /* [issue 66] through the header: the snapshot first */
+            if (e->qlead[pc] && pc != 1 && !e->seq) emit(e, "{ pc = %uu; continue; }\n", pc);      /* through the header: the snapshot first */
             if (!e->seq) emit(e, "case %uu:\n", pc);
             else {
                 if (e->blocks) emit(e, " pc = %uu; } while (false);\n", pc);
-                if (e->qlead[pc]) {                 /* [issue 107] the sources of the block's leading SHFLs (analyze: no SHFL there reads another's result) */
+                if (e->qlead[pc]) {                 /* the sources of the block's leading SHFLs (analyze: no SHFL there reads another's result) */
                     uint8_t done[256] = {0};
                     for (unsigned q = pc; q < e->words; q++) {
                         if ((q & 3) == 0 || !e->reach[q]) continue;
@@ -1894,7 +1894,7 @@ int mx_translate(const MxIn *in, MxOut *out) {
         if (in->stage == MX_VERTEX || tess_stage(e)) e->out_attr |= in->force_out;      /* declared and set to (0, 0, 0, 1) below */
         const int vk = in->target == 1;
         const char *set0 = vk ? "set = 0, " : "", *set1 = vk ? "set = 1, " : "";
-        /* [witchtime] SignedZeroInfNanPreserve: without it AMD's Windows driver may assume no NaN / Inf and fold away the isnan and
+        /* SignedZeroInfNanPreserve: without it AMD's Windows driver may assume no NaN / Inf and fold away the isnan and
          * zero checks that model Maxwell (FMZ, saturate, NaN compares); an Inf / NaN pixel then reaches the bloom as a white blob */
         if (vk) emit(&h, "#version 460\n#extension GL_ARB_gpu_shader_int64 : enable\n#extension GL_EXT_texture_shadow_lod : enable\n"
                          "#extension GL_EXT_spirv_intrinsics : require\nspirv_execution_mode(extensions = [\"SPV_KHR_float_controls\"], capabilities = [4466], 4461, 32);\n");
@@ -1905,8 +1905,8 @@ int mx_translate(const MxIn *in, MxOut *out) {
         if (vk && e->uses_sg) emit(&h, "#extension GL_KHR_shader_subgroup_basic : require\n#extension GL_KHR_shader_subgroup_ballot : require\n#extension GL_KHR_shader_subgroup_shuffle : require\n");
         if (vk && e->uses_quad) emit(&h, "#extension GL_KHR_shader_subgroup_basic : require\n#extension GL_KHR_shader_subgroup_vote : require\n#extension GL_KHR_shader_subgroup_arithmetic : require\n");
         emit(&h, "%s", k_prelude);
-        if (e->uses_quad) {                      /* [issue 66] the values of the three other lanes of this quad (x across, y down, z diagonal). Derivatives, not subgroup
-                                                  * quad swaps (green on an RX 6700 XT, issue 54): 16-bit halves as floats, so the differences are exact for any bits.
+        if (e->uses_quad) {                      /* the values of the three other lanes of this quad (x across, y down, z diagonal). Derivatives, not subgroup
+                                                  * quad swaps (green on an RX 6700 XT, ): 16-bit halves as floats, so the differences are exact for any bits.
                                                   * mx_qneed: the snapshot bits a shuffle case reads. */
             emit(&h, "uvec3 mx_quad3(uint v) { vec2 h = vec2(float(v & 0xffffu), float(v >> 16)), sx = vec2((uint(gl_FragCoord.x) & 1u) != 0u ? -1.0 : 1.0), sy = vec2((uint(gl_FragCoord.y) & 1u) != 0u ? -1.0 : 1.0);\n"
                      " vec2 x = h + sx * dFdxFine(h), y = h + sy * dFdyFine(h), d = x + sy * dFdyFine(x);\n"
@@ -1915,10 +1915,10 @@ int mx_translate(const MxIn *in, MxOut *out) {
             for (int k = 0; k < e->nqcase; k++) if (e->qcase_mask[k]) emit(&h, " case %uu: return 0x%xu;", e->qcase_pc[k], e->qcase_mask[k]);
             emit(&h, " default: return 0u; } }\n");
         }
-        if (vk && in->stage == MX_FRAGMENT && in->screen_scale && e->uses_fcs) emit(&h, "layout(push_constant) uniform MXPC { uvec2 mx_alpha; float mx_point_size; float mx_fcs; float mx_fcs_y; };\n");      /* track O */
+        if (vk && in->stage == MX_FRAGMENT && in->screen_scale && e->uses_fcs) emit(&h, "layout(push_constant) uniform MXPC { uvec2 mx_alpha; float mx_point_size; float mx_fcs; float mx_fcs_y; };\n");
         else
         if (vk && (in->stage == MX_VERTEX || (in->stage == MX_FRAGMENT && e->uses_alpha))) emit(&h, "layout(push_constant) uniform MXPC { uvec2 mx_alpha; float mx_point_size; };\n");
-        /* [witchtime] issue 126: a fetch from an image of the game's own size (a pattern) at the game's pixel position masked by
+        /* a fetch from an image of the game's own size (a pattern) at the game's pixel position masked by
          * that size is the screen-door dither: it takes the image's pixel instead, so the dots are the picture's pixels at any
          * scale. Draws that sample a screen image keep mx_fcs (resolve_sampler's own-pixels rule cannot reach them). */
         if (vk && e->uses_tf && in->stage == MX_FRAGMENT && in->screen_scale && e->uses_fcs) emit(&h, "ivec2 mx_tf(ivec2 p, ivec2 real, uint gw, uint gh) { ivec2 g = ivec2(int(gw), int(gh)), m = real - 1;\n"
@@ -1929,7 +1929,7 @@ int mx_translate(const MxIn *in, MxOut *out) {
         if (vk && in->stage == MX_VERTEX) emit(&h, "float mx_psize;\n");
         for (int k = 0; vk && k < e->nsmp; k++) emit(&h, "layout(set = 1, binding = %u) uniform %s mx_t%u_%s;\n", (unsigned)e->smp[k].binding, e->smp[k].type, (unsigned)e->smp[k].unit, e->smp[k].type);
         for (unsigned n = 0; n < 18; n++) if (e->cbufs >> n & 1) emit(&h, "layout(std430, %sbinding = %u) readonly buffer CB%u { uint c%u[]; };\n", set0, in->binding_base + n, n, n);
-        if (tess_stage(e)) {                    /* [witchtime] input arrays; the control stage's outputs are arrays too */
+        if (tess_stage(e)) {                    /* input arrays; the control stage's outputs are arrays too */
             if (in->stage == MX_TESS_CONTROL) emit(&h, "layout(vertices = %u) out;\n", in->code[0x0b] ? in->code[0x0b] : 1u);      /* program header: threads per input primitive */
             else emit(&h, "layout(%s, %s, %s%s) in;\n", in->tess_prim == 7 ? "quads" : in->tess_prim == 4 ? "triangles" : "isolines",
                       in->tess_spacing == 0x8e7b ? "fractional_odd_spacing" : in->tess_spacing == 0x8e7c ? "fractional_even_spacing" : "equal_spacing",
@@ -1950,7 +1950,7 @@ int mx_translate(const MxIn *in, MxOut *out) {
             emit(&h, " };\n");
             if (nclip && mx_vk_clip(in) == 2) emit(&h, "float mx_clip[8];\n");      /* round 17: see mx_vk_clip */
             {   /* The position is declared invariant (WT_VK_INVARIANT=0 off, =2 also precise): two programs that draw the same mesh,
-                 * a depth pass and a colour pass with a depth test for equality, must give bit-equal depths. [issue 92] Without it,
+                 * a depth pass and a colour pass with a depth test for equality, must give bit-equal depths. Without it,
                  * stages run as blocks in order (no dispatcher between the sums) lost a third of the goo's colour fragments on RADV. */
                 static int inv = -1;
                 if (inv < 0) inv = getenv("WT_VK_INVARIANT") ? atoi(getenv("WT_VK_INVARIANT")) : 1;
@@ -2002,7 +2002,7 @@ int mx_translate(const MxIn *in, MxOut *out) {
             for (unsigned k = 0; k < 16; k++) if (e->ssbos >> k & 1) emit(&h, " case %uu: s%u[o] = v;%s break;\n", k + 1, k, in->track_writes ? S(e, " atomicOr(mx_wm, %uu);", 1u << k) : "");
             emit(&h, " } }\n");
         }
-        for (unsigned bit = 0; bit < 33; bit++) {               /* [witchtime] global atomics: one function per op and class, the atomic on the block itself */
+        for (unsigned bit = 0; bit < 33; bit++) {               /* global atomics: one function per op and class, the atomic on the block itself */
             if (!(e->gatom >> bit & 1)) continue;
             unsigned aop = bit % 11, cls = bit / 11;
             static const char *const direct[9] = {"atomicAdd", "atomicMin", "atomicMax", NULL, NULL, "atomicAnd", "atomicOr", "atomicXor", "atomicExchange"};
@@ -2043,13 +2043,13 @@ int mx_translate(const MxIn *in, MxOut *out) {
         if (e->uses_guard) emit(&h, " uint mx_back = 0u;\n");
         if (e->uses_kill || in->stage == MX_FRAGMENT) emit(&h, " bool mx_kill = false;\n");
         if (e->uses_spun) emit(&h, " bool mx_spun = false;\n");
-        /* [issue 26] every way out of the dispatcher (EXIT, KIL, the loop limit, a pc no case has) sets pc = 0 and leaves through the
+        /* every way out of the dispatcher (EXIT, KIL, the loop limit, a pc no case has) sets pc = 0 and leaves through the
          * loop's own exit; the outputs, the alpha test and KIL's discard happen once, after it. No return or discard inside the loop:
          * a quad whose pixels left it at different points hung NVIDIA's (kirikae #48) and AMD's (ScarletNX #512) Windows drivers. */
-        /* [issue 66] with a fragment SHFL the loop is wave-uniform: a pixel that reached EXIT, or was killed, stays in it with its registers
+        /* with a fragment SHFL the loop is wave-uniform: a pixel that reached EXIT, or was killed, stays in it with its registers
          * frozen while a quad mate still runs, as a Maxwell thread's registers stay readable; the header takes the snapshot of every
          * shuffled register's three neighbours when any lane of the wave is about to shuffle, with all four lanes of each quad present. */
-        if (e->seq && e->uses_quad) {             /* [issue 107] blocks in order: the snapshots are taken between them */
+        if (e->seq && e->uses_quad) {             /* blocks in order: the snapshots are taken between them */
             emit(&h, " uint pc = 1u;\n");
             for (unsigned r = 0; r < 256; r++) if (e->qidx[r]) emit(&h, " uvec3 mq_r%u = uvec3(0u);\n", r);
         }
@@ -2061,7 +2061,7 @@ int mx_translate(const MxIn *in, MxOut *out) {
             }
             emit(&h, "  switch (pc) {\n");
         }
-        else if (e->nbar && !e->has_back)         /* [issue 163] see MXOP_BAR */
+        else if (e->nbar && !e->has_back)         /* see MXOP_BAR */
             emit(&h, " uint pc = 1u; bool mx_bar = false;\n for (uint mx_b = 0u; mx_b <= %uu; mx_b++) {\n  if (mx_b != 0u) { memoryBarrierShared(); memoryBarrierBuffer(); barrier(); }\n  mx_bar = false;\n  while (pc != 0u && !mx_bar) { switch (pc) {\n", (unsigned)e->nbar);
         else if (e->any_jump) emit(&h, e->seq ? " uint pc = 1u;\n" : " uint pc = 1u;\n while (pc != 0u) { switch (pc) {\n");
         size_t need = h.len + e->len + strlen(e->exitcode) + 512;

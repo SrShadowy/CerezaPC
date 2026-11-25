@@ -3,12 +3,12 @@
  * (Documents/SSBU/reference/suyu/src/shader_recompiler, read as a reference; this is independent C).
  *
  * Conventions shared with nvn_gl.c
- *   - Hardware constant buffer n is a storage block "uint cN[]" at binding in->binding_base + n.
+ *   - Hardware constant buffer n is a storage block "uint cN" at binding in->binding_base + n.
  *     NVN: c1 = immediate constants stored after the shader's code (also BRX jump tables), c2 = the texture
  *     handle table, c3 + k = uniform buffer k bound by the game.
  *     c0 is the driver's own buffer: words (0x110 + 0x100 * hardware stage) / 4 + 4k hold the descriptor
  *     {address, size} of storage buffer k; the translator replaces them by tagged addresses and turns
- *     LDG / STG into accesses of storage block "uint sK[]" at binding in->ssbo_base + k. (Layout checked
+ *     LDG / STG into accesses of storage block "uint sK" at binding in->ssbo_base + k. (Layout checked
  *     against the game's own NV assembly shaders: fragment 0x590 / 0x5e0 <-> program.storage[8] / [13].)
  *   - Texture handle table (c2, 32-bit words): words 0..7 unused; word 8 + 2u, 9 + 2u = 64-bit GL bindless
  *     handle of texture unit u (u < 32); words 72 + 2k = NVN image handle k (k < 8; images are bound to image
@@ -61,28 +61,28 @@ typedef struct {
      * of the fragment stage it is paired with. Vulkan requires every fragment input to have a vertex output
      * (VUID-RuntimeSpirv-OpEntryPoint-08743); in OpenGL such an input is undefined. */
     uint32_t force_out;
-    /* Track O, internal resolution scale (plan\phases\O1_options.md, session 7). 0 = the text exactly as before. 1 (fragment
+    /* Track O, internal resolution scale (plan\phases\O1_options.md, ). 0 = the text exactly as before. 1 (fragment
      * stage, target 1 only): gl_FragCoord.xy is multiplied by the push constant mx_fcs (a fourth member of MXPC: game pixels
      * per real pixel of the pass, 1.0 on a target that is not scaled), and the coordinates of a texelFetch from a 2D sampler
      * are mapped from the game's texel grid (the size table in c2) to the image's real one (textureSize). */
     int screen_scale;
-    /* [witchtime] tessellation evaluation stage: the GLSLC tessellation info of the NVN control section (+0x738 primitive mode,
+    /* tessellation evaluation stage: the GLSLC tessellation info of the NVN control section (+0x738 primitive mode,
      * +0x73c spacing, +0x740 point mode, +0x744 vertex order; OpenGL enums: GL_TRIANGLES / GL_QUADS / GL_ISOLINES, GL_EQUAL /
      * GL_FRACTIONAL_ODD / GL_FRACTIONAL_EVEN, GL_CW / GL_CCW). The control stage's output vertices come from its program header. */
     uint32_t tess_prim, tess_spacing, tess_point, tess_order;
-    /* [issue 26] graphics stages: jumps back allowed before the stage is ended (0 = MX_LOOP_MAX of mx_translate.c); a fragment
+    /* graphics stages: jumps back allowed before the stage is ended (0 = MX_LOOP_MAX of mx_translate.c); a fragment
      * stage ended that way writes magenta, so a picture shows the pixels whose loop ran away. */
     unsigned loopdebug;
-    /* Motion vectors (vertex stage, target 1): constant buffers (bit n = buffer n, 3 and up) that also get a block "uint mxpN[]"
+    /* Motion vectors (vertex stage, target 1): constant buffers (bit n = buffer n, 3 and up) that also get a block "uint mxpN"
      * at set 0, binding prev_base + n, for last frame's contents. The code then runs twice: once reading those blocks, its
      * gl_Position kept in the output "vec4 mx_prev" (location MxOut.prev_loc), then as always. 0 = the text exactly as before. */
     uint32_t prev_cbufs;
     unsigned prev_base;
-    /* [witchtime] target 1, a stage other than fragment and compute, on a GPU without subgroup operations in that stage
+    /* target 1, a stage other than fragment and compute, on a GPU without subgroup operations in that stage
      * (Metal has them in fragment, compute and tessellation control stages only: MoltenVK refuses a tessellation
      * evaluation stage with a shuffle, and its draws were left out). The stage is then a warp of one lane, lane 0: a
      * shuffle gives the lane's own value, a vote its own predicate. 0 = the text exactly as before.
-     * [issue 207] Also set for the tessellation stages of every GPU (nvn_vk_m4.c vk_lone_lane). */
+     * Also set for the tessellation stages of every GPU (nvn_vk_m4.c vk_lone_lane). */
     int lone_lane;
 } MxIn;
 
@@ -96,7 +96,7 @@ typedef struct {
     uint32_t ssbos, ssbo_written;    /* game storage buffers referenced (LDG / STG) and whether the shader writes them */
     uint32_t images, images_read, images_written;      /* image units used (SULD / SUST) */
     uint16_t image_gl_format[8];     /* internal format each used image must be bound with (typed accesses name their own) */
-    uint8_t image_type[8];           /* [witchtime] SULD / SUST type of each used image: 0 1D, 1 buffer, 2 1D array, 3 2D, 4 2D array, 5 3D */
+    uint8_t image_type[8];           /* SULD / SUST type of each used image: 0 1D, 1 buffer, 2 1D array, 3 2D, 4 2D array, 5 3D */
     uint32_t int_dep;                /* which bits of int_attrs / int_tex influenced the code (vertex: attrs, fragment: textures) */
     int insns, blocks, uses_alpha;
     /* target 1: the samplers the text declares in set 1 (the back end binds a view of that type, or a dummy of that type) */

@@ -174,10 +174,10 @@ static void fill_pad(uint64_t out, uint32_t id, int style_is_fullkey) {
     }
 
     if (id == 0) {
-        void prompts_tick(void); void menu_swap_tick(void); static int polls;
+        void prompts_tick(void); static int polls;
         int changed = prompts_used >= 0 && prompts_used != g_used;
         if (changed) { g_used = prompts_used; nnpad_prompts_used(g_used); }
-        if (changed || !(++polls & 15)) { prompts_tick(); menu_swap_tick(); }
+        if (changed || !(++polls & 15)) prompts_tick();
         nnhid_record_or_replay(&buttons, &lx, &ly, &rx, &ry);
     }
 

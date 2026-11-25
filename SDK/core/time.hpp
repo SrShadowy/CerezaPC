@@ -61,6 +61,16 @@ void set_target_draw_rate(TimeState& state, DrawFrameRateType rate) noexcept;
 [[nodiscard]] bool set_game_clock_override(f32 step_multiplier) noexcept;
 [[nodiscard]] bool sync_time_state_from_game(TimeState& state) noexcept;
 
+// 60 fps by real time (graphics.ini cutscene_fps = 60): the frame step from the time the game's clock measured for this
+// frame against the period of its mode, clamped to [1/16, 2]; false when nothing was measured yet.
+[[nodiscard]] bool compute_real_time_frame_step(f32 measured_ms, f32 period_ms, f32& out_step) noexcept;
+// Writes that step into the TimeManager the frame clock was given (its x0) and clears the clock's carried step and
+// accumulated time; with fallback_to_one a frame with nothing measured gets step 1. True when written.
+[[nodiscard]] bool apply_real_time_frame_step(u64 time_manager_vaddr, bool fallback_to_one) noexcept;
+// The game's 30 fps mode (state flags bit 23); without the flags: requested step >= 1.5 and no fixed rate.
+[[nodiscard]] bool game_in_30fps_mode(u32 fixed_rate_arg, f32 requested_step) noexcept;
+[[nodiscard]] bool read_game_clock_override(f32& out_value) noexcept;     // >= 0: the game overrides the step itself
+
 // Endereços virtuais encapsulados (para diagnóstico e mapeamento de testes)
 [[nodiscard]] u64 get_time_manager_vaddr() noexcept;
 [[nodiscard]] u64 get_clock_override_vaddr() noexcept;

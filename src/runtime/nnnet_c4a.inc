@@ -274,7 +274,7 @@ static uint32_t so_addr_out(uint64_t p, uint32_t cap, const struct sockaddr_in *
     return 16;
 }
 
-static void socket_InitializeConfig(Ctx *c) {             /* [Recomps#1] finding 133: Initialize(const Config &), the overload B2's online library uses */
+static void socket_InitializeConfig(Ctx *c) {             /* [Recomps#1] finding 133: Initialize(const Config &) */
     if (g_so_init) guest_trap("nn::socket::Initialize(Config): [sdk] abort (already initialised)", c->x[30] - 4);
     if (!g_so_wsa) { WSADATA d; if (WSAStartup(MAKEWORD(2, 2), &d) == 0) g_so_wsa = 1; }
     g_so_init = 1;

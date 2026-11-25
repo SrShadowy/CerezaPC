@@ -2,8 +2,7 @@
  * CerezaPC cvk — the project's own NVN -> Vulkan 1.3 graphics engine (public contract).
  * Linux First: POSIX / C11. Budget: <= 120 lines.
  *
- * The game's only renderer (nvn_vk_start / nvn_stub.c pick). It replaced the Eden bridge once it drew the same frames
- * (milestones M0..M8, SHADOW_CHANGES.md section 16); comments that cite "the Eden bridge" name where a rule was checked.
+ * The game's only renderer (nvn_vk_start / nvn_stub.c pick); its milestones M0..M8 are in SHADOW_CHANGES.md section 16.
  *
  * Design rules taken from the bugs already solved (each one is a regression test for cvk):
  *   1. storage buffers are sized from the game's descriptor in c0 (graphics 0x110 + 0x100 * hw stage, compute 0x310);

@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include <stdint.h>
 #include <vulkan/vulkan.h>
 
 typedef struct {
@@ -22,6 +23,16 @@ typedef struct {
  * Call it with the engine's present locked and its previous present finished (the staging image is replaced on a resize).
  */
 int pcmenu_vk_record(const PcmVk *vk, VkCommandBuffer cmd, VkImage dst, VkExtent2D ext);
+
+/* A box of pixels (BGRA) to put over the game's picture: the info overlay (cvk_stats.c). `gen` changes when the pixels do. */
+typedef struct {
+    const uint8_t *bgra;
+    int w, h, x, y;
+    unsigned gen;
+} PcmOverlay;
+
+/* Records the box into dst (TRANSFER_DST_OPTIMAL, stays in it) at (x, y). Returns 1 if it was copied. Same rules as above. */
+int pcmenu_vk_overlay(const PcmVk *vk, VkCommandBuffer cmd, VkImage dst, VkExtent2D ext, const PcmOverlay *o);
 
 /*
  * pcmenu.c's menu thread posts one job at a time (nvn_front_post_pcmenu) and posts the next only after the engine took

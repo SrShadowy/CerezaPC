@@ -1,4 +1,4 @@
-/* [witchtime] Button rebinding, what the game library and the runtime share (docs/RE_NOTES.md section 9).
+/* Button rebinding, what the game library and the runtime share (docs/RE_NOTES.md section 9).
  * A layout is a permutation r of the 16 Pro buttons (nnpad.h's numbers): r[b] = the button pressed for what button b does in
  * the game's Type A. A permutation, so no action is ever left without a button and press and release edges stay true. */
 #ifndef REBIND_H

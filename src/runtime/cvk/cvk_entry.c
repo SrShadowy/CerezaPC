@@ -4,12 +4,13 @@
  *
  * cvk_pick(name) answers the game's nvnDeviceGetProcAddress / nvnBootstrapLoader for every name cvk implements.
  * Names it does not implement fall through (nvn_stub.c) to the shared state/builder helpers of nvn_vk and, after them,
- * to the MISSING report: with renderer = cereza nothing is ever taken from the Eden bridge.
+ * to the MISSING report.
  */
 #include <string.h>
 
 #include "cvk_draw.h"
 #include "cvk_post.h"
+#include "cvk_fg.h"
 
 static int g_active;
 
@@ -54,11 +55,13 @@ void cvk_report(FILE *out) {
     cvk_shader_report(out);
     cvk_pipe_report(out);
     cvk_draw_report(out);
+    cvk_drawtrace_report(out);
     cvk_comp_report(out);
     cvk_bind_report(out);
     cvk_xfer_report(out);
     cvk_scale_report(out);
     cvk_post_report(out);
+    cvk_fg_report(out);
     cvk_stall_report(out);
     cvk_buf_report(out);
     cvk_pending_report(out);

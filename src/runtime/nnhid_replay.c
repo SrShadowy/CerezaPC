@@ -111,10 +111,13 @@ void nnhid_record_or_replay(uint64_t *buttons, int *lx, int *ly, int *rx, int *r
 
     if (g_play_count > 0) {
         while (g_play_pos < g_play_count) {
+            /* WT_PLAY_POLLS=k: one recorded poll is k polls now (a route recorded at 30 fps replayed at 60: k = 2) */
+            static long long k = -1;
+            if (k < 0) k = getenv("WT_PLAY_POLLS") && atoll(getenv("WT_PLAY_POLLS")) > 0 ? atoll(getenv("WT_PLAY_POLLS")) : 1;
             int due = (g_play[g_play_pos].anchor < 0)
-                ? (g_play[g_play_pos].poll <= rel)
+                ? (g_play[g_play_pos].poll * k <= rel)
                 : (g_anchor > g_play[g_play_pos].anchor ||
-                   (g_anchor == g_play[g_play_pos].anchor && since >= g_play[g_play_pos].poll));
+                   (g_anchor == g_play[g_play_pos].anchor && since >= g_play[g_play_pos].poll * k));
             if (!due) break;
             if (g_play[g_play_pos].buttons) {                /* stick-only changes are too many to log */
                 printf("input replay: poll %lld (anchor %d + %lld) buttons %llx stick %d %d\n",

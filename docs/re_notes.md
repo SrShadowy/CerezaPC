@@ -98,3 +98,32 @@ A análise de fronteira dos call sites de `nn::os::GetSystemTick` e `nn::os::Get
 | `tick_frequency` | `0x50ccae8` | `u64` | Frequência do sistema armazenada de `nn::os::GetSystemTickFrequency()` |
 
 Esses offsets estão encapsulados exclusivamente em `src/sdk/offsets.hpp`, `src/sdk/time.cpp` e `SDK/symbols.toml` (via `tools/qa/extract_symbols.py`), mantendo os headers públicos em `SDK/` livres de ponteiros brutos.
+
+## LOD de modelos (2026-11-25)
+Encontrado por rastreio dinâmico (`CVK_DRAW_TRACE`, `src/runtime/cvk/cvk_drawtrace.c`), não por padrão do B3:
+- **Desenho** (job `f_71011ba620` -> `f_7101424144`): cada item da lista tem um objeto de desenho `P` (pool, reciclado a
+  cada quadro): `P+8` a instância, `P+16 -> [0]` o buffer da malha (`+16` array de batches de 28 bytes, `+24` contagem),
+  `P+104` primeiro batch, `P+108` número de batches.
+- **Preenchimento de `P`**: `f_710142de44(x0 instância, x1 malha, x2 grupo B)` copia `B+52 -> P+104`, `B+56 -> P+108`.
+- **Lista por instância**: `f_710142ce6c(instância)` (chamado pelo job paralelo `f_710142cd7c`). Para cada vista
+  `V = *(instância+72) + i*32` (câmera, sombras; `instância+80` = número de vistas) e cada grupo de batches
+  `L = *(*(instância+8)+168) + j*32` (`+176` = número): o grupo só entra se `instância+48[L[0]] != 0` e, quando
+  `L[4] != -1`, se o bit `L[4]` (o **nível de LOD** do grupo) estiver ligado em **`V+12`, a máscara de níveis da vista**.
+  Os batches do grupo são `L[8] + k`, k < `L[24]`, com peso de fade por malha em `instância+272`.
+- **Seletor**: `f_710142c8d8` (4 chamadas diretas em `f_710142b2bc`, que zera a máscara a cada quadro).
+  `x0` tabela de níveis (`+16` = número de níveis), `x2` estado S (`S+0` nível atual, `S+4` nível anterior do
+  cross-fade, `S+8`/`S+12` pesos float), `x3` a vista (máscara em `+12`), **`w6` nível forçado**: `>= 0` usa
+  `min(w6, níveis)` sem fade e liga o bit na máscara; `< 0` escolhe pela distância (com cross-fade; além da última
+  distância, nenhum nível = objeto some).
+- Assinatura (primeiras 8 instruções, única no `.text`): `eb2bb96d e923016d f91b00f9 fd7b02a9 fd830091 f85f04a9
+  f65705a9 f44f06a9` (`MODEL_LOD_SIG` em `recomp_eh.py`, `k_model_lod_sig` em `hooks_resolve.c`).
+- `model_lod = highest`: `h_model_lod` troca `w6 < 0` por `0` e chama o seletor original: o próprio caminho de nível
+  forçado do jogo (estado, fade e máscara coerentes). Níveis que o jogo já força ficam como estão.
+- **Origem de `w6`** (o chamador `f_710142b2bc`): `w6 = min(G >= 0 ? G : F, *(instância+108))`, com
+  `G = *(int32*)(gerente + 848)`, `gerente = *(instância+88)`, `F = *(*(instância+128) + i*... + 12)` (valor do modelo).
+  Na rota `ponte`: as 111 instâncias têm o mesmo gerente, `G = -1`, teto `3`, `F = -1`.
+- **Gerente**: ponteiro global em `main+0x50be1a0` (`.bss`; lido também por `f_710142faf0`, no mesmo bloco do seletor).
+- **O laço principal zera `G` a cada quadro**: `f_7100fe37e4` em `0x7100fe55c0` faz `gerente->G = -1` (constante, não
+  copiada de nenhuma configuração; visto com breakpoint de escrita, `CVK_DRAW_TRACE=6`). Escrever `G` de fora (SDK, outra
+  thread) corre contra esse reset; aplicar o nível forçado precisa de um ponto dentro do quadro (o hook do seletor).
+- Descartado no caminho: buscas estáticas pela forma do B3; `f_71011aaf14` (parser de nomes `LOD0..LOD2`).

@@ -13,6 +13,8 @@ if str(ROOT_DIR) not in sys.path:
 
 from PyQt6.QtGui import QFontDatabase
 from PyQt6.QtWidgets import QApplication
+from core.i18n import install_qt_translator, set_language
+from core.launch_options import load_language
 from core.logger import setup_logger, get_logger
 from ui.theme import BODY_FONT_PX, get_application_stylesheet
 from ui.window import MainWindow
@@ -25,7 +27,9 @@ def main():
     logger.info(f"Plataforma do Sistema: {platform.system()} {platform.release()} ({platform.machine()})")
     logger.info(f"Versão Python: {sys.version.split()[0]} | Diretório Raiz: {ROOT_DIR}")
 
+    set_language(load_language(ROOT_DIR / "config"))
     app = QApplication(sys.argv)
+    install_qt_translator(app)
     app.setApplicationName("CerezaPC Launcher")
     app.setApplicationDisplayName("CerezaPC")
     font_file = ROOT_DIR / "src" / "runtime" / "third_party" / "Marcellus-pcmenu.ttf"

@@ -1,4 +1,4 @@
-/* [witchtime] NVN texture storage rules answered by SDK's own code, ported to Bayonetta 3's sdk.
+/* NVN texture storage rules answered by the SDK's own code.
  * Linux First: zero <windows.h> leakage. Primitives via os_sync.h.
  * Selftest harness isolated in tests/runtime_selftests.c. */
 #include <stdio.h>

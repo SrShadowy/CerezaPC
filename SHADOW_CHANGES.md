@@ -604,3 +604,167 @@ viewport/face, layout único de textura, write-watch). O Eden fica como referên
   `6.917` shaders do cache (`0` failed), ASTC na GPU (`1.037` níveis), nenhuma chamada `pending` e apenas 3 quadros
   acima do limite de alerta (`8`, `51` no boot e `787` na entrada da fase).
 
+---
+
+## 19. 60 fps no gameplay
+- Medido com a rota `ponte` (`frame_time_overlay = on` numa cópia do `graphics.ini` via `WT_GRAPHICS_CONFIG`): o jogo
+  usa o próprio modo de 30 fps (`present_interval = 2`, bit 23 das flags de estado) no título, nos menus, no gameplay e
+  nas cenas; carregamentos a 15 (`present_interval = 4`).
+- O caminho que já existe resolve: `cutscene_fps = 60` (nome herdado do Bayonetta 3, onde só valia para cenas) faz o
+  `display.c` apresentar com intervalo 1 e o `h_frame_clock` recalcular o passo de quadro pelo tempo real. Resultado:
+  16,67 ms por quadro, 60 quadros por segundo no gameplay. `RECOMPS_UNCAP` sozinho não muda o intervalo de
+  apresentação (`eff_interval`), por isso ficava em 30.
+- Velocidade conferida: a rota gravada a 30 fps repetida a 60 (`WT_PLAY_POLLS=2`, novo em `nnhid_replay.c`: um poll
+  gravado vale k polls) chega ao mesmo ponto no mesmo instante. Capturas 20 s depois do início da fase, a 30 e a 60:
+  mesmo diálogo ("Here, use this!"), mesmo quadro do efeito de vento, mesma câmera.
+- Texto do `cutscene_fps` e do `model_lod` no modelo do `graphics.ini` corrigidos para este jogo (o `model_lod` não está
+  ligado: `h_model_lod` era do Bayonetta 3).
+- `display.c`: `display_probe_frame()` de volta (as sondas `WT_TIMING_PROBE` em `os_threads.c` chamam e o link falhava).
+
+---
+
+## 20. `model_lod = highest` neste jogo
+- O seletor de LOD de modelos foi encontrado por rastreio dinâmico (detalhes em `docs/re_notes.md`, "LOD de modelos"):
+  `f_710142c8d8` decide o nível por vista e liga o bit dele na máscara de níveis da vista; o argumento `w6` força um
+  nível (`>= 0`) ou deixa a escolha pela distância (`< 0`).
+- `tools/lifter/recomp_eh.py`: `MODEL_LOD_SIG` (as 8 primeiras instruções, únicas no `.text`) aponta as 4 chamadas do
+  seletor para `h_model_lod`; `src/hooks/hooks_resolve.c` acha o original pela mesma assinatura
+  (`hooks_resolve_model_lod`). Sem endereço fixo no código.
+- `src/hooks/hooks_gfx.c` `h_model_lod`: com `highest`, troca `w6 < 0` por `0` e chama o seletor original, ou seja, usa o
+  caminho de nível forçado do próprio jogo (estado, cross-fade e máscara coerentes). `game` não muda nada. O menu do PC
+  continua mudando `game_model_lod` ao vivo.
+- Medido na rota `ponte` (1.400 quadros, `profile = custom`, scale 1.2): índices desenhados 491 M -> 1.030 M (2,1x), o
+  mesmo número de draws (~303 mil), espera pela GPU 2.086 -> 2.145 ms (+3 %, RX 9070 XT). Capturas no mesmo instante:
+  sem buracos, cintilação ou geometria quebrada; a diferença visível neste trecho é pequena (o estilo do jogo esconde
+  a geometria). Objetos que o jogo esconderia além da última distância passam a ser desenhados.
+- `src/runtime/cvk/cvk_drawtrace.c` (ferramenta de engenharia reversa, desligada sem a variável): `CVK_DRAW_TRACE=1`
+  agrupa os draws pela cadeia de chamadas do guest; `=2` acompanha os objetos de desenho `P`; `=3`/`=4` armam um
+  breakpoint de escrita por hardware (`perf_event_open` com `sigtrap`) em `P+104` / na máscara de LOD e dizem que
+  função do guest escreveu.
+
+---
+
+## 21. LOD de modelos e 60 fps pelo mini-SDK
+- O SDK passa a ser dono do conhecimento e da lógica; os hooks só são o ponto de entrada no quadro do jogo:
+  - `SDK/graphics/model_lod.hpp` + `src/sdk/model_lod.cpp`: `model_lod_forced_level` (regra pura: `highest` troca
+    "pela distância" por nível 0; um nível que o jogo força continua valendo), `find_model_lod_selector` (pela
+    assinatura, tenta primeiro o offset conhecido), `get_model_manager_vaddr` / `read_model_manager_forced_level`.
+  - `SDK/core/time.hpp` + `src/sdk/time.cpp`: `compute_real_time_frame_step` / `apply_real_time_frame_step` (o passo pelo
+    tempo medido, preso em [1/16, 2], zera o passo devido e o acumulado), `game_in_30fps_mode` (bit 23 das flags de
+    estado), `read_game_clock_override`.
+  - `src/sdk/offsets.hpp`: seletor `0x142c8d8` e sua assinatura, gerente `0x50be1a0`, nível forçado `+0x350`, flags
+    `0x1db5260`, limites do passo.
+  - `SDK/cereza_sdk_c.h` + `src/sdk/c_api.cpp`: entradas em C para os hooks. `libcereza_sdk.a` agora é ligada ao
+    `libgame.so` (`build_game.py` roda `build_sdk.sh` antes e liga com `-lstdc++`).
+- Hooks finos: `h_model_lod` (`hooks_gfx.c`) pede ao SDK o seletor e o nível; `h_frame_clock` (`hooks_timing.c`) usa o SDK
+  para o modo 30 fps, o `clock_override` e o passo (saíram os `TM_OFF_*` e as contas). `hooks_resolve.c` fica só com a
+  busca da função original do frame clock e `hooks_find_lifted_fn`.
+- Uma fonte só para os dados: `tools/qa/extract_symbols.py` acha o seletor (assinatura), o gerente (pelo reset do laço
+  principal: `adrp/ldr` + `mov w, #-1` + `str w, [x, #0x350]`) e as flags do modo 30 fps (logo após a chamada do frame
+  clock), e grava em `SDK/symbols.toml`; o lifter (`recomp_eh.py`) lê a assinatura de lá.
+- Por que não só dados: o laço principal (`f_7100fe37e4`, `0x7100fe55c0`) põe `-1` no nível forçado do gerente a cada
+  quadro; uma escrita de fora do quadro não se mantém. O hook no seletor é o ponto dentro do quadro.
+- Verificado: `sdk_test.sh` (bloco 11 novo: regra de nível, seletor achado num `.text` simulado, gerente, passo por tempo
+  real com teto e sem medida, modo 30 fps); rota `ponte`: `game` 494 M / `highest` 1.024 M índices (igual ao hook
+  anterior); 60 fps (`cutscene_fps = 60`): 16,67 ms por quadro no gameplay e o mesmo instante da rota a 30 fps
+  (captura 20 s após o início da fase).
+
+---
+
+## 19. Overlay de informações no jogo (`info_overlay = off | fps | full`)
+- **Opção**: `info_overlay` no `graphics.ini` (lida a cada quadro, aplica ao vivo), linha "Info overlay" na página Graphics do menu F1 e no
+  esquema do launcher (paridade checada pelo `audit.sh`). `fps`: só a taxa de quadros. `full`: também tempo de quadro, resolução
+  (a do jogo > a da janela), anti-aliasing + filtro de escala em uso ("SMAA 1x + FSR 1 (sharpness 40 %)"), frame generation, sync e GPU.
+  Com frame generation ligado e mais imagens na tela que quadros do jogo, o título vira "60 > 120 fps".
+- **Mostra o valor efetivo**, não o do arquivo: com `profile = low` o runtime força `resolution_scale = 0.5`, vsync `clock` e sem
+  anisotropia, e é isso que o overlay mostra (as linhas do menu F1 ficam travadas).
+- **Peças**: `src/runtime/overlay_draw.c/.h` (a caixa, desenhada na CPU com a Source Sans do menu, só ASCII), `cvk/cvk_stats.c`
+  (contadores e texto; a caixa só é redesenhada quando o texto muda, ~2 vezes por segundo), `pcmenu_vk.c` (agora com dois slots de
+  staging: painel do menu e overlay; `pcmenu_vk_overlay`), `cvk_swap.c` (`record_extras`: dica de pausa e overlay sobre o quadro).
+- **Pós-processamento**: o overlay e a dica de pausa agora também aparecem com `cvk_post` ligado (AA e filtros), que termina com a imagem
+  em `PRESENT_SRC`: `record_extras` leva a imagem a `TRANSFER_DST` e de volta. Isso fecha a limitação da dica de pausa registrada na seção 16.
+- **Para o frame generation**: o contador "exibidas" (`cvk_stats_shown_frame`) é chamado em `record_blit`, ou seja, só para o quadro do
+  jogo. Quando o quadro gerado for apresentado por outro caminho, esse caminho deve chamar `cvk_stats_shown_frame()` uma vez por
+  imagem exibida; o resto (título "A > B fps") sai sozinho.
+- **Verificado**: harness com Vulkan real (RADV, RX 9070 XT) que passa por `cvk_stats` + `overlay_draw` + `pcmenu_vk_overlay` e lê de volta
+  (4 combinações: FG + FSR 1 + SMAA, só FPS, sem FG, FXAA + Lanczos) e o jogo real com SMAA + FSR 1 + `full` num `.ini` temporário
+  (`WT_GRAPHICS_CONFIG`), capturando a janela: caixa no canto superior esquerdo, números batendo com o log do motor.
+
+---
+
+## 20. Frame generation no menu F1 e no launcher
+- **Uma linha Off / On** ("Frame generation", página Graphics, logo depois de Anti-aliasing) no menu F1 e no esquema do launcher
+  (`frame_generation`; a paridade é checada pelo `audit.sh`). O texto de ajuda descreve o framegen do próprio motor (profundidade +
+  fluxo óptico, `cvk_fg.c`); o antigo falava das DLLs da AMD/NVIDIA e do `witch-time.exe`, da versão de Windows. O `graphics.ini` gerado
+  (`gfx_options.c`) ganhou a documentação nova da chave.
+- **Não expostos**: `frame_generator` (fsr | dlss) e `frame_generation_hud` não se aplicam ao framegen do motor (não há DLL de fabricante nem quadro sem HUD).
+  Continuam no arquivo, marcados como "mantidos para arquivos antigos", e ocultos no menu e no launcher.
+- **Launcher**: `frame_generation` saiu de `UNSUPPORTED_OFF` (o launcher o desligava ao salvar); agora preserva o que está no arquivo.
+- **Estado do motor**: `cvk_fg_active()` (`frame_gen != 0`) ainda não é chamado pelo present; ligar a opção só tem efeito visível
+  quando o `cvk_fg_step` for ligado ao `cvk_swap.c` (e o quadro gerado chamar `cvk_stats_shown_frame()`, ver seção 19).
+- **Verificado**: harness do menu (a página Graphics com 7 linhas na ordem certa, navegação, F1), renderização da página, launcher
+  (leitura e gravação sobre uma cópia do `graphics.ini`, diff mínimo), `options_sync` 16 x 16 e `audit.sh`.
+
+---
+
+## 22. Geração de quadros (`cvk_fg.c`) ligada à apresentação
+- O `cvk_fg` (fluxo óptico hierárquico + interpolação em compute) não era chamado por nada: com `frame_generation = on`
+  o overlay dizia "on", mas a tela recebia só os quadros do jogo.
+- `cvk_swap.c` `cvk_swap_present`: com `frame_generation = on`, swapchain FIFO (vsync `on`/`display`) e o jogo
+  apresentando a cada 2 refreshes ou mais (o modo 30 fps; `display_interval_effective()` novo em `display.c`), a imagem
+  intermediária (`cvk_fg_step`) é apresentada antes do quadro real; na FIFO a segunda espera o refresh seguinte. A 60 fps
+  num monitor de 60 Hz não há refresh para ela, e no MAILBOX ela seria trocada na hora: nos dois casos nada é gerado.
+  Só fluxo óptico: os vetores de câmera (`cvk_fg_track_camera`, matrizes adivinhadas do UBO) continuam desligados até
+  serem verificados neste jogo. `cvk_fg_report` entrou no relatório.
+- `fg/fg_interp.comp`: onde as duas amostras deslocadas discordam (o fluxo errou: membros, personagens com fade,
+  partículas), mostra o pixel do quadro atual em vez de misturar os dois (a mistura era uma imagem dupla/fantasma).
+- `cvk_diag.c`: com `CEREZA_SHOT_WINDOW=1`, a imagem gerada vai para `<nome>.mid.ppm`, ao lado do quadro real.
+- `build_game.py`: `cvk_fg_src.c` recompila quando um shader de `fg/` muda.
+- Medido na rota `ponte` (modo 30 fps, vsync display): 1.277 imagens geradas, uma por quadro do jogo; overlay
+  "30 > 60 fps". Quadros 1249 / gerado / 1250: cenário igual aos reais; Jeanne dançando deixou de virar fantasma
+  (sobram pixels soltos na borda dos membros); as partículas aparecem em vez de piscar.
+- Limites: o fluxo é casamento de blocos 3x3 com busca gulosa a partir de zero, fraco em membros finos e fundo liso;
+  o HUD também é interpolado; a imagem gerada atrasa o quadro real em um refresh (latência).
+
+---
+
+## 21. Frame rate: uma linha 30 / 60 / 90 / 120 (o 30 é o original)
+- **Medido no jogo real** (FPS que o overlay mostra na jogabilidade, `WT_SEQ` até o gameplay): `cutscene_fps=30, frame_rate=60` → **30 fps**
+  (o jogo como foi feito; o log diz `cena=30fps`); `cutscene_fps=60, frame_rate=60` → **60**; `cutscene_fps=30, frame_rate=120` → **30**
+  (`frame_rate` sozinho não faz nada); `cutscene_fps=60, frame_rate=120` → **120**. No Cereza tudo roda no modo de 30 fps do jogo, que só
+  `cutscene_fps = 60` deixa. O texto antigo ("frame_rate = 60: the game as made") era do Bayonetta 3. O jogador também observa que algumas
+  cenas, as telas de carregamento e os menus atualizam a 15 fps no jogo original; nenhuma opção muda isso.
+- **Menu F1 e launcher**: as linhas "Cutscene frame rate" (30/60) e "Frame rate (experimental)" (60/90/120), que isoladas enganavam, viraram
+  **uma linha "Frame rate" com 30 (original), 60, 90 e 120** (`fps` no menu e no esquema; `A_FPS`). Escolher um valor grava os dois valores
+  certos: 30 → `cutscene_fps=30, frame_rate=60`; 60 → `60, 60`; 90 e 120 → `cutscene_fps=60, frame_rate=N`. A linha é lida dos dois
+  (sem `cutscene_fps = 60` mostra 30). 30 <-> 60 aplica na hora (`game_cutscene_fps`); ir para 90/120 ou sair deles pede reinício.
+  Os dois campos antigos continuam na tabela, sem página. O runtime não mudou: só a camada de opções.
+- **graphics.ini**: documentação de `frame_rate` e `cutscene_fps` reescrita (a relação entre as duas e os 15 fps do original).
+- **Verificado**: 14 verificações do mapeamento do menu (leitura dos dois campos, gravação, reinício) com um ini falso; launcher
+  (tabela de conversão, leitura e gravação sobre cópia do `graphics.ini`, ida e volta 60 -> 120 -> 30 sem deixar diferença); `options_sync` 15 x 15.
+
+---
+
+## 22. Overlay: o estado real do frame generation
+- **Sintoma**: Frame rate 60 + frame generation ligado mostrava "60 fps" e "Frame gen: on", sem "> 120".
+- **Causa (não é bug do framegen)**: o present só gera quando o jogo apresenta a cada 2 ou mais batidas do relógio e com swapchain FIFO
+  (`fg_wanted` em `cvk_swap.c`). No Linux o runtime não tem fonte de vblank e cadencia num relógio próprio de **60 Hz** (mesmo com
+  monitor de 144 Hz): a 30 fps sobra uma batida (30 -> 60), a 60 fps não sobra nenhuma (`present_interval=2 -> eff=1`). E o FIFO
+  só é usado com vsync **On** ou **Display**; com Auto (o padrão), Clock, Off ou Mailbox o framegen também fica parado.
+- **Correção**: `cvk_swap_fg_state()` (os mesmos testes de `fg_wanted`, um a um) e a linha "Frame gen" do overlay passa a dizer:
+  `on, generating` / `on, idle: no free refresh (30 fps only)` / `on, idle: needs vsync On or Display` / `on, paused` / `off`.
+  Textos de ajuda do menu F1, do launcher e do `graphics.ini` dizem do que ele precisa (Frame rate 30 e vsync On ou Display).
+- **Não alterado**: a lógica do framegen. Gerar 60 -> 120 num monitor de 120/144 Hz pediria um relógio de cadência de 120 Hz com o jogo
+  liberado a cada 2 batidas, ou uma fonte de vblank real no Linux.
+
+## 23. Frame generation 60 → 120 (Frame rate 60 + framegen)
+
+- `src/runtime/gfx_options.c`: `g_fg_clock` / `gfx_fg_clock()`. Decidido uma vez no início: framegen ligado,
+  `cutscene_fps = 60` e `frame_rate = 60` → o relógio passa a 120 (como `frame_rate = 120`) e o log diz
+  "frame rate 60 + frame generation: a 120 Hz clock". `WT_FG_CLOCK=0` desliga. O protótipo `WT_FG_DOUBLE` saiu.
+- `src/runtime/display.c` `eff_interval`: com `gfx_fg_clock()`, o jogo a 60 recebe 2 batidas de 120; a do meio é do quadro gerado.
+  Desligar o framegen com o jogo rodando mantém o jogo a 60 (o relógio só muda no próximo início).
+- Textos: ajuda do framegen no menu F1 (`pcmenu.c`), no launcher (`options_schema.py`) e no `graphics.ini` padrão.
+- Medido no jogo real: Frame rate 60 + framegen → overlay "60 > 120 fps", "on, generating", `eff=2 pace_hz=120`;
+  Frame rate 60 sem framegen → `eff=1 pace_hz=60` (como antes). Lisura a 144 Hz sem VRR não medida.
+- Estudo, opções e riscos: `docs/framegen_120hz.md`.

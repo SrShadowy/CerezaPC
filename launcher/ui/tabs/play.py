@@ -4,6 +4,7 @@ from pathlib import Path
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QFileDialog, QGroupBox, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
+from core.i18n import tr
 from ..brush import BrushButton
 from ..components import CoverWidget, StatusCard
 
@@ -27,12 +28,12 @@ class PlayTab(QWidget):
         self.status_card = StatusCard(parent=self)
         layout.addWidget(self.status_card)
 
-        grp_dump = QGroupBox("Onde repousa o Dump do Jogo (ExeFS / RomFS)")
+        grp_dump = QGroupBox(tr("Where the Game Dump rests (ExeFS / RomFS)"))
         dump_layout = QHBoxLayout(grp_dump)
         self.txt_dump = QLineEdit(default_dump_path)
-        btn_browse = QPushButton("Procurar...")
+        btn_browse = QPushButton(tr("Browse..."))
         btn_browse.clicked.connect(self._browse_dump)
-        btn_convert = QPushButton("Converter NSO -> ELF")
+        btn_convert = QPushButton(tr("Convert NSO -> ELF"))
         btn_convert.clicked.connect(lambda: self.convert_requested.emit(self.txt_dump.text().strip()))
 
         dump_layout.addWidget(self.txt_dump)
@@ -44,7 +45,7 @@ class PlayTab(QWidget):
 
         btn_box = QHBoxLayout()
         btn_box.addStretch()
-        self.btn_play = BrushButton("INICIAR")
+        self.btn_play = BrushButton(tr("START"))
         self.btn_play.setProperty("padFirst", True)
         self.btn_play.clicked.connect(self.launch_requested.emit)
         btn_box.addWidget(self.btn_play)
@@ -54,6 +55,6 @@ class PlayTab(QWidget):
         layout.addStretch()
 
     def _browse_dump(self):
-        directory = QFileDialog.getExistingDirectory(self, "Selecione a pasta do jogo extraído")
+        directory = QFileDialog.getExistingDirectory(self, tr("Select the extracted game folder"))
         if directory:
             self.txt_dump.setText(directory)

@@ -13,11 +13,11 @@ typedef struct {
     int aniso;               /* 0 = the game's own value; 2, 4, 8, 16 = at least that on samplers that filter between mip levels */
     int overlay;             /* 1: frame time in the title bar and a "frame-time:" log line every second */
     int shader_skip;         /* shader_wait: 0 hold (a draw waits for its shader or pipeline: the frame is late), 1 skip (near a fight the draw is left out until they are ready; nvn_vk_m4.c skip_on; env WT_VK_NOHOLD wins) */
-    int bc7_textures;       /* #54: 1 (default) = textures from `wtbuild textures`' pack where it has them (nvn_gl.c pack_on); env WT_BC7_TEXTURES wins */
-    int astc_recompression; /* [witchtime] 0 uncompressed (RGBA8 default), 2 bc3, 3 bc7; bc1 has no encoder and is resolved to 2 (astc_recompression_note); env WT_VK_ASTC_BC wins */
-    int astc_recompression_note; /* [witchtime] the file asked for bc1: it was resolved to bc3, reported once at load */
+    int bc7_textures;       /* #54: 1 (default) = textures from the BC7 pack where it has them (tex_pack.c); env WT_BC7_TEXTURES wins */
+    int astc_recompression; /* 0 uncompressed (RGBA8 default), 2 bc3, 3 bc7; bc1 has no encoder and is resolved to 2 (astc_recompression_note); env WT_VK_ASTC_BC wins */
+    int astc_recompression_note; /* the file asked for bc1: it was resolved to bc3, reported once at load */
     int profile;            /* 0 custom (the keys as written), 1 low: scale, aniso and present are set by the profile (gfx_options.c) */
-    int shader_prepare;     /* track V session 14 (appended: older objects keep their offsets): 0 first_run (the game is held at its first frame until every shader of the game's data is prepared, once per GPU + driver), 1 background (as before), 2 off;  env WT_VK_PREPARE wins */
+    int shader_prepare;     /* (appended: older objects keep their offsets): 0 first_run (the game is held at its first frame until every shader of the game's data is prepared, once per GPU + driver), 1 background (as before), 2 off;  env WT_VK_PREPARE wins */
     int aspect_stretch;     /* [Recomps#1] aspect = keep (0, default: the picture keeps its shape, black bars on a wider or taller
                                window, e.g. an ultrawide monitor) | stretch (1: it fills the window); nvn_vk_draw.c present (Vulkan) */
     int frame_rate;         /* [Recomps#1] frame_rate = 60 (the game as made) .. 120: above 60 the lifted frame-rate patch is on, capped there */
@@ -26,34 +26,36 @@ typedef struct {
     int hdr_scrgb;          /* [Recomps#1] hdr_format = hdr10 (0: 10-bit PQ, BT.2020) | scrgb (1: 16-bit floating point, linear) */
     float hdr_paper_white;  /* [Recomps#1] hdr_paper_white: the game's white in nits (80 .. 1000); 0 = auto: Windows' SDR content brightness */
     int hdr_srgb;           /* [Recomps#1] hdr_gamma = 2.2 (0: the game's values read as an SDR monitor shows them) | srgb (1: as Windows shows SDR apps) */
-    int cutscene_fps;       /* [witchtime] cutscene_fps = 30 (the game's 30 fps mode on the title, in menus and cutscenes, as on the console) | 60;
-                             * env WT_CUTSCENE_FPS wins; read by game_shim_eh.c h_fps_mode_set through that variable */
-    float texture_lod_bias; /* [witchtime] the mip bias, -1 (0 = the game's own; no key since 2026-11-10); added to every sampler that uses
+    int cutscene_fps;       /* cutscene_fps = 30 (the game's 30 fps mode on the title, in menus and cutscenes, as on the console) | 60;
+                             * env WT_CUTSCENE_FPS wins; read by hooks_timing.c through that variable */
+    float texture_lod_bias; /* the mip bias, -1 (0 = the game's own; no key since 2026-11-10); added to every sampler that uses
                              * mip maps (nvn_vk_draw.c sampler_get); env WT_TEXTURE_LOD_BIAS wins */
-    int model_lod_high;     /* [witchtime] model_lod = game (0) | highest (1); game_shim_eh.c h_model_lod through WT_MODEL_LOD */
-    int no_film_grain;      /* [witchtime] film_grain = on (the game's own) | off; nvn_vk_m4.c stage_fx */
-    float aspect_ratio;     /* [witchtime] aspect_ratio = 16:9 (0: the game's own) | auto (-1: the window's shape, gfx_aspect_window) | <w>:<h>: the shape of the game's screen, at the next start; handed on as
-                             * RECOMPS_ASPECT (game_shim_eh.c, r2_imports.c, nvn_vk_draw.c rs_xstretch), which wins when set */
-    int hud_centre;         /* [witchtime] hud_area = screen (0: wider than 16:9 the HUD's corners go to the screen's edges) | 16:9 (1: kept in the middle);
-                             * handed on as RECOMPS_HUD_CENTRE=1 (game_shim_eh.c h_ui_element) */
-    int upscaler;           /* [witchtime] issue 118: upscaler = off (0) | fsr3 (1: FSR 3.1 as anti-aliasing, nvn_vk_fsr.c) | fsr3_quality (2) | fsr3_balanced (3)
+    int model_lod_high;     /* model_lod = game (0) | highest (1); hooks_gfx.c h_model_lod through WT_MODEL_LOD */
+    int no_film_grain;      /* film_grain = on (the game's own) | off; nvn_vk_m4.c stage_fx */
+    float aspect_ratio;     /* aspect_ratio = 16:9 (0: the game's own) | auto (-1: the window's shape, gfx_aspect_window) | <w>:<h>: the shape of the game's screen, at the next start; handed on as
+                             * RECOMPS_ASPECT (r2_imports.c), which wins when set */
+    int hud_centre;         /* hud_area = screen (0: wider than 16:9 the HUD's corners go to the screen's edges) | 16:9 (1: kept in the middle);
+                             * handed on as RECOMPS_HUD_CENTRE=1 */
+    int upscaler;           /* upscaler = off (0) | fsr3 (1: FSR 3.1 as anti-aliasing, nvn_vk_fsr.c) | fsr3_quality (2) | fsr3_balanced (3)
                                | fsr3_performance (4) | fsr3_ultra_performance (5): FSR 3.1 upscaling to the internal resolution; env WT_UPSCALER wins */
-    float sharpness;        /* [witchtime] issue 119: sharpness = 0 .. 100 in the file, 0 .. 1 here; 0 = off. The upscaled picture is sharpened (nvn_vk_fsr.c fsr_run: any upscaler mode); env WT_SHARPNESS wins */
-    int frame_gen_no_hud;   /* [witchtime] frame_generation_hud = on | off: off = the generator is not given the picture without the HUD (nvn_vk_fg.c fg_draw) */
-    int frame_gen_on, frame_gen_kind;      /* [witchtime] the file's frame_generation = off | on and frame_generator = fsr (1) | dlss (2) */
-    int frame_gen;          /* [witchtime] what runs: 0 off | 1 fsr | 2 dlss (frame_generation on: the frame_generator): a generated picture between two frames, with the player's own DLLs (nvn_vk_fg.c); env WT_FRAMEGEN = off | on | fsr | dlss | test (3) wins */
-    float hdr_peak;         /* [witchtime] hdr_peak: the scene's brightest parts in nits with HDR on (80 .. 10000); 0 = auto (nvn_vk_draw.c hdr_var) */
+    float sharpness;        /* sharpness = 0 .. 100 in the file, 0 .. 1 here; 0 = off. The upscaled picture is sharpened (nvn_vk_fsr.c fsr_run: any upscaler mode); env WT_SHARPNESS wins */
+    int frame_gen_no_hud;   /* frame_generation_hud = on | off: off = the generator is not given the picture without the HUD (nvn_vk_fg.c fg_draw) */
+    int frame_gen_on, frame_gen_kind;      /* the file's frame_generation = off | on and frame_generator = fsr (1) | dlss (2) */
+    int frame_gen;          /* what runs: 0 off | 1 fsr | 2 dlss (frame_generation on: the frame_generator): a generated picture between two frames, with the player's own DLLs (nvn_vk_fg.c); env WT_FRAMEGEN = off | on | fsr | dlss | test (3) wins */
+    float hdr_peak;         /* hdr_peak: the scene's brightest parts in nits with HDR on (80 .. 10000); 0 = auto (nvn_vk_draw.c hdr_var) */
     int scale_filter;       /* scaling_filter (cvk_post.c): GFX_FILTER_*; env WT_SCALE_FILTER wins */
     int antialiasing;       /* antialiasing = off (0) | fxaa (1) | smaa (2) (cvk_post.c); env WT_AA wins */
+    int info_overlay;       /* info_overlay = off (0) | fps (1) | full (2): a box over the game's picture (cvk_stats.c), read at every present */
 } GfxOptions;
 /* scaling_filter = nearest | bilinear | bicubic | zero_tangent | bspline | mitchell | gaussian | lanczos | area | fsr1 */
 enum { GFX_FILTER_NEAREST, GFX_FILTER_BILINEAR, GFX_FILTER_BICUBIC, GFX_FILTER_ZERO_TANGENT, GFX_FILTER_BSPLINE,
        GFX_FILTER_MITCHELL, GFX_FILTER_GAUSSIAN, GFX_FILTER_LANCZOS, GFX_FILTER_AREA, GFX_FILTER_FSR1, GFX_FILTER_COUNT };
 const char *gfx_filter_name(int filter);
 const GfxOptions *gfx_options(void);      /* any thread; read once (the file is written with defaults when it does not exist) */
+int gfx_fg_clock(void);                   /* 1: frame rate 60 + frame generation, the clock at 120 and the game on 2 ticks (docs/framegen_120hz.md) */
 int gfx_pace_rate(void);                  /* [Recomps#1] the rate display.c paces the game at: 60, or frame_rate above 60 (WT_PACE_120=0: 60 and the lifted limiter) */
-int gfx_ini_refresh(const char *path);                   /* [witchtime] a new version's comments and keys in the player's file, values kept; 1 = rewritten */
-void gfx_aspect_window(int w, int h);     /* [witchtime] aspect_ratio = auto: the window's client size, before the game starts (display.c) */
-int gfx_ini_get(const char *key, char *out, size_t n);      /* [witchtime] graphics.ini's value of a key as the reader sees it; 0 = not in the file */
-int gfx_option_set(const char *key, const char *val);     /* [witchtime] rewrite the key in graphics.ini (comments and other keys kept), take over the live keys; 0 = not written */
+int gfx_ini_refresh(const char *path);                   /* a new version's comments and keys in the player's file, values kept; 1 = rewritten */
+void gfx_aspect_window(int w, int h);     /* aspect_ratio = auto: the window's client size, before the game starts (display.c) */
+int gfx_ini_get(const char *key, char *out, size_t n);      /* graphics.ini's value of a key as the reader sees it; 0 = not in the file */
+int gfx_option_set(const char *key, const char *val);     /* rewrite the key in graphics.ini (comments and other keys kept), take over the live keys; 0 = not written */
 #endif

@@ -5,6 +5,7 @@ from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QComboBox, QPushButton, QVBoxLayout, QWidget
 
 from core.config import ControlsConfig
+from core.i18n import tr
 from core.options_schema import CONTROLLER_OPTIONS
 from ..option_form import make_section
 
@@ -17,10 +18,10 @@ class ControlsTab(QWidget):
         super().__init__(parent)
         self._combos: Dict[str, QComboBox] = {}
         layout = QVBoxLayout(self)
-        section, self._combos = make_section("Duas Mãos, Duas Almas", CONTROLLER_OPTIONS, initial_cfg.get)
+        section, self._combos = make_section(tr("Two Hands, Two Souls"), CONTROLLER_OPTIONS, initial_cfg.get)
         layout.addWidget(section)
         layout.addStretch()
-        btn_save = QPushButton("Salvar Configurações de Controles")
+        btn_save = QPushButton(tr("Save Controls Settings"))
         btn_save.clicked.connect(self._emit_save)
         layout.addWidget(btn_save)
 

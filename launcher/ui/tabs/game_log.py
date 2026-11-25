@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QComboBox, QCheckBox, QLineEdit, QTextEdit
 )
 
+from core.i18n import tr
 from core.logger import get_logger
 from ..theme import THEME_COLORS
 
@@ -25,12 +26,12 @@ _ERROR_RE = re.compile(r"\b(FATAL|CRITICAL|ERROR|PANIC|ABORT|SEGMENTATION|VK_ERR
 _WARN_RE = re.compile(r"\b(WARN|WARNING)\b", re.I)
 _DEBUG_RE = re.compile(r"\b(DEBUG|TRACE)\b", re.I)
 
-# Filtro de nível: texto do combo -> classes de linha mostradas.
+# Filtro de nível: texto do combo (em inglês; o combo mostra tr(texto)) -> classes de linha mostradas.
 _FILTERS = {
-    "Tudo": {"debug", "info", "warn", "error"},
-    "Sem ruído (INFO+)": {"info", "warn", "error"},
-    "Avisos e erros": {"warn", "error"},
-    "Só erros": {"error"},
+    "Everything": {"debug", "info", "warn", "error"},
+    "No noise (INFO+)": {"info", "warn", "error"},
+    "Warnings and errors": {"warn", "error"},
+    "Errors only": {"error"},
 }
 
 
@@ -77,23 +78,24 @@ class GameLogTab(QWidget):
     def _build_ui(self):
         layout = QVBoxLayout(self)
 
-        self.lbl_state = QLabel("○ O jogo repousa.")
+        self.lbl_state = QLabel(tr("○ The game rests."))
         self.lbl_state.setStyleSheet(f"color: {THEME_COLORS['heading']};")
         layout.addWidget(self.lbl_state)
 
         row = QHBoxLayout()
         self.cmb_level = QComboBox()
-        self.cmb_level.addItems(list(_FILTERS))
+        for name in _FILTERS:
+            self.cmb_level.addItem(tr(name), name)
         self.cmb_level.currentIndexChanged.connect(self._render_all)
         self.txt_filter = QLineEdit()
-        self.txt_filter.setPlaceholderText("Procurar no texto...")
+        self.txt_filter.setPlaceholderText(tr("Search the text..."))
         self.txt_filter.textChanged.connect(self._render_all)
-        self.chk_follow = QCheckBox("Acompanhar")
+        self.chk_follow = QCheckBox(tr("Follow"))
         self.chk_follow.setChecked(True)
-        self.chk_pause = QCheckBox("Pausar")
-        btn_clear = QPushButton("Limpar")
+        self.chk_pause = QCheckBox(tr("Pause"))
+        btn_clear = QPushButton(tr("Clear"))
         btn_clear.clicked.connect(self.clear)
-        btn_open = QPushButton("Abrir arquivo")
+        btn_open = QPushButton(tr("Open file"))
         btn_open.clicked.connect(self._open_file)
         for widget in (self.cmb_level, self.txt_filter, self.chk_follow, self.chk_pause, btn_clear, btn_open):
             row.addWidget(widget)
@@ -122,7 +124,7 @@ class GameLogTab(QWidget):
 
     def _poll(self):
         running = self.is_running()
-        self.lbl_state.setText("● O jogo está em curso..." if running else "○ O jogo repousa.")
+        self.lbl_state.setText(tr("● The game is under way...") if running else tr("○ The game rests."))
         if self.chk_pause.isChecked():
             return
         try:
@@ -158,7 +160,7 @@ class GameLogTab(QWidget):
                 bar.setValue(bar.maximum())
 
     def _visible(self, line: str) -> bool:
-        if classify(line) not in _FILTERS[self.cmb_level.currentText()]:
+        if classify(line) not in _FILTERS[self.cmb_level.currentData()]:
             return False
         needle = self.txt_filter.text().strip().lower()
         return not needle or needle in line.lower()

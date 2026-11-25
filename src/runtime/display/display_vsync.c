@@ -24,7 +24,7 @@ static void pace_options(void) {
            g_pace_hz, g_pace_want ? " within 1.1 % (vsync = display / auto), else our own clock" : " (vsync = clock)", g_hold_on ? "at the next tick (steady cadence)" : "as soon as it is ready",
            g_pace_hz > 60 ? "; frame_rate above 60: the game is released on these ticks and its interval 0 is one tick, the guest's vsync event stays at 60 Hz" : "", 10);
 }
-/* [witchtime] vsync changed in the PC menu (pcmenu.c): the pacing is chosen again (nvn_vk makes the swapchain again for the present
+/* vsync changed in the PC menu (pcmenu.c): the pacing is chosen again (nvn_vk makes the swapchain again for the present
  * mode). A display lock is let go when it is no longer wanted; one is taken while the game runs only if none was tried yet. */
 void display_vsync_apply(void) { g_pace_want = -1; pace_options(); if (!g_pace_want) InterlockedExchange(&g_lock_k, 0); }
 /* vsync thread, once the refresh is measured: lock or not */
@@ -70,7 +70,7 @@ static DWORD WINAPI vsync_thread(LPVOID arg) {
         pace_options();
         display_perf_thread();
         for (;;) {
-            if (g_pace_want && !lock_tried && g_vb_state == 2) {                  /* session 14: the refresh is measured: lock to it or not */
+            if (g_pace_want && !lock_tried && g_vb_state == 2) {                  /* the refresh is measured: lock to it or not */
                 lock_tried = 1;
                 int k = pace_try_lock();
                 if (k) { vb_last = g_vb_count; lock_hz = (double)g_freq.QuadPart / g_vb_period; InterlockedExchange(&g_lock_k, k); }
@@ -170,7 +170,7 @@ static DWORD WINAPI vsync_thread(LPVOID arg) {
             { LARGE_INTEGER tq; QueryPerformanceCounter(&tq); g_tick_at[n & 15] = tq.QuadPart; }      /* L1: when this tick was given */
             InterlockedExchange64(&g_vsync_n, n);
             ReleaseSRWLockExclusive(&g_vsync_lock);
-            { LONG64 dt = g_defer_target; if (dt && n >= dt) nvn_front_post_present_flush(); }      /* session 14: the frame kept for this tick goes to the window now */
+            { LONG64 dt = g_defer_target; if (dt && n >= dt) nvn_front_post_present_flush(); }      /* the frame kept for this tick goes to the window now */
             WakeAllConditionVariable(&g_vsync_cv);
             vsync_test_key();
         }

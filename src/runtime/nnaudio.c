@@ -97,7 +97,7 @@ static unsigned g_queue_max;
  * reached the end of everything handed to it: the output really ran out of samples (waveOut marks a buffer "done" when
  * its own pipeline has taken it, which can be earlier than the moment it is heard). */
 static unsigned long long g_frames_submitted, g_starved;
-/* Host lead (issue 157). The game owns 4 buffers of 512 frames (42.7 ms) and normally gets one back when the device
+/* Host lead. The game owns 4 buffers of 512 frames (42.7 ms) and normally gets one back when the device
  * reports it done. One PC's device reported them four at a time, only after all had played: silence until the game had
  * mixed again, 4 buffers every 60 ms instead of every 42.7 (slow, crackling sound). When the queue empties although the
  * game answers at once, g_lead grows (6, 8 .. 16 buffers): then a buffer also goes back as soon as it is copied, while the
@@ -275,7 +275,7 @@ static void audio_OpenDefaultAudioOut(Ctx *c) {       /* (AudioOut *, nn::os::Sy
         f.nBlockAlign = 4;
         f.nAvgBytesPerSec = (DWORD)g_rate * 4;
 #ifdef _WIN32
-        {   /* [issue 182] the devices and the one Windows prefers: a game silent on one PC shows nothing else in the log */
+        {   /* the devices and the one Windows prefers: a game silent on one PC shows nothing else in the log */
             DWORD id = (DWORD)-1, flags = 0;
             UINT count = waveOutGetNumDevs();
             waveOutMessage((HWAVEOUT)(UINT_PTR)WAVE_MAPPER, 0x2015 /* DRVM_MAPPER_PREFERRED_GET (mmddk.h) */, (DWORD_PTR)&id, (DWORD_PTR)&flags);
@@ -293,18 +293,18 @@ static void audio_OpenDefaultAudioOut(Ctx *c) {       /* (AudioOut *, nn::os::Sy
         if (r != MMSYSERR_NOERROR) { g_wave = NULL; printf("nn::audio: waveOutOpen failed (%u): no sound, buffers are released by the clock\n", (unsigned)r); }
         else {
             waveOutPause(g_wave);                     /* nothing plays before StartAudioOut */
-            /* Test copies are silent: only the copy a person plays (witch-time-game) is audible,
+            /* Test copies are silent: only the copy a person plays (cereza-game) is audible,
              * like the window rule in display.c. The device stays open, so timing is the same as with sound.
              * WT_VOLUME=<0..100> overrides either way. */
             char exe[MAX_PATH] = "";
             GetModuleFileNameA(NULL, exe, sizeof exe);
             const char *base = strrchr(exe, '\\') ? strrchr(exe, '\\') + 1 : exe, *vol = getenv("WT_VOLUME");
 #ifndef _WIN32
-            base = strrchr(exe, '/') ? strrchr(exe, '/') + 1 : exe;      /* Linux: cereza-game / witch-time-game */
-            int is_game = (!strcmp(base, "cereza-game") || !strcmp(base, "witch-time-game"));
+            base = strrchr(exe, '/') ? strrchr(exe, '/') + 1 : exe;      /* Linux: cereza-game */
+            int is_game = !strcmp(base, "cereza-game");
             int percent = vol ? atoi(vol) : (is_game ? 100 : 100);
 #else
-            int is_game = (!_stricmp(base, "cereza-game.exe") || !_stricmp(base, "witch-time-game.exe"));
+            int is_game = !_stricmp(base, "cereza-game.exe");
             int percent = vol ? atoi(vol) : (is_game ? 100 : 100);
 #endif
             if (percent < 0) percent = 0;
@@ -328,7 +328,7 @@ static void audio_OpenDefaultAudioOut(Ctx *c) {       /* (AudioOut *, nn::os::Sy
     RET(0);
 }
 
-/* [witchtime] SDK 13's OpenDefaultAudioOut(AudioOut *, const AudioOutParameter &): no event (the game polls for released
+/* SDK 13's OpenDefaultAudioOut(AudioOut *, const AudioOutParameter &): no event (the game polls for released
  * buffers); the event the older form signals is a private one here. */
 static uint8_t g_own_event[0x40];
 static void audio_OpenDefaultAudioOut13(Ctx *c) { c->x[2] = c->x[1]; c->x[1] = (uint64_t)(uintptr_t)g_own_event; audio_OpenDefaultAudioOut(c); }
@@ -391,7 +391,7 @@ static void audio_AppendAudioOutBuffer(Ctx *c) {      /* (AudioOut *, AudioOutBu
                 if ((wr = waveOutWrite(g_wave, &s->hdr, sizeof s->hdr)) == MMSYSERR_NOERROR) s->prepared = 1;
                 else waveOutUnprepareHeader(g_wave, &s->hdr, sizeof s->hdr);
             }
-            static int write_failed;                  /* [issue 182] once: an open device that takes no buffers is silent too */
+            static int write_failed;                  /* once: an open device that takes no buffers is silent too */
             if (wr != MMSYSERR_NOERROR && !write_failed) { write_failed = 1; printf("nn::audio: the device refused buffer %llu (%u): no sound for it, released by the clock\n", g_total_appended, (unsigned)wr); }
         }
         if (!s->prepared) {                           /* clock-driven: one buffer after the other in real time */
@@ -749,8 +749,8 @@ static void opus_constructor(Ctx *c) {                /* HardwareOpusDecoder(int
 #define AU(n) "_ZN2nn5audio" n
 static const ImportDef audio_imports[] = {
     {AU("27InitializeAudioOutParameterEPNS0_17AudioOutParameterE"), audio_InitializeAudioOutParameter},
-    {AU("19OpenDefaultAudioOutEPNS0_8AudioOutERKNS0_17AudioOutParameterE"), audio_OpenDefaultAudioOut13},      /* [witchtime] */
-    {AU("16GetAudioOutStateEPKNS0_8AudioOutE"), audio_GetAudioOutState},                                         /* [witchtime] */
+    {AU("19OpenDefaultAudioOutEPNS0_8AudioOutERKNS0_17AudioOutParameterE"), audio_OpenDefaultAudioOut13},
+    {AU("16GetAudioOutStateEPKNS0_8AudioOutE"), audio_GetAudioOutState},
     {AU("23GetAudioOutChannelCountEPKNS0_8AudioOutE"), audio_GetAudioOutChannelCount},
     {AU("21SetAudioOutBufferInfoEPNS0_14AudioOutBufferEPvmm"), audio_SetAudioOutBufferInfo},
     {AU("28GetAudioOutBufferDataPointerEPKNS0_14AudioOutBufferE"), audio_GetAudioOutBufferDataPointer},

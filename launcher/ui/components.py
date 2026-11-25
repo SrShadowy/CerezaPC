@@ -6,6 +6,7 @@ from PyQt6.QtGui import QImageReader, QPainter, QPainterPath, QPixmap
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QLabel, QGroupBox, QTextEdit, QComboBox
 )
+from core.i18n import tr
 from .brush import spaced_font
 from .theme import THEME_COLORS
 
@@ -30,7 +31,7 @@ class HeaderWidget(QWidget):
         sub.setFont(spaced_font(self.font(), 1.5, 19))
         sub.setStyleSheet(f"color: {THEME_COLORS['text_secondary']};")
 
-        edition = QLabel("edição para PC · Vulkan 1.3")
+        edition = QLabel(tr("PC edition · Vulkan 1.3"))
         edition.setFont(spaced_font(self.font(), 1.0, 13))
         edition.setStyleSheet(f"color: {THEME_COLORS['text_muted']};")
 
@@ -74,13 +75,13 @@ class CoverWidget(QLabel):
 class StatusCard(QGroupBox):
     """Cartão de estado da instalação e binários."""
 
-    def __init__(self, title="Estado do Reino", parent=None):
-        super().__init__(title, parent)
+    def __init__(self, title=None, parent=None):
+        super().__init__(title or tr("State of the Realm"), parent)
         layout = QVBoxLayout(self)
         layout.setSpacing(6)
 
-        self.lbl_dump = QLabel("Dump do Jogo: verificando...")
-        self.lbl_bin = QLabel("Binário Nativo: verificando...")
+        self.lbl_dump = QLabel(tr("Game dump: checking..."))
+        self.lbl_bin = QLabel(tr("Native binary: checking..."))
         layout.addWidget(self.lbl_dump)
         layout.addWidget(self.lbl_bin)
 
@@ -102,11 +103,12 @@ class StatusCard(QGroupBox):
 class ConsoleWidget(QWidget):
     """Console de saída de texto para ferramentas e builds (página escura)."""
 
-    def __init__(self, title="Anotações à margem:", parent=None):
+    def __init__(self, title=None, parent=None):
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 5, 0, 0)
 
+        title = tr("Notes in the margin:") if title is None else title
         if title:
             lbl_title = QLabel(title)
             lbl_title.setStyleSheet(f"color: {THEME_COLORS['heading']};")

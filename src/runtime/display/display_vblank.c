@@ -71,5 +71,5 @@ static DWORD WINAPI vblank_thread(LPVOID arg) {
 
 /* Render thread, after it has stored the kept present: 1 = the tick came meanwhile, present now. (The vsync thread looks
  * at g_defer_target AFTER it has published the tick, this looks at the tick AFTER the target is set: one of the two sees it.) */
-double display_refresh_hz(void) { return g_vb_state == 2 && g_vb_period > 0 ? (double)g_freq.QuadPart / g_vb_period : 0.0; }      /* [witchtime] nvn_vk_fg.c: the display's measured rate, 0 = not known */
+double display_refresh_hz(void) { return g_vb_state == 2 && g_vb_period > 0 ? (double)g_freq.QuadPart / g_vb_period : 0.0; }      /* nvn_vk_fg.c: the display's measured rate, 0 = not known */
 

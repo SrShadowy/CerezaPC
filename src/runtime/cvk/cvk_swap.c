@@ -9,6 +9,7 @@
 
 #include "cvk_sh.h"
 #include "cvk_post.h"
+#include "cvk_fg.h"
 #include "gfx_options.h"
 #include "pcmenu_vk.h"
 
@@ -43,6 +44,8 @@ static VkSurfaceFormatKHR pick_surface_format(void) {
 /* graphics.ini vsync (gfx_options present; WT_VK_PRESENT wins): 1 on -> FIFO, 2 off -> IMMEDIATE, 3 mailbox -> MAILBOX,
  * 0 clock / 5 auto -> MAILBOX (else IMMEDIATE) with the frame paced by display.c's clock, 4 display -> FIFO.
  * A mode the surface lacks falls back to FIFO, which every surface has. */
+static VkPresentModeKHR g_present_mode;       /* the mode of the current swapchain (frame generation needs a FIFO one) */
+
 static VkPresentModeKHR present_mode(void) {
     static const VkPresentModeKHR want[6][2] = {
         {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR}, {VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_FIFO_KHR},
@@ -85,7 +88,7 @@ static int create_swapchain(void) {
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .preTransform = caps.currentTransform,
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
-        .presentMode = present_mode(),
+        .presentMode = (g_present_mode = present_mode()),
         .clipped = VK_TRUE,
         .oldSwapchain = g_cvk.swapchain,
     };
@@ -153,6 +156,22 @@ static void record_menu(VkCommandBuffer cmd, VkImage dst) {
     sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 }
 
+/* Over the game's picture: the PC menu's hint and the info overlay. `from` is the layout the picture left dst in: both are
+ * blitted in TRANSFER_DST, so the post path's (PRESENT_SRC) goes there and back. Nothing to show: nothing recorded. */
+static void record_extras(VkCommandBuffer cmd, VkImage dst, VkImageLayout from, VkExtent2D tex) {
+    CvkOverlay ov;
+    int overlay = cvk_stats_overlay(tex, g_cvk.sc_extent, &ov), hint = pcmenu_kind() == 2;
+    if (!overlay && !hint) return;
+    PcmVk pv = {g_cvk.gpu, g_cvk.dev, g_cvk.queue};
+    if (from != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) sc_barrier(cmd, dst, from, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    if (hint) pcmenu_vk_record(&pv, cmd, dst, g_cvk.sc_extent);
+    if (overlay) {
+        PcmOverlay po = {ov.bgra, ov.w, ov.h, ov.x, ov.y, ov.gen};
+        pcmenu_vk_overlay(&pv, cmd, dst, g_cvk.sc_extent, &po);
+    }
+    if (from != VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL) sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, from);
+}
+
 static void record_blit(VkCommandBuffer cmd, CvkTex *t, uint32_t idx) {
     VkImage dst = g_cvk.sc_images[idx];
     sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
@@ -160,14 +179,16 @@ static void record_blit(VkCommandBuffer cmd, CvkTex *t, uint32_t idx) {
         sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
         return;
     }
+    VkExtent2D se = {(uint32_t)t->iw, (uint32_t)t->ih};
+    cvk_stats_shown_frame();
     if (cvk_post_wanted() && g_cvk.sc_views[idx]) {           /* filters, anti-aliasing (cvk_post.c) */
         cvk_post_present(cmd, t, idx);
+        record_extras(cmd, g_cvk.sc_images[idx], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, se);
         return;
     }
     cvk_tex_layout(cmd, t, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-    VkExtent2D se = {(uint32_t)t->iw, (uint32_t)t->ih};
     cvk_scale_present(cmd, t->image, se, dst, g_cvk.sc_extent);  /* the upscaler of graphics.ini (cvk_scale.c) */
-    record_panel(cmd, dst);                                      /* the PC menu's hint, when it is shown (not with cvk_post yet) */
+    record_extras(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, se);      /* the PC menu's hint and the info overlay, when shown */
     sc_barrier(cmd, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
 }
 
@@ -220,10 +241,38 @@ static void present_image(CvkTex *t) {
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) create_swapchain();
 }
 
+int display_interval_effective(void);                /* display.c */
+void cvk_diag_generated(int on);                     /* cvk_diag.c: name captures of the generated picture apart */
+
+/* Frame generation (cvk_fg.c, graphics.ini frame_generation = on): a picture between the last frame and this one is
+ * presented first, then this one. Only while the game presents every second refresh or less often (its 30 fps mode;
+ * at 60 on a 60 Hz display there is no refresh to put it in) and with a FIFO swapchain, where the second picture waits
+ * for the next refresh; MAILBOX would replace the generated one at once. */
+static int fg_wanted(void) {
+    int fifo = g_present_mode == VK_PRESENT_MODE_FIFO_KHR || g_present_mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+    return cvk_fg_active() && fifo && display_interval_effective() >= 2;
+}
+
+/* What frame generation does now, for the info overlay (cvk_stats.c): the same tests as fg_wanted, one by one. */
+int cvk_swap_fg_state(void) {
+    if (!gfx_options()->frame_gen) return CVK_FGS_OFF;
+    if (!cvk_fg_active()) return CVK_FGS_PAUSED;                   /* the PC menu or the first-start screen */
+    if (g_present_mode != VK_PRESENT_MODE_FIFO_KHR && g_present_mode != VK_PRESENT_MODE_FIFO_RELAXED_KHR) return CVK_FGS_NEEDS_FIFO;
+    if (display_interval_effective() < 2) return CVK_FGS_NO_ROOM;  /* the game takes every refresh of the clock */
+    return CVK_FGS_ON;
+}
+
 /* Called with g_cvk.lock held (cvk_obj.c queue_present). */
 void cvk_swap_present(CvkTex *t) {
     if (!t || !cvk_tex_image(t)) return;
     g_last_tex = t;
+    cvk_stats_game_frame();
+    CvkTex *mid = NULL;
+    if (fg_wanted() && cvk_fg_step(t, &mid)) {
+        cvk_diag_generated(1);
+        present_image(mid);
+        cvk_diag_generated(0);
+    }
     present_image(t);
 }
 

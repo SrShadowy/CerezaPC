@@ -24,6 +24,7 @@ target_period_ms_addr = 0x1db586c
 measured_ms_addr = 0x1db5870
 clock_override_addr = 0x1d5bbd8
 tick_freq_addr = 0x50ccae8
+state_flags_addr = 0x1db5260
 
 [sdk.gameplay]
 cereza_controller_str = 0x19bb832
@@ -35,6 +36,10 @@ challenge_battle_str = 0x19ecbaa
 [sdk.graphics]
 graphic_mode_str = 0x19e651f
 graphic_config_fn = 0x13f37d4
+model_lod_selector_fn = 0x142c8d8
+model_lod_selector_sig = "eb2bb96de923016df91b00f9fd7b02a9fd830091f85f04a9f65705a9f44f06a9"
+model_manager_ptr = 0x50be1a0
+model_manager_forced_lod_off = 0x350
 nvn_device_init_fn = 0x15555e4
 nvn_program_init_fn = 0x155ea9c
 nvn_shader_validate_fn = 0x155ed98

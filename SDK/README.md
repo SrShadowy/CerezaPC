@@ -23,12 +23,13 @@ O **CerezaPC Mini-SDK** é uma camada nativa em **C++20** arquitetada sob o prin
 ```
 SDK/                           # Headers Públicos Puros (<= 120 linhas cada)
 ├── cereza_sdk.hpp             # Header raiz agregador público
+├── cereza_sdk_c.h             # Entradas em C para o lado C do port (hooks, runtime)
 ├── CMakeLists.txt             # Configuração para compilação via CMake
 ├── symbols.toml               # Tabela de símbolos e offsets estáticos
 ├── core/
 │   ├── types.hpp              # Structs POD (Vec2, Vec3, Vec4, Quat, Mat4)
 │   ├── memory.hpp             # Contratos de memória guest sem vazamento de ponteiros
-│   ├── time.hpp               # TimeState, taxas de FPS e delta-time
+│   ├── time.hpp               # TimeState, taxas de FPS, delta-time e passo por tempo real (60 fps)
 │   └── log.hpp                # Sistema de log estruturado (DEBUG, INFO, WARN, ERROR, FATAL)
 ├── gameplay/
 │   ├── cereza.hpp             # CerezaEntity (POD) e assinaturas de controle
@@ -36,7 +37,8 @@ SDK/                           # Headers Públicos Puros (<= 120 linhas cada)
 │   ├── camera.hpp             # CameraParameters (POD) e projeção isométrica
 │   └── input.hpp              # Joy-Con L/R e KBM bimanual (POD)
 ├── graphics/
-│   └── render.hpp             # RenderSettings (POD) e perfil Low-VRAM
+│   ├── render.hpp             # RenderSettings (POD) e perfil Low-VRAM
+│   └── model_lod.hpp          # Detalhe de modelos: seletor de LOD, nível forçado, gerente de modelos
 └── storage/
     └── saves.hpp              # SaveSlotMetadata (POD) e caminhos de persistência
 

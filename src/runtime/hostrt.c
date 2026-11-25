@@ -285,8 +285,8 @@ static void dump_guest_registers(void) {
     printf("  sp  %016llx\n", (unsigned long long)c->x[31]);
 }
 
-/* [witchtime] handlers whose name this main does not import, kept for the lifted SDK's cut calls (sdk_host_call): program
- * 1 (the picture book) imports less than Bayonetta 3, and its lifted SDK code still calls e.g. SdkMutexType::Lock */
+/* handlers whose name this main does not import, kept for the lifted SDK's cut calls (sdk_host_call): program
+ * 1 (the picture book) imports less than program 0, and its lifted SDK code still calls e.g. SdkMutexType::Lock */
 static ImportDef *g_spare;
 static int g_spare_n, g_spare_cap;
 
@@ -347,11 +347,11 @@ static void audit_path_hit(const char *list, const char *name, uint64_t from);
  * otherwise an import is counted (and traced) for its first three calls, as before, and then called directly. */
 static int g_import_count_all = 1;
 /* Suspension of the application, as the console's applet manager does it (suyu am/applet.cpp UpdateSuspensionStateLocked ->
- * process->Suspend); [witchtime] only the PC menu (pcmenu.c) holds the game now, not a lost focus. While g_guest_frozen is
+ * process->Suspend); only the PC menu (pcmenu.c) holds the game now, not a lost focus. While g_guest_frozen is
  * set every guest thread stops at its next call of, or return from, an SDK function and waits here (the console's kernel stops the threads wherever they are; a thread inside a kernel call finishes it there too). */
 volatile LONG g_guest_frozen;
 void guest_freeze_wait(void) { while (g_guest_frozen) Sleep(5); }
-/* Session 8 (track V), WT_IMPORT_WATCH=<part of an import's name>: the calls of that one import are timed, and for every
+/* Session 8, WT_IMPORT_WATCH=<part of an import's name>: the calls of that one import are timed, and for every
  * frame in which they took more than 2 ms a line says how many there were, what they cost, the slowest one (with the text
  * its third argument points at when it is a printable string: the format of a formatting function) and how many different
  * return addresses called it. Off: one compare per import call. */
@@ -529,7 +529,7 @@ static void crash_signal(int sig, siginfo_t *si, void *uc) {
 #ifdef __APPLE__
         if (!g && i < 16) { Dl_info di; if (dladdr(pcs[i], &di) && di.dli_sname) printf("  host %p %s+0x%lx\n", pcs[i], di.dli_sname, (unsigned long)((uintptr_t)pcs[i] - (uintptr_t)di.dli_saddr)); else printf("  host %p\n", pcs[i]); }
 #else
-        if (!g && i < 16) printf("  host %p\n", pcs[i]);   /* addr2line -e witch-time-game / game.so */
+        if (!g && i < 16) printf("  host %p\n", pcs[i]);   /* addr2line -e cereza-game / libgame.so */
 #endif
     }
     report_and_exit(4);

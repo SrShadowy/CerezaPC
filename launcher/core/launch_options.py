@@ -6,6 +6,7 @@ import shlex
 import shutil
 from typing import Dict, List, Tuple
 
+from .i18n import DEFAULT_LANGUAGE
 from .logger import get_logger
 
 log = get_logger("LaunchOptions")
@@ -20,6 +21,7 @@ MANGOHUD_PRESETS = {
 VIDEO_DRIVERS = ["auto", "wayland", "x11"]
 
 _SECTION = "launch"
+_UI_SECTION = "interface"       # idioma do launcher (core/i18n.py)
 
 
 @dataclass
@@ -100,14 +102,26 @@ def _bool(value: str) -> bool:
     return value.strip().lower() in ("1", "true", "yes", "on")
 
 
+def _read_ini(config_dir: Path) -> configparser.ConfigParser:
+    """config/launcher.ini inteiro (vazio se o arquivo não existe)."""
+    parser = configparser.ConfigParser(interpolation=None)
+    path = config_dir / "launcher.ini"
+    if path.exists():
+        parser.read(path, encoding="utf-8")
+    return parser
+
+
+def _write_ini(config_dir: Path, parser: configparser.ConfigParser) -> None:
+    config_dir.mkdir(parents=True, exist_ok=True)
+    with open(config_dir / "launcher.ini", "w", encoding="utf-8") as fp:
+        parser.write(fp)
+
+
 def load_launch_options(config_dir: Path) -> LaunchOptions:
     """Lê config/launcher.ini; arquivo ausente devolve o padrão."""
     opts = LaunchOptions()
     path = config_dir / "launcher.ini"
-    if not path.exists():
-        return opts
-    parser = configparser.ConfigParser(interpolation=None)
-    parser.read(path, encoding="utf-8")
+    parser = _read_ini(config_dir)
     if _SECTION not in parser:
         return opts
     sec = parser[_SECTION]
@@ -126,8 +140,8 @@ def load_launch_options(config_dir: Path) -> LaunchOptions:
 
 
 def save_launch_options(config_dir: Path, opts: LaunchOptions) -> None:
-    """Grava config/launcher.ini (ignorado pelo git)."""
-    parser = configparser.ConfigParser(interpolation=None)
+    """Grava a seção [launch] do config/launcher.ini (ignorado pelo git), mantendo as outras seções."""
+    parser = _read_ini(config_dir)
     parser[_SECTION] = {
         "mangohud": str(opts.mangohud).lower(),
         "mangohud_preset": opts.mangohud_preset,
@@ -139,7 +153,20 @@ def save_launch_options(config_dir: Path, opts: LaunchOptions) -> None:
         "prefix": opts.prefix,
         "extra_env": "|".join(l.strip() for l in opts.extra_env.splitlines() if l.strip()),
     }
-    config_dir.mkdir(parents=True, exist_ok=True)
-    with open(config_dir / "launcher.ini", "w", encoding="utf-8") as fp:
-        parser.write(fp)
+    _write_ini(config_dir, parser)
     log.info(f"Opções de lançamento salvas em {config_dir / 'launcher.ini'}")
+
+
+def load_language(config_dir: Path) -> str:
+    """O idioma da interface gravado em [interface] language do launcher.ini; sem nada, inglês."""
+    return _read_ini(config_dir).get(_UI_SECTION, "language", fallback=DEFAULT_LANGUAGE).strip()
+
+
+def save_language(config_dir: Path, code: str) -> None:
+    """Grava o idioma da interface em [interface] language, mantendo as outras seções."""
+    parser = _read_ini(config_dir)
+    if _UI_SECTION not in parser:
+        parser[_UI_SECTION] = {}
+    parser[_UI_SECTION]["language"] = code
+    _write_ini(config_dir, parser)
+    log.info(f"Idioma da interface salvo: {code} ({config_dir / 'launcher.ini'})")

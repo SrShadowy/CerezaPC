@@ -1,0 +1,44 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_depth;
+layout(set = 0, binding = 1, rg16f) uniform writeonly image2D u_mv;
+layout(set = 0, binding = 2) uniform CamUBO {
+    mat4 inv_vp_curr;
+    mat4 vp_prev;
+    ivec2 size;
+    float max_mv;
+    int pad;
+} u_cam;
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= u_cam.size.x || gid.y >= u_cam.size.y) return;
+
+    vec2 fsize = vec2(u_cam.size);
+    vec2 uv = (vec2(gid) + 0.5) / fsize;
+    float d = texelFetch(u_depth, gid, 0).r;
+
+    vec4 ndc_curr = vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, d, 1.0);
+    vec4 world_h = u_cam.inv_vp_curr * ndc_curr;
+    if (abs(world_h.w) < 1e-6) {
+        imageStore(u_mv, gid, vec4(0.0));
+        return;
+    }
+    vec3 world = world_h.xyz / world_h.w;
+    vec4 clip_prev = u_cam.vp_prev * vec4(world, 1.0);
+    if (clip_prev.w <= 1e-5) {
+        imageStore(u_mv, gid, vec4(0.0));
+        return;
+    }
+
+    vec2 ndc_prev = clip_prev.xy / clip_prev.w;
+    vec2 uv_prev = vec2(ndc_prev.x * 0.5 + 0.5, 0.5 - ndc_prev.y * 0.5);
+    vec2 mv = (uv - uv_prev) * fsize;
+
+    float len = length(mv);
+    if (len > u_cam.max_mv) mv *= u_cam.max_mv / len;
+    if (any(isnan(mv)) || any(isinf(mv))) mv = vec2(0.0);
+
+    imageStore(u_mv, gid, vec4(mv, 0.0, 0.0));
+}

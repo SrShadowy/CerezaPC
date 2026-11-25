@@ -101,6 +101,9 @@ ImportFn cvk_pick_xfer(const char *name);
 void cvk_xfer_run(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const void *blob);
 void cvk_xfer_report(FILE *out);
 void cvk_draw_report(FILE *out);
+int cvk_drawtrace_on(void);                                                /* cvk_drawtrace.c: CVK_DRAW_TRACE=1 (RE aid) */
+void cvk_drawtrace(const Ctx *c, uint32_t count, uint32_t instances, uint64_t index_addr, uint32_t first);
+void cvk_drawtrace_report(FILE *out);
 
 /* cvk_exec.c: the pass, for cvk_draw.c */
 int cvk_pass_begin(VkCommandBuffer cmd, CvkPass *pass);                    /* 0: no target bound */

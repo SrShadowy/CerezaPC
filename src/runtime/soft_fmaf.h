@@ -1,9 +1,9 @@
-/* [witchtime] The lifted code's fmaf (neon.h F_MLA / F_MLS / F_RECPS / F_RSQRTS, the lifter's FMADD family), defined in the game
+/* The lifted code's fmaf (neon.h F_MLA / F_MLS / F_RECPS / F_RSQRTS, the lifter's FMADD family), defined in the game
  * library by game_shim.c so that those calls stay out of the C library: on a CPU without FMA3 (before Intel Haswell and
- * AMD Piledriver) the C library's fmaf is software, and the UCRT's took most of the game thread (issue 155: 6 fps on an
+ * AMD Piledriver) the C library's fmaf is software, and the UCRT's took most of the game thread (6 fps on an
  * Ivy Bridge). Only game_shim.c includes this: the lifted files do not, so nobody's game compiles again for it.
  *
- * Self-test (CI runs it, wtbuild.yml): clang -O1 -DSOFT_FMAF_TEST -x c runtime/soft_fmaf.h -o t && ./t */
+ * Self-test: clang -O1 -DSOFT_FMAF_TEST -x c runtime/soft_fmaf.h -o t && ./t */
 #ifndef WT_SOFT_FMAF_H
 #define WT_SOFT_FMAF_H
 #if defined(__x86_64__)

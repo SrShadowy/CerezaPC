@@ -41,6 +41,31 @@ int cvk_texels_copy(CvkTex *t, const NvnVkTexView *v, const int32_t *rg, uint8_t
     size_t in_row = row_stride > 0 ? (size_t)row_stride : (size_t)ex * (size_t)L->bpb;
     size_t in_img = img_stride > 0 ? (size_t)img_stride : in_row * (size_t)ey;
     uint8_t *tex = (uint8_t *)(uintptr_t)t->addr;
+    size_t packed_row = (size_t)wb * (size_t)L->bpb;
+    int whole_level = (ox == 0 && oy == 0 && ex == wb && ey == hb && in_row == packed_row &&
+                       (!L->linear || L->stride == packed_row));
+    if (whole_level && (!L->is3d || (oz == 0 && slices == L->lvl_d[lvl]))) {
+        int layer_loop = L->is3d ? 1 : slices;
+        int ok_layers = 0;
+        for (int s = 0; s < layer_loop; s++) {
+            int layer = L->is3d ? 0 : lay0 + oz + s;
+            if (layer >= L->layers) break;
+            size_t base = (size_t)layer * L->layer_stride + L->lvl_offset[lvl];
+            if (base + L->lvl_size[lvl] > t->size) break;
+            uint8_t *lin = data + (size_t)s * in_img;
+            if (to_texture) {
+                tex_swizzle_level(L, lvl, lin, tex + base);
+            } else {
+                tex_deswizzle_level(L, lvl, tex + base, lin);
+            }
+            ok_layers++;
+        }
+        if (ok_layers == layer_loop || lay0 + oz + ok_layers >= L->layers) {
+            if (to_texture) cvk_watch_mark(t->addr, t->size);
+            g_writes++;
+            return 1;
+        }
+    }
     for (int s = 0; s < slices; s++) {
         int z = L->is3d ? oz + s : 0;
         int layer = L->is3d ? 0 : lay0 + oz + s;

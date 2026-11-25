@@ -29,6 +29,8 @@ SOURCES=(
     "input.cpp"
     "render.cpp"
     "saves.cpp"
+    "model_lod.cpp"
+    "c_api.cpp"
 )
 
 OBJECTS=()

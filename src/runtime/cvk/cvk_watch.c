@@ -16,7 +16,7 @@
 uint32_t GetWriteWatch(uint32_t flags, void *base, size_t size, void **addrs, uint64_t *count, uint32_t *gran);
 #define CVK_WW_RESET 1u
 
-/* the guest range NVN memory lives in (the same bounds as the Eden bridge's mapping) */
+/* the guest range NVN memory lives in */
 #define CVK_WW_LO 0x7100000000ull
 #define CVK_WW_HI 0x7300000000ull
 #define CVK_WW_PAGE_SHIFT 12

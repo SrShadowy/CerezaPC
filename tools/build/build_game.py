@@ -136,7 +136,7 @@ def compile_host_file(src_path: Path, obj_path: Path):
     if src_path.parent.name == "cvk":                    # cvk: its headers are shared by every module
         for sub in src_path.parent.glob("*.h"):
             newest_mtime = max(newest_mtime, sub.stat().st_mtime)
-    embedded = {"cvk_post_src.c": "post", "cvk_astc.c": "comp"}   # cvk: shaders compiled in with #embed
+    embedded = {"cvk_post_src.c": "post", "cvk_astc.c": "comp", "cvk_fg_src.c": "fg"}   # cvk: shaders compiled in with #embed
     if src_path.parent.name == "cvk" and src_path.name in embedded:
         for sub in (src_path.parent / embedded[src_path.name]).glob("*"):
             newest_mtime = max(newest_mtime, sub.stat().st_mtime)
@@ -202,6 +202,7 @@ def ensure_video_sync_patch():
 
 def step_game_lib():
     ensure_video_sync_patch()
+    run_cmd(["bash", str(ROOT / "tools" / "build" / "build_sdk.sh")])     # the hooks call the mini-SDK (SDK/cereza_sdk_c.h)
     OBJ_GAME.mkdir(parents=True, exist_ok=True)
     sources = sorted(GEN.glob("c_*.c"))
     sources.append(GEN / "table.c")
@@ -231,7 +232,7 @@ def step_game_lib():
     print("Linking libgame.so...")
     t0 = time.time()
     objs = [str(o) for _, o in tasks]
-    link_cmd = [CLANG, "-shared", "-fPIC", "-o", str(game_so)] + objs + ["-lm"]
+    link_cmd = [CLANG, "-shared", "-fPIC", "-o", str(game_so)] + objs + [str(BUILD / "libcereza_sdk.a"), "-lstdc++", "-lm"]
     run_cmd(link_cmd)
     shutil.copy2(game_so, BUILD / "game.so")
     print(f"libgame.so linked in {time.time() - t0:.1f}s ({game_so.stat().st_size // 1024 // 1024} MB).")
@@ -239,10 +240,7 @@ def step_game_lib():
 
 def step_runtime():
     OBJ_HOST.mkdir(parents=True, exist_ok=True)
-    ignore = {
-        "game_shim.c", "game_shim_eh.c", "wt_tables.c", "wt_main.c",
-        "lprof.c", "prof15.c", "nvn_gl.c"
-    }
+    ignore = {"game_shim.c", "wt_tables.c"}         # compiled into the game library (step_game_lib)
     sources = [p for p in RUNTIME.glob("*.c") if p.name not in ignore]
     sources.extend(sorted((RUNTIME / "nvn_vk").glob("*.c")))
     sources.extend(sorted((RUNTIME / "cvk").glob("*.c")))      # cvk: the project's own engine (renderer = cereza)

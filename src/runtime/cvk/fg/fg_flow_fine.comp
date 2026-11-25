@@ -1,0 +1,80 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_prev;
+layout(set = 0, binding = 1) uniform sampler2D u_curr;
+layout(set = 0, binding = 2) uniform sampler2D u_mv_cam;
+layout(set = 0, binding = 3) uniform sampler2D u_coarse;
+layout(set = 0, binding = 4, rg16f) uniform writeonly image2D u_flow;
+
+layout(push_constant) uniform PC {
+    ivec2 full_size;
+    ivec2 coarse_size;
+    int has_cam_mv;
+    int pad;
+} pc;
+
+float patch_err(vec2 uv, vec2 v_pix, vec2 inv_full) {
+    vec2 h = 0.5 * v_pix * inv_full;
+    vec2 uv_p = uv - h;
+    vec2 uv_c = uv + h;
+    if (any(lessThan(uv_p, vec2(0.0))) || any(greaterThan(uv_p, vec2(1.0))) ||
+        any(lessThan(uv_c, vec2(0.0))) || any(greaterThan(uv_c, vec2(1.0)))) {
+        return 1e6;
+    }
+    float err = 0.0;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            vec2 off = vec2(float(dx), float(dy)) * inv_full;
+            vec3 a = textureLod(u_prev, uv_p + off, 0.0).rgb;
+            vec3 b = textureLod(u_curr, uv_c + off, 0.0).rgb;
+            vec3 d = abs(a - b);
+            err += d.r * 0.30 + d.g * 0.59 + d.b * 0.11;
+        }
+    }
+    return err;
+}
+
+void try_cand(vec2 uv, vec2 inv_full, vec2 cand, float bias, inout vec2 best_v, inout float best_e) {
+    if (dot(cand, cand) > 9216.0) return;
+    float e = patch_err(uv, cand, inv_full) - bias;
+    if (e < best_e) {
+        best_e = e;
+        best_v = cand;
+    }
+}
+
+void main() {
+    ivec2 gid = ivec2(gl_GlobalInvocationID.xy);
+    if (gid.x >= pc.full_size.x || gid.y >= pc.full_size.y) return;
+
+    vec2 inv_full = 1.0 / vec2(pc.full_size);
+    vec2 uv = (vec2(gid) + 0.5) * inv_full;
+    vec2 inv_coarse = 1.0 / vec2(pc.coarse_size);
+
+    vec2 best_v = vec2(0.0);
+    float best_e = patch_err(uv, best_v, inv_full) - 0.008;
+
+    if (pc.has_cam_mv != 0) {
+        vec2 cam0 = textureLod(u_mv_cam, uv, 0.0).rg;
+        try_cand(uv, inv_full, cam0, 0.004, best_v, best_e);
+        vec2 cam1 = textureLod(u_mv_cam, clamp(uv + 0.5 * cam0 * inv_full, vec2(0.0), vec2(1.0)), 0.0).rg;
+        try_cand(uv, inv_full, cam1, 0.004, best_v, best_e);
+    }
+
+    try_cand(uv, inv_full, textureLod(u_coarse, uv, 0.0).rg, 0.0, best_v, best_e);
+    try_cand(uv, inv_full, textureLod(u_coarse, uv + vec2(inv_coarse.x, 0.0), 0.0).rg, 0.0, best_v, best_e);
+    try_cand(uv, inv_full, textureLod(u_coarse, uv - vec2(inv_coarse.x, 0.0), 0.0).rg, 0.0, best_v, best_e);
+    try_cand(uv, inv_full, textureLod(u_coarse, uv + vec2(0.0, inv_coarse.y), 0.0).rg, 0.0, best_v, best_e);
+    try_cand(uv, inv_full, textureLod(u_coarse, uv - vec2(0.0, inv_coarse.y), 0.0).rg, 0.0, best_v, best_e);
+
+    const vec2 dirs[4] = vec2[4](vec2(1, 0), vec2(-1, 0), vec2(0, 1), vec2(0, -1));
+    float radii[2] = float[2](2.0, 0.75);
+    for (int r = 0; r < 2; r++) {
+        vec2 center = best_v;
+        for (int i = 0; i < 4; i++) {
+            try_cand(uv, inv_full, center + dirs[i] * radii[r], 0.0, best_v, best_e);
+        }
+    }
+    imageStore(u_flow, gid, vec4(best_v, 0.0, 0.0));
+}

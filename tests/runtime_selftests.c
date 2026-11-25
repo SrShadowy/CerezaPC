@@ -114,7 +114,7 @@ int nvn_sdk_selftest(Ctx *c) {
     return bad;
 }
 
-/* [CerezaPC / issue 22] astc_recompression = bc3 | bc7 keeps a decoded ASTC texture as compressed blocks. Those modes
+/* [CerezaPC / ] astc_recompression = bc3 | bc7 keeps a decoded ASTC texture as compressed blocks. Those modes
  * are only as good as the encoder behind them, and a wrong block size uploads the wrong number of bytes into the
  * image (blocky garbage over the whole texture). This runs the real encoders over a dark gradient (the case the title
  * screen's vignette exposes) and decodes the blocks back: BC3 and BC7 must each produce 16 bytes per 4x4 block and

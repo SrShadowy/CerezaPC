@@ -1,4 +1,4 @@
-/* [based on witchtime] PC settings menu: a panel drawn by the runtime over the game, for the keys of graphics.ini.
+/* PC settings menu: a panel drawn by the runtime over the game, for the keys of graphics.ini.
  *
  * Open: F1 on the keyboard, or Start + Select (Plus + Minus) on player 1's controller; seen at the game's own pad reads
  * (pcmenu_gate, nnhid.c), so nothing runs while it is closed but one key and one mask test per read. While it is open:
@@ -54,7 +54,7 @@ extern volatile LONG g_guest_frozen;
 extern volatile LONG g_display_close;                      /* display.c: the window is being closed (the game must run to exit) */
 __declspec(dllimport) extern volatile int game_cutscene_fps, game_model_lod;
 void nnhid_menu_read(uint64_t *buttons, int *lx, int *ly, int swap_ab);
-__declspec(dllimport) extern volatile int game_hud_centre;        /* [witchtime] game_shim_eh.c h_ui_element */
+__declspec(dllimport) extern volatile int game_hud_centre;        /* hooks_ui_aspect.c */
 int nnhid_menu_key(int vk);
 uint32_t nnhid_menu_pad(void);
 int nvn_front_post_pcmenu(void);                           /* nvn_gl.c: 0 = not the Vulkan renderer */
@@ -77,7 +77,7 @@ int nnpad_bind_set(int ch, const unsigned char *b);
 int options_control_type(int ch);
 
 /* A_PROMPTS, A_MENU_SWAP, A_LAYOUT: keys of controllers.ini. A_PAGE: a row that opens the Controls page; from A_CHAR on its rows */
-enum { A_LIVE, A_CUT, A_MODEL, A_VSYNC, A_WINDOW, A_SIZE, A_SCALE, A_RESTART, A_HUD, A_PROMPTS, A_MENU_SWAP, A_LAYOUT, A_PAGE, A_CHAR, A_PRESET, A_BIND };
+enum { A_LIVE, A_CUT, A_FPS, A_MODEL, A_VSYNC, A_WINDOW, A_SIZE, A_SCALE, A_RESTART, A_HUD, A_PROMPTS, A_MENU_SWAP, A_LAYOUT, A_PAGE, A_CHAR, A_PRESET, A_BIND };
 #define ROW_VALUES 16
 typedef struct {
     const char *key, *label, *help, *env, *dflt;           /* dflt: the reader's value when the key is not in the file */
@@ -93,6 +93,8 @@ static const Row k_rows[] = {
      {"1280x720", "1600x900", "1920x1080", "2560x1440", "3840x2160"}, {"1280 \xC3\x97 720", "1600 \xC3\x97 900", "1920 \xC3\x97 1080", "2560 \xC3\x97 1440", "3840 \xC3\x97 2160"}},
     {"vsync", "Vertical sync", "Auto: locked to a 60 / 120 / 240 Hz display, else the program's own 60 Hz clock. Off: no waiting, tearing allowed. On: the swapchain's FIFO.", "WT_VK_PRESENT", "auto", A_VSYNC, 0,
      {"auto", "display", "clock", "off", "on", "mailbox"}, {"Auto", "Display", "Clock", "Off", "On", "Mailbox"}},
+    {"fps", "Frame rate", "30: the game as made, as on the console. 60: smooth, by real time. 90 and 120 are experimental (some effects and countdowns can run faster) and apply at the next start.", "WT_CUTSCENE_FPS", "30", A_FPS, 0,
+     {"30", "60", "90", "120"}, {"30 fps (original)", "60 fps", "90 fps", "120 fps"}},
     {"cutscene_fps", "Cutscene frame rate", "The title, menus and cutscenes at 30 fps as on the console, or at 60 like gameplay. Movies keep their own rate.", "WT_CUTSCENE_FPS", "30", A_CUT, 0,
      {"30", "60"}, {"30 fps", "60 fps"}},
     {"frame_rate", "Frame rate (experimental)", "EXPERIMENTAL above 60: the game keeps real time, but some effects, input windows and countdowns may still run faster than at 60. Applies at the next start.", NULL, "60", A_RESTART, 0,
@@ -104,24 +106,26 @@ static const Row k_rows[] = {
      {"bilinear", "nearest", "bicubic", "zero_tangent", "bspline", "mitchell", "gaussian", "lanczos", "area", "fsr1"},
      {"Bilinear", "Nearest", "Bicubic", "Zero tangent", "B-spline", "Mitchell", "Gaussian", "Lanczos", "Area", "FSR 1"}},
     {"sharpness", "Sharpness", "Sharpens the picture with AMD's RCAS, when the Scaling filter is FSR 1. High values can show bright outlines and more noise.", "WT_SHARPNESS", "0", A_LIVE, 0,
-     {"0", "20", "40", "60", "80", "100"}, {"Off", "20 %", "40 %", "60 %", "80 %", "100 %"}},      /* [witchtime] issue 119 (nvn_vk_fsr.c fsr_run) */
+     {"0", "20", "40", "60", "80", "100"}, {"Off", "20 %", "40 %", "60 %", "80 %", "100 %"}},      /* (nvn_vk_fsr.c fsr_run) */
     {"antialiasing", "Anti-aliasing", "Smooths jagged edges at the game's resolution, before it is scaled. FXAA is fast and soft; SMAA 1x is sharper and costs a little more.", "WT_AA", "off", A_LIVE, 0,
      {"off", "fxaa", "smaa"}, {"Off", "FXAA", "SMAA 1x"}},
+    {"frame_generation", "Frame generation", "Experimental: a generated picture between two frames. Frame rate 30: 60 on screen. Frame rate 60: 120 on screen (from the next start; a 120 Hz display or adaptive sync). Needs Vertical sync On or Display; adds half a frame of delay.", NULL, "off", A_LIVE, 0,
+     {"off", "on"}, {"Off", "On"}},
+    {"info_overlay", "Info overlay", "A box over the game with the frame rate. Full adds the frame time, the resolution, the anti-aliasing and scaling filter in use, frame generation, sync and the GPU.", NULL, "off", A_LIVE, 0,
+     {"off", "fps", "full"}, {"Off", "FPS", "Full"}},
     {"model_lod", "Model detail", "Highest: models keep their finest detail at any distance and far ones stay drawn. Weaker GPUs may lose frame rate.", "WT_MODEL_LOD", "game", A_MODEL, 0,
      {"game", "highest"}, {"Game", "Highest"}},
     {"film_grain", "Film grain", "The game's moving noise over the picture. Off: a clean picture; the vignette stays.", NULL, "on", A_LIVE, 0,
      {"on", "off"}, {"On", "Off"}},
-    {"upscaler", "Upscaling", "Experimental: FSR 3.1, DLSS or FSR 4. Native AA smooths jagged edges, shimmer and fading objects over frames. Quality to Ultra Performance draw the scene smaller and upscale it (above 900p). DLAA, DLSS and FSR 4 need your own DLLs beside witch-time.exe (NVIDIA: nvngx_dlss.dll; AMD: amd_fidelityfx_loader_vk.dll and amd_fidelityfx_upscaler_vk.dll), else FSR 3.1 runs. Applies when this panel closes.", "WT_UPSCALER", "off", A_SCALE, 0,
+    {"upscaler", "Upscaling", "Experimental: FSR 3.1, DLSS or FSR 4. Native AA smooths jagged edges, shimmer and fading objects over frames. Quality to Ultra Performance draw the scene smaller and upscale it (above 900p). DLAA, DLSS and FSR 4 need your own DLLs beside cereza-game (NVIDIA: nvngx_dlss.dll; AMD: amd_fidelityfx_loader_vk.dll and amd_fidelityfx_upscaler_vk.dll), else FSR 3.1 runs. Applies when this panel closes.", "WT_UPSCALER", "off", A_SCALE, 0,
      {"off", "fsr3", "fsr3_quality", "fsr3_balanced", "fsr3_performance", "fsr3_ultra_performance", "dlaa", "dlss_quality", "dlss_balanced", "dlss_performance", "dlss_ultra_performance",
       "fsr4", "fsr4_quality", "fsr4_balanced", "fsr4_performance", "fsr4_ultra_performance"},
      {"Off", "FSR 3 Native AA", "FSR 3 Quality", "FSR 3 Balanced", "FSR 3 Performance", "FSR 3 Ultra Performance", "DLAA", "DLSS Quality", "DLSS Balanced", "DLSS Performance", "DLSS Ultra Performance",
-      "FSR 4 Native AA", "FSR 4 Quality", "FSR 4 Balanced", "FSR 4 Performance", "FSR 4 Ultra Performance"}},      /* [witchtime] issue 190: the DLSS values need an NVIDIA RTX GPU and the player's nvngx_dlss.dll; else FSR runs */
-    {"frame_generation", "Frame generation", "Experimental, Windows. A generated picture between every two frames: twice the frame rate on screen, about half a frame more delay. Needs Upscaling on, a 120 Hz display (or vsync off) and your own DLLs beside witch-time.exe (AMD: amd_fidelityfx_framegeneration_vk.dll; NVIDIA: nvngx_dlssg.dll).", "WT_FRAMEGEN", "off", A_LIVE, 0,
-     {"off", "on"}, {"Off", "On"}},      /* [witchtime] issue 119 (nvn_vk_fg.c) */
-    {"frame_generator", "Frame generation: type", "Whose frame generation makes the pictures. FSR: AMD's amd_fidelityfx_loader_vk.dll and amd_fidelityfx_framegeneration_vk.dll. DLSS: NVIDIA's nvngx_dlss.dll and nvngx_dlssg.dll (RTX 40 or newer). Copy them beside witch-time.exe.", NULL, "fsr", A_LIVE, 0,
+      "FSR 4 Native AA", "FSR 4 Quality", "FSR 4 Balanced", "FSR 4 Performance", "FSR 4 Ultra Performance"}},      /* the DLSS values need an NVIDIA RTX GPU and the player's nvngx_dlss.dll; else FSR runs */
+    {"frame_generator", "Frame generation: type", "Whose frame generation makes the pictures. FSR: AMD's amd_fidelityfx_loader_vk.dll and amd_fidelityfx_framegeneration_vk.dll. DLSS: NVIDIA's nvngx_dlss.dll and nvngx_dlssg.dll (RTX 40 or newer). Copy them beside cereza-game.", NULL, "fsr", A_LIVE, 0,
      {"fsr", "dlss"}, {"FSR", "DLSS"}},
     {"frame_generation_hud", "Frame generation: HUD", "On: the generator also gets each frame without the HUD, so health bars, the combo counter and prompts stay sharp on generated pictures. Off: the finished frame only (the HUD can smear). Try Off if the HUD flickers.", "WT_FG_HUD", "on", A_LIVE, 0,
-     {"on", "off"}, {"On", "Off"}},      /* [witchtime] issue 119 (nvn_vk_fg.c fg_draw) */
+     {"on", "off"}, {"On", "Off"}},      /* (nvn_vk_fg.c fg_draw) */
     {"hdr", "HDR", "Auto: HDR output while the desktop's HDR is on for this monitor. The scene's lights go above white, up to HDR peak; menus and the HUD stay at white.", NULL, "auto", A_LIVE, 0,
      {"auto", "off", "on"}, {"Auto", "Off", "On"}},
     {"hdr_paper_white", "HDR white", "How bright the game's white is with HDR on. Auto: the desktop's brightness of SDR programs.", NULL, "auto", A_LIVE, 0,
@@ -153,9 +157,10 @@ static const Row k_rows[] = {
 };
 #define NROW ((int)(sizeof k_rows / sizeof k_rows[0]))
 /* The pages, as a list at the left like the game's own Options screen. A row is on a page by its key; a row that is not
- * listed has no page and is not shown: what the engine (cvk) does not have yet (the FSR 3 / DLSS / FSR 4 upscalers, frame
- * generation, HDR, film grain) and what is Bayonetta 3's and does nothing in Cereza (button prompts and swap confirm repaint
- * and rewire that game's own atlas and variables; the Controls page rebinds its Bayonetta / Viola actions, hooks_input.c).
+ * listed has no page and is not shown: what the engine (cvk) does not have yet (the FSR 3 / DLSS / FSR 4 upscalers, HDR,
+ * film grain; frame generation is the engine's own, one Off / On row) and the two keys the Frame rate row sets together
+ * (cutscene_fps and frame_rate: in this game everything runs in the 30 fps mode, which only cutscene_fps = 60 leaves) and what does nothing in this game (button prompts, swap confirm and the Controls page's
+ * per-character rebinding).
  * // shortcut: add the key here when the game has the feature. The launcher's graphics tab lists
  * the same keys (launcher/core/options_schema.py; tools/qa/options_sync.py checks both). */
 enum { PG_NONE, PG_DISPLAY, PG_GRAPHICS, PG_INPUT, PG_COUNT };
@@ -164,9 +169,9 @@ static const char *const k_tab_help[PG_COUNT] = {"", "The window, vertical sync,
     "How the picture is scaled and smoothed. These apply at once; the internal resolution at the next start.",
     "How the face buttons of your pad map to the game's A, B, X and Y."};
 static const struct { const char *key; int page; } k_tabs[] = {
-    {"window", PG_DISPLAY}, {"size", PG_DISPLAY}, {"vsync", PG_DISPLAY}, {"cutscene_fps", PG_DISPLAY}, {"frame_rate", PG_DISPLAY},
+    {"window", PG_DISPLAY}, {"size", PG_DISPLAY}, {"vsync", PG_DISPLAY}, {"fps", PG_DISPLAY},
     {"aspect", PG_DISPLAY}, {"aspect_ratio", PG_DISPLAY}, {"hud_area", PG_DISPLAY},
-    {"resolution_scale", PG_GRAPHICS}, {"scaling_filter", PG_GRAPHICS}, {"sharpness", PG_GRAPHICS}, {"antialiasing", PG_GRAPHICS}, {"model_lod", PG_GRAPHICS},
+    {"resolution_scale", PG_GRAPHICS}, {"scaling_filter", PG_GRAPHICS}, {"sharpness", PG_GRAPHICS}, {"antialiasing", PG_GRAPHICS}, {"frame_generation", PG_GRAPHICS}, {"info_overlay", PG_GRAPHICS}, {"model_lod", PG_GRAPHICS},
     {"layout", PG_INPUT},
 };
 static int row_tab(int i) {
@@ -196,6 +201,14 @@ __attribute__((constructor)) static void pcmenu_env(void) {
 }
 static int row_on(int i) { return g_shown[i] && g_page == (k_rows[i].apply >= A_CHAR) && (g_page || row_tab(i) == g_tab); }
 static int row_count(int i) { if (k_rows[i].apply == A_BIND) return 16; int n = 0; while (n < ROW_VALUES && k_rows[i].val[n]) n++; return n; }
+static int fps_from_file(void) {                           /* the Frame rate row from its two keys: cutscene_fps leaves the 30 fps mode, frame_rate goes above 60 */
+    char c[16] = "30", f[16] = "60";
+    gfx_ini_get("cutscene_fps", c, sizeof c);
+    gfx_ini_get("frame_rate", f, sizeof f);
+    if (atoi(c) != 60) return 30;                          /* frame_rate does nothing in the 30 fps mode (measured: 30 fps with frame_rate = 120) */
+    int fr = atoi(f);
+    return fr > 60 ? (fr >= 105 ? 120 : 90) : 60;
+}
 static int find_val(int i, const char *v) {
     for (int k = 0; k < row_count(i); k++) {
         if (!_stricmp(k_rows[i].val[k], v)) return k;
@@ -246,8 +259,9 @@ static void menu_init(void) {                              /* the first opening:
     char v[64];
     for (int i = 0; i < NROW; i++) {
         const Row *r = &k_rows[i];
-        int have = r->apply == A_SIZE || r->apply == A_PROMPTS || r->apply == A_MENU_SWAP || r->apply >= A_LAYOUT || gfx_ini_get(r->key, v, sizeof v);
+        int have = r->apply == A_SIZE || r->apply == A_FPS || r->apply == A_PROMPTS || r->apply == A_MENU_SWAP || r->apply >= A_LAYOUT || gfx_ini_get(r->key, v, sizeof v);
         if (r->apply == A_SIZE) snprintf(v, sizeof v, "%dx%d", o->width, o->height);      /* WT_WINDOW included */
+        else if (r->apply == A_FPS) snprintf(v, sizeof v, "%d", fps_from_file());
         else if (r->apply == A_PROMPTS) snprintf(v, sizeof v, "%s", nnpad_prompts_setting());
         else if (r->apply == A_MENU_SWAP) snprintf(v, sizeof v, "%s", nnpad_menu_swap_setting());
         else if (r->apply == A_LAYOUT) snprintf(v, sizeof v, "%s", nnpad_layout_setting());
@@ -309,7 +323,7 @@ static int fonts_init(void) {
            stbtt_InitFont(&g_f_uib, k_font_uib, stbtt_GetFontOffsetForIndex(k_font_uib, 0));
 }
 /* Under g_lock, before anything is drawn. The fonts have their own test: the Options screen's rows (pcmenu_key_get) call
- * menu_init without them, and a hint drawn after that read a font that was never set up (issue #245). */
+ * menu_init without them, and a hint drawn after that read a font that was never set up. */
 static int draw_ready(void) {
     if (!g_f_ui.data && !fonts_init()) return 0;
     if (!g_inited) menu_init();
@@ -491,6 +505,7 @@ static const char *val_name(int i) {
 }
 static int row_restart(int i) {                            /* a value that is not the running one yet */
     if (g_cur[i] == g_start[i]) return 0;
+    if (k_rows[i].apply == A_FPS) return g_cur[i] >= 2 || g_start[i] >= 2;      /* 30 <-> 60 at once; 90 and 120 are read at the start */
     return k_rows[i].apply == A_RESTART || (k_rows[i].apply == A_SCALE && g_open) || ((k_rows[i].apply == A_WINDOW || k_rows[i].apply == A_SIZE) && g_nowin);
 }
 /* a button hint on the pale band: the button that acts as Pro button b (0 = A, 1 = B) on player 1's pad, drawn as the
@@ -862,7 +877,7 @@ static int hint_on(void) {
 static DWORD WINAPI hint_late_job(LPVOID arg) { (void)arg; Sleep(500); nvn_front_post_pcmenu(); return 0; }
 void pcmenu_hint(void) {                                   /* nnfs.c, a guest thread: the pause menu is opening */
     static int ms = -1, shown;
-    static char when[16] = "first";                        /* graphics.ini pause_hint: first (the first pause of each start), always, off (issue #42) */
+    static char when[16] = "first";                        /* graphics.ini pause_hint: first (the first pause of each start), always, off */
     if (ms < 0) {
         const char *e = getenv("WT_PCMENU_HINT");        /* seconds; 0 = never */
         ms = e ? atoi(e) * 1000 : 8000;
@@ -978,6 +993,7 @@ static void set_value(int i, int k) {                    /* value k of row i: wr
     if (g_lock_why[i] || k < 0 || k >= row_count(i) || k == g_cur[i]) return;
     int ok;
     if (r->apply == A_SIZE) { char w[16], h[16]; sscanf(r->val[k], "%15[0-9]x%15[0-9]", w, h); ok = gfx_option_set("width", w) && gfx_option_set("height", h); }
+    else if (r->apply == A_FPS) ok = gfx_option_set("cutscene_fps", k ? "60" : "30") && gfx_option_set("frame_rate", k >= 2 ? r->val[k] : "60");
     else if (r->apply == A_PROMPTS) { ok = nnpad_prompts_set(r->val[k]); g_fam = nnpad_button_prompts(); g_letter = nnpad_prompts_by_letter(); }      /* the hints and the bind names follow */
     else if (r->apply == A_MENU_SWAP) ok = nnpad_menu_swap_set(r->val[k]);
     else if (r->apply == A_LAYOUT) { ok = nnpad_layout_set(r->val[k]); g_letter = nnpad_prompts_by_letter(); }
@@ -997,6 +1013,7 @@ static void set_value(int i, int k) {                    /* value k of row i: wr
     g_cur[i] = k;
     switch (r->apply) {
     case A_CUT: game_cutscene_fps = atoi(r->val[k]) == 60 ? 60 : 30; break;
+    case A_FPS: game_cutscene_fps = k ? 60 : 30; break;
     case A_MODEL: game_model_lod = k + 1; break;
     case A_HUD: game_hud_centre = !strcmp(r->val[k], "16:9"); break;
     case A_VSYNC: display_vsync_apply(); add_work(2); break;

@@ -16,6 +16,8 @@ set(SDK_HEADERS
     gameplay/camera.hpp
     gameplay/input.hpp
     graphics/render.hpp
+    graphics/model_lod.hpp
+    cereza_sdk_c.h
     storage/saves.hpp
 )
 
@@ -30,6 +32,8 @@ set(SDK_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/sdk/input.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/sdk/render.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/sdk/saves.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/sdk/model_lod.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/sdk/c_api.cpp
 )
 
 add_library(cereza_sdk STATIC ${SDK_SOURCES} ${SDK_HEADERS})

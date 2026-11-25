@@ -178,7 +178,7 @@ static void fatal(Ctx *c, const char *fmt, ...) {
 
 /* ---------------------------------------------------------------- RTTI
  * [sdk] typeinfo objects: { vptr = <kind table> + 0x10, const char *name } ; __si_class_type_info adds { base } ;
- * __vmi_class_type_info adds { u32 flags, u32 base_count, { base, long offset_flags }[] } with offset = offset_flags >> 8,
+ * __vmi_class_type_info adds { u32 flags, u32 base_count, { base, long offset_flags }} with offset = offset_flags >> 8,
  * bit 0 = virtual (then the offset indexes the vtable), bit 1 = public. The kind is recognised by the vptr, so each
  * imported __cxxabiv1 table has its own address; their virtual functions are never called by the game. */
 static uint64_t g_vt_class[12], g_vt_si[12], g_vt_vmi[12], g_vt_fund[12], g_vt_ptr[12];
@@ -437,7 +437,7 @@ int eh_register_image(uint64_t base, uint64_t size, uint64_t hdr) {
     ReleaseSRWLockExclusive(&g_eh_image_lock);
     return slot >= 0;
 }
-/* Resume entries of main: only a game DLL lifted with resume entries exports game_eh_bind (game_shim_eh.c). */
+/* Resume entries of main: only a game DLL lifted with resume entries exports game_eh_bind. */
 typedef struct { uint64_t lp; void (*fn)(Ctx *, uint64_t); } MainResume;
 static const MainResume *g_main_resume;
 static int g_main_resume_n;

@@ -32,6 +32,11 @@ inline constexpr uint64_t TIME_ELAPSED_SECONDS_OFF        = 0x184ULL;
 inline constexpr uint64_t TIME_FRAME_COUNTER_OFF          = 0x18cULL;
 inline constexpr uint64_t TIME_MAIN_TICK_COUNT_OFF        = 0x1a0ULL;
 inline constexpr float    TIME_NOMINAL_FPS                = 60.0f;
+inline constexpr uint64_t TIME_STATE_FLAGS_OFFSET         = 0x1db5260ULL;   // u32; bit 23 = the game's 30 fps mode
+inline constexpr uint32_t TIME_STATE_FLAG_30FPS           = 1u << 23;
+inline constexpr float    TIME_STEP_MIN                   = 0.0625f;
+inline constexpr float    TIME_STEP_MAX                   = 2.0f;
+inline constexpr float    TIME_STEP_30FPS_THRESHOLD       = 1.5f;
 
 inline constexpr uint64_t CEREZA_CONTROLLER_STR_OFFSET  = 0x19bb832ULL;
 inline constexpr uint64_t CEREZA_INIT_FN_OFFSET         = 0x0ad2894ULL;
@@ -51,6 +56,16 @@ inline constexpr uint64_t NVN_SHADER_VALIDATE_FN_OFFSET = 0x155ed98ULL;
 inline constexpr uint64_t RENDERER_BOOTSTRAP_FN_OFFSET  = 0x0ffb430ULL;
 inline constexpr uint64_t PIPELINE_SETUP_FN_OFFSET      = 0x10450e0ULL;
 inline constexpr uint64_t WORKER_DISPATCH_FN_OFFSET     = 0x153f890ULL;
+
+// LOD de modelos (docs/re_notes.md, "LOD de modelos"; symbols.toml [sdk.graphics])
+inline constexpr uint64_t MAIN_TEXT_SIZE                = 0x1583f70ULL;
+inline constexpr uint64_t MODEL_LOD_SELECTOR_FN_OFFSET  = 0x142c8d8ULL;   // the selector (w6 = forced level)
+inline constexpr uint64_t MODEL_MANAGER_PTR_OFFSET      = 0x50be1a0ULL;   // .bss: the model manager
+inline constexpr uint64_t MODEL_MANAGER_FORCED_LOD_OFF  = 0x350ULL;       // i32, -1 = by distance (reset every frame)
+// The selector's first 8 instructions, unique in .text (symbols.toml model_lod_selector_sig, read by the lifter)
+inline constexpr uint32_t MODEL_LOD_SELECTOR_SIG[8] = {
+    0x6DB92BEBu, 0x6D0123E9u, 0xF9001BF9u, 0xA9027BFDu, 0x910083FDu, 0xA9045FF8u, 0xA90557F6u, 0xA9064FF4u,
+};
 
 inline constexpr uint64_t SAVE_GAMEDATA_STR_OFFSET      = 0x19bdedfULL;
 inline constexpr uint64_t SAVE_SLOTDATA_STR_OFFSET      = 0x19e4c4eULL;

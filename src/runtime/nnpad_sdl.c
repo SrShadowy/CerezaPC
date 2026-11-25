@@ -39,8 +39,8 @@ typedef struct {
     int mouse_cam, mouse_inv;           /* [Recomps#1] [keyboard] mouse_camera (default on), mouse_invert_y */
     float mouse_sens;                   /* [Recomps#1] [keyboard] mouse_sensitivity (default 1.0) */
     int prompts;                        /* [Recomps#1] [general] button_prompts: 0 auto, 1 switch, 2 playstation, 3 xbox */
-    int menu_swap;                      /* [witchtime] [general] swap_confirm */
-    unsigned char bind[2][16];          /* [witchtime] [general] bind_bayonetta, bind_viola: the layout (rebind.h) */
+    int menu_swap;                      /* [general] swap_confirm */
+    unsigned char bind[2][16];          /* [general] bind_bayonetta, bind_viola: the layout (rebind.h) */
     int bind_on[2];                     /* 0 = game: the game's own control type */
     int input;                          /* [Recomps#1] [general] input: 0 both, 1 keyboard (pads unused), 2 controller (keyboard and mouse unused) */
 } Cfg;
@@ -50,7 +50,7 @@ typedef struct {
     int slot, wireless, dropped, nbtn, naxes, nhats, gtype, has_accel, has_gyro, virt;
     char guid[40], name[80];
     Uint16 rl, rh; ULONGLONG rsent;
-    int armed;                          /* [witchtime] stick axes (bit i = LX LY RX RY) of an unmapped joystick seen near the centre */
+    int armed;                          /* stick axes (bit i = LX LY RX RY) of an unmapped joystick seen near the centre */
 } Dev;
 
 static const char *const g_pro[16] = {"A", "B", "X", "Y", "STICK_L", "STICK_R", "L", "R", "ZL", "ZR", "PLUS", "MINUS", "LEFT", "UP", "RIGHT", "DOWN"};
@@ -60,9 +60,7 @@ static const char *const g_gpax[6] = {"leftx", "lefty", "rightx", "righty", "lef
 static const char *const g_stk[4] = {"LX", "LY", "RX", "RY"};
 static const char *const g_kbn[KB_N] = {"A", "B", "X", "Y", "STICK_L", "STICK_R", "L", "R", "ZL", "ZR", "PLUS", "MINUS", "LEFT", "UP", "RIGHT", "DOWN",
     "LSTICK_LEFT", "LSTICK_UP", "LSTICK_RIGHT", "LSTICK_DOWN", "RSTICK_LEFT", "RSTICK_UP", "RSTICK_RIGHT", "RSTICK_DOWN", "WALK"};
-/* [witchtime] the default layout for Bayonetta 3, by the game's own controller page (Options, Controller, Type A): X punch,
- * A kick / confirm, B jump / back, Y shoot, ZL Demon Slave, L weapon switch, ZR dodge, R stance change, right stick press
- * camera / lock-on, left stick press waypoint, D-pad left / up / right Demon Select, down taunt, Minus subscreen, Plus pause.
+/* the default keyboard layout:
  * X = left mouse, A = right mouse or Enter, B = Space or Backspace, Y = E, ZL = Q or mouse 4, L = R, ZR = left Shift, R = F,
  * STICK_R = middle mouse or V, STICK_L = C, D-pad = the arrows or 1 2 3 (demons) and T (taunt), Minus = Tab, Plus = Esc,
  * left stick = W A S D (walk: left Ctrl), right stick = I J K L and the mouse */
@@ -188,39 +186,30 @@ static const char *const g_default_ini =
 "player1 = auto\r\nplayer2 = auto\r\nplayer3 = auto\r\nplayer4 = auto\r\nplayer5 = auto\r\nplayer6 = auto\r\nplayer7 = auto\r\nplayer8 = auto\r\n"
 "\r\n"
 "[keyboard]\r\n"
-"; auto = player 1, together with player 1's pad (Bayonetta 3 is a one-player game: it reads only player 1); 1..8 = that\r\n"
+"; auto = player 1, together with player 1's pad (the game is played by one player: it reads only player 1); 1..8 = that\r\n"
 "; player (merged with the pad of that player); none = no keyboard.\r\n"
 "; The environment variable WT_KEYBOARD_PLAYER (0 = none, 1..8) overrides this line. The keyboard counts only while the game window has the focus.\r\n"
 "player = auto\r\n"
 "; Keys: a letter or digit, LEFT UP RIGHT DOWN ENTER BACKSPACE SPACE TAB ESC SHIFT CTRL ALT LSHIFT RSHIFT LCTRL RCTRL LALT RALT F1..F12,\r\n"
 "; NUM0..NUM9, MOUSE1..MOUSE5 (left, right, middle, back, forward), or 0x<virtual key code>; none = unbound. Two keys for one\r\n"
 "; button: separated by a comma (A = MOUSE2, ENTER). Pad and keyboard work at the same time (no switch needed). The Pro buttons\r\n"
-"; as Bayonetta 3 uses them (the game's Options, Controller page, Type A; another Type there changes them on top of these):\r\n"
+"; of the Switch Pro Controller, with their default keys:\r\n"
 "X = MOUSE1\r\n"
-"; punch\r\n"
 "A = MOUSE2, ENTER\r\n"
-"; kick; confirm in menus\r\n"
+"; confirm in menus\r\n"
 "B = SPACE, BACKSPACE\r\n"
-"; jump; back in menus\r\n"
+"; back in menus\r\n"
 "Y = E\r\n"
-"; shoot (hold)\r\n"
 "ZR = LSHIFT\r\n"
-"; dodge\r\n"
 "ZL = Q, MOUSE4\r\n"
-"; Demon Slave (hold, with the attack keys)\r\n"
 "L = R\r\n"
-"; weapon switch\r\n"
 "R = F\r\n"
-"; stance change\r\n"
 "STICK_R = MOUSE3, V\r\n"
-"; camera / lock-on\r\n"
 "STICK_L = C\r\n"
-"; waypoint\r\n"
 "PLUS = ESC\r\n"
 "; pause (also lets the mouse go)\r\n"
 "MINUS = TAB\r\n"
-"; subscreen\r\n"
-"; D-pad: left / up / right = Demon Select, down = taunt; moves in menus\r\n"
+"; D-pad: moves in menus\r\n"
 "LEFT = LEFT, 1\r\nUP = UP, 2\r\nRIGHT = RIGHT, 3\r\nDOWN = DOWN, T\r\n"
 "; Left stick (moving; the menus too). A diagonal is as long as a straight push; WALK held = 0.4 of the travel (walking).\r\n"
 "LSTICK_LEFT = A\r\nLSTICK_UP = W\r\nLSTICK_RIGHT = D\r\nLSTICK_DOWN = S\r\nWALK = LCTRL\r\n"
@@ -269,7 +258,7 @@ static int parse_vk1(const char *t) {
     if (b[1] == 0) { char ch = b[0]; if (ch >= 'a' && ch <= 'z') ch -= 32; return ch; }
     if (!_stricmp(b, "LEFT")) return VK_LEFT; if (!_stricmp(b, "UP")) return VK_UP;
     if (!_stricmp(b, "RIGHT")) return VK_RIGHT; if (!_stricmp(b, "DOWN")) return VK_DOWN;
-    if (!_stricmp(b, "ENTER") || !_stricmp(b, "RETURN")) return VK_RETURN; if (!_stricmp(b, "BACKSPACE")) return VK_BACK;      /* [witchtime] RETURN, ESCAPE: SDL's names */
+    if (!_stricmp(b, "ENTER") || !_stricmp(b, "RETURN")) return VK_RETURN; if (!_stricmp(b, "BACKSPACE")) return VK_BACK;      /* RETURN, ESCAPE: SDL's names */
     if (!_stricmp(b, "SPACE")) return VK_SPACE; if (!_stricmp(b, "TAB")) return VK_TAB; if (!_stricmp(b, "ESC") || !_stricmp(b, "ESCAPE")) return VK_ESCAPE;
     if (!_stricmp(b, "SHIFT")) return VK_SHIFT; if (!_stricmp(b, "CTRL")) return VK_CONTROL; if (!_stricmp(b, "ALT")) return VK_MENU;
     /* [Recomps#1] the mouse buttons and the left / right modifier keys */
@@ -415,7 +404,7 @@ static void cfg_path(char *out) {
     if (e && e[0]) { snprintf(out, MAX_PATH, "%s", e); return; }
     char exe[MAX_PATH], tmp[MAX_PATH];
     GetModuleFileNameA(NULL, exe, MAX_PATH);
-    char *s = strrchr(exe, '\\'), *s2 = strrchr(exe, '/');      /* [witchtime] '/' on Linux too, as gfx_options.c opt_path */
+    char *s = strrchr(exe, '\\'), *s2 = strrchr(exe, '/');      /* '/' on Linux too, as gfx_options.c opt_path */
     if (s2 > s) s = s2;
     if (s) *s = 0;
     snprintf(tmp, sizeof tmp, "%s\\..\\config\\controllers.ini", exe);
@@ -442,7 +431,7 @@ static void cfg_load(int first) {                 /* lock held */
     if (text) { cfg_parse(&n, text); free(text); }
     strcpy(n.path, g_cfg.path);
     n.mtime = mt;
-    for (int i = 0; i < KB_N; i++) for (int j = i + 1; j < KB_N; j++) for (int k = 0; k < 4; k++) {     /* [witchtime] a key that does two things */
+    for (int i = 0; i < KB_N; i++) for (int j = i + 1; j < KB_N; j++) for (int k = 0; k < 4; k++) {     /* a key that does two things */
         int x = n.kb_vk[i] >> (k & 1) * 8 & 0xff;
         if (x && x == (n.kb_vk[j] >> (k >> 1) * 8 & 0xff)) say("nn::pad: [keyboard] key 0x%02x is bound to both %s and %s\n", x, g_kbn[i], g_kbn[j]);
     }
@@ -697,7 +686,7 @@ static void dev_state(Dev *d, NnPadState *o) {            /* lock held */
     for (int i = 0; i < 4; i++) {
         Src s;
         v[i] = stick_src(d, i, &s) ? src_val(d, s) : 0;
-        /* [witchtime] an unmapped joystick's axis drives a stick only once it has been near the centre: a mouse receiver that
+        /* an unmapped joystick's axis drives a stick only once it has been near the centre: a mouse receiver that
          * presents itself as a joystick (a Swiftpoint Z3: five axes resting at -32768) otherwise held both sticks pushed */
         if (!d->gp) { if (fabsf(v[i]) < 0.25f) d->armed |= 1 << i; if (!(d->armed >> i & 1)) v[i] = 0; }
         if (i & 1) v[i] = -v[i];                             /* SDL: down is positive; the Npad: up is positive */
@@ -793,7 +782,7 @@ int nnpad_mouse_cfg(float *sens, int *invert) {      /* [Recomps#1] mouse_camera
 /* [Recomps#1] button_prompts of [general] -> 1 switch, 2 playstation, 3 xbox, 4 keyboard. auto: the keyboard when it was used
  * last, else the SDL gamepad type of player 1's pad (else of the first pad) at the moment of the call, the keyboard without
  * one. prompts.c asks all the time; nnfs.c once, when it sets up the RomFS mods at the first file access. Scripted runs (WT_SEQ) and the XInput backend never read pads, so auto means switch there. */
-/* [witchtime] the PC settings panel (pcmenu.c): [general] button_prompts, as written in the file; a set keeps every other line
+/* the PC settings panel (pcmenu.c): [general] button_prompts, as written in the file; a set keeps every other line
  * and counts at once. 0 = not written. */
 const char *nnpad_prompts_setting(void) {
     lock(); if (!g_cfg.path[0]) cfg_load(1); const char *s = g_prompts_name[g_cfg.prompts]; unlock();
@@ -830,7 +819,7 @@ int nnpad_prompts_set(const char *val) {
     unlock();
     return ok;
 }
-/* [witchtime] swap_confirm, the same way */
+/* swap_confirm, the same way */
 const char *nnpad_menu_swap_setting(void) {
     lock(); if (!g_cfg.path[0]) cfg_load(1); const char *s = g_cfg.menu_swap ? "on" : "off"; unlock();
     return s;
@@ -842,7 +831,7 @@ int nnpad_menu_swap_set(const char *val) {
     unlock();
     return ok;
 }
-/* [witchtime] layout (face buttons), the same way */
+/* layout (face buttons), the same way */
 const char *nnpad_layout_setting(void) {
     lock(); if (!g_cfg.path[0]) cfg_load(1); int l = g_cfg.def.layout; unlock();
     return l == 1 ? "labels" : l == 2 ? "auto" : "positional";
@@ -854,7 +843,7 @@ int nnpad_layout_set(const char *val) {
     unlock();
     return ok;
 }
-/* [witchtime] the layouts (rebind.h). ch: 0 Bayonetta, 1 Viola. get: 1 and the layout, 0 = the game's control type. set: NULL = that */
+/* the layouts (rebind.h). ch: 0 Bayonetta, 1 Viola. get: 1 and the layout, 0 = the game's control type. set: NULL = that */
 int nnpad_bind_get(int ch, unsigned char *out) {
     lock(); if (!g_cfg.path[0]) cfg_load(1);
     int on = g_cfg.bind_on[ch];
@@ -1248,7 +1237,7 @@ int nnpad_selftest(const NnHidHooks *h) {
     }
     h->vibrate(0, 0, 0);
 
-    /* ---- [witchtime] keyboard + mouse on player 1, merged with its pad; bindings from the default file, then rebound */
+    /* ---- keyboard + mouse on player 1, merged with its pad; bindings from the default file, then rebound */
     {
         int ok = 1;
         vj_clear(js[0], SDL_GAMEPAD_BUTTON_COUNT, 6); settle();
@@ -1415,7 +1404,7 @@ int nnpad_selftest(const NnHidHooks *h) {
         fj = SDL_OpenJoystick(fill);                         /* fills the last free slot: 8 pads */
         rid = vj_make(10, 0x400, 0, 0);
         rj = SDL_OpenJoystick(rid);
-        for (int a = 0; a < 6; a++) SDL_SetJoystickVirtualAxis(rj, a, -32768);      /* [witchtime] axes resting at one end, as a mouse receiver's */
+        for (int a = 0; a < 6; a++) SDL_SetJoystickVirtualAxis(rj, a, -32768);      /* axes resting at one end, as a mouse receiver's */
         settle();
         check(rid != 0 && !SDL_IsGamepad(rid), "a virtual joystick of unknown type has NO gamepad mapping");
         for (int i = 0; i < 8; i++) { lock(); Dev *d = dev_of(i); if (d && !d->gp) raw_has = 1; unlock(); }

@@ -57,7 +57,7 @@ while IFS= read -r file; do
 done < <(find "${ROOT_DIR}/src/sdk" -type f -name "*.cpp")
 
 # 3. Verifica orquestradores e contratos de runtime
-ORCHESTRATORS=("src/runtime/boot.c" "src/runtime/game_shim.c" "src/runtime/game_shim_eh.c" "src/runtime/nnfs.c" "src/runtime/nvn_sdk.c" "src/runtime/nnhid.c" "src/runtime/nnmovie_mf.c" "src/runtime/display.c" "src/runtime/nvn_vk/nvn_vk_bridge.c")
+ORCHESTRATORS=("src/runtime/boot.c" "src/runtime/game_shim.c" "src/runtime/nnfs.c" "src/runtime/nvn_sdk.c" "src/runtime/nnhid.c" "src/runtime/nnmovie_mf.c" "src/runtime/display.c" "src/runtime/nvn_vk/nvn_vk_bridge.c")
 for rel_path in "${ORCHESTRATORS[@]}"; do
     target_file="${ROOT_DIR}/${rel_path}"
     if [[ -f "${target_file}" ]]; then

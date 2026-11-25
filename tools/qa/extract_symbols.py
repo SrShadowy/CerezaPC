@@ -14,6 +14,11 @@ OUT_TOML = ROOT_DIR / "SDK" / "symbols.toml"
 MAIN_BASE = 0x7100000000
 TEXT_OFFSET = 0x1000
 
+# O seletor de LOD de modelos (docs/re_notes.md, "LOD de modelos"): as 8 primeiras instruções, únicas no .text.
+# Escrita em symbols.toml (model_lod_selector_sig), de onde o lifter (recomp_eh.py) a lê; src/sdk/offsets.hpp a espelha.
+MODEL_LOD_SELECTOR_SIG = "eb2bb96de923016df91b00f9fd7b02a9fd830091f85f04a9f65705a9f44f06a9"
+MODEL_MANAGER_FORCED_LOD_OFF = 0x350
+
 
 def u32_at(data, off):
     return struct.unpack_from("<I", data, off)[0]
@@ -134,6 +139,41 @@ def extract_symbols(elf_path: Path) -> dict:
             elif val >= 0x1D66810 and tick_freq_addr == 0:
                 tick_freq_addr = val
 
+    # Estado do modo 30 fps (bit 23): lido logo após a chamada do frame clock (ldr w, [página do TimeManager] + movz 0x5000)
+    state_flags_addr = 0
+    for caller_pc in find_bl_callers(frame_clock_update_fn) if frame_clock_update_fn else []:
+        for pc in range(caller_pc + 4, min(len(text_data) - 8, caller_pc + 0x34), 4):
+            w0, w1 = struct.unpack_from("<II", text_data, pc)
+            if (w0 & 0xFFC00000) == 0xB9400000 and (w1 & 0xFFFFFFE0) == 0x52AA0000 and time_manager_obj:
+                state_flags_addr = (time_manager_obj & ~0xFFF) + ((w0 >> 10) & 0xFFF) * 4
+                break
+        if state_flags_addr:
+            break
+
+    # LOD de modelos: o seletor pela assinatura; o gerente de modelos pelo reset do laço principal a cada quadro
+    # (adrp + ldr xN, [global]; mov wT, #-1; str wT, [xN, #0x350])
+    sig = bytes.fromhex(MODEL_LOD_SELECTOR_SIG)
+    model_lod_selector_fn = text_data.find(sig)
+    if model_lod_selector_fn < 0 or model_lod_selector_fn % 4 or text_data.find(sig, model_lod_selector_fn + 1) >= 0:
+        model_lod_selector_fn = 0
+    model_manager_ptr = 0
+    str_imm = (MODEL_MANAGER_FORCED_LOD_OFF >> 2) << 10
+    for pc in range(8, len(text_data) - 4, 4):
+        ins = struct.unpack_from("<I", text_data, pc)[0]
+        if (ins & 0xFFFFFC00) != (0xB9000000 | str_imm):
+            continue
+        rt, rn = ins & 0x1F, (ins >> 5) & 0x1F
+        if struct.unpack_from("<I", text_data, pc - 4)[0] != (0x12800000 | rt):
+            continue
+        for back in range(pc - 8, max(0, pc - 0x18), -4):
+            val = decode_adrp_pair(back)
+            ldr = struct.unpack_from("<I", text_data, back + 4)[0]
+            if val and val >= 0x1D66810 and (ldr & 0xFFC00000) == 0xF9400000 and (ldr & 0x1F) == rn:
+                model_manager_ptr = val
+                break
+        if model_manager_ptr:
+            break
+
     return {
         "metadata": {
             "sha256": sha256,
@@ -158,6 +198,7 @@ def extract_symbols(elf_path: Path) -> dict:
             "measured_ms_addr": f"0x{(time_manager_obj + 0x120) if time_manager_obj else 0:x}",
             "clock_override_addr": f"0x{clock_override_addr:x}",
             "tick_freq_addr": f"0x{tick_freq_addr:x}",
+            "state_flags_addr": f"0x{state_flags_addr:x}",
         },
         "gameplay": {
             "cereza_controller_str": f"0x{cereza_ctrl_va:x}",
@@ -169,6 +210,10 @@ def extract_symbols(elf_path: Path) -> dict:
         "graphics": {
             "graphic_mode_str": f"0x{graphic_mode_va:x}",
             "graphic_config_fn": f"0x{find_xrefs(graphic_mode_va)[0]:x}" if find_xrefs(graphic_mode_va) else "0x0",
+            "model_lod_selector_fn": f"0x{model_lod_selector_fn:x}",
+            "model_lod_selector_sig": MODEL_LOD_SELECTOR_SIG,
+            "model_manager_ptr": f"0x{model_manager_ptr:x}",
+            "model_manager_forced_lod_off": f"0x{MODEL_MANAGER_FORCED_LOD_OFF:x}",
         },
         "storage": {
             "save_gamedata_str": f"0x{save_gamedata_va:x}",
@@ -206,6 +251,7 @@ def write_toml(symbols: dict, out_path: Path):
         f'measured_ms_addr = {symbols["time"]["measured_ms_addr"]}',
         f'clock_override_addr = {symbols["time"]["clock_override_addr"]}',
         f'tick_freq_addr = {symbols["time"]["tick_freq_addr"]}',
+        f'state_flags_addr = {symbols["time"]["state_flags_addr"]}',
         "",
         "[sdk.gameplay]",
         f'cereza_controller_str = {symbols["gameplay"]["cereza_controller_str"]}',
@@ -217,6 +263,10 @@ def write_toml(symbols: dict, out_path: Path):
         "[sdk.graphics]",
         f'graphic_mode_str = {symbols["graphics"]["graphic_mode_str"]}',
         f'graphic_config_fn = {symbols["graphics"]["graphic_config_fn"]}',
+        f'model_lod_selector_fn = {symbols["graphics"]["model_lod_selector_fn"]}',
+        f'model_lod_selector_sig = "{symbols["graphics"]["model_lod_selector_sig"]}"',
+        f'model_manager_ptr = {symbols["graphics"]["model_manager_ptr"]}',
+        f'model_manager_forced_lod_off = {symbols["graphics"]["model_manager_forced_lod_off"]}',
         "nvn_device_init_fn = 0x15555e4",
         "nvn_program_init_fn = 0x155ea9c",
         "nvn_shader_validate_fn = 0x155ed98",

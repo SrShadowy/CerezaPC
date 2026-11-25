@@ -23,7 +23,7 @@ int main() {
     std::cout << "===================================================================\n\n";
 
     // 1. Verificações Estáticas de ABI (Alinhamentos e Tamanhos)
-    std::cout << "[1/10] Verificando ABI, Alinhamentos e Limites de Memória...\n";
+    std::cout << "[1/11] Verificando ABI, Alinhamentos e Limites de Memória...\n";
     static_assert(alignof(cereza::Vec2) == 8,  "Vec2 deve ter alinhamento de 8 bytes");
     static_assert(alignof(cereza::Vec3) == 16, "Vec3 deve ter alinhamento de 16 bytes");
     static_assert(alignof(cereza::Vec4) == 16, "Vec4 deve ter alinhamento de 16 bytes");
@@ -42,7 +42,7 @@ int main() {
     std::cout << "  ✅ Structs POD puras com alinhamento SIMD e GuestTimeSnapshot validadas via static_assert.\n";
 
     // 2. Teste Empírico de Funções Livres de Vetores e Matrizes
-    std::cout << "[2/10] Testando Funções Livres Algébricas (namespace cereza::sdk)...\n";
+    std::cout << "[2/11] Testando Funções Livres Algébricas (namespace cereza::sdk)...\n";
     cereza::Vec3 v1{3.0f, 4.0f, 0.0f, 0.0f};
     assert(cereza::sdk::vec3_length_sq(v1) == 25.0f);
     assert(cereza::sdk::vec3_length(v1) == 5.0f);
@@ -67,7 +67,7 @@ int main() {
     std::cout << "  ✅ Funções livres de vetores e matrizes validadas com sucesso.\n";
 
     // 3. Teste Empírico de Memória Guest Encapsulada
-    std::cout << "[3/10] Testando Resolução e Validação de Endereçamento Guest...\n";
+    std::cout << "[3/11] Testando Resolução e Validação de Endereçamento Guest...\n";
     cereza::sdk::set_guest_memory_base(s_simulated_guest_memory);
     assert(cereza::sdk::is_guest_memory_ready());
 
@@ -85,7 +85,7 @@ int main() {
     std::cout << "  ✅ Memória guest encapsulada e leitura segura validadas.\n";
 
     // 4. Teste Empírico de Time-Step e Framerate
-    std::cout << "[4/10] Testando Módulo de Tempo e Desacoplamento de Framerate...\n";
+    std::cout << "[4/11] Testando Módulo de Tempo e Desacoplamento de Framerate...\n";
     assert(cereza::sdk::get_target_fps(cereza::DrawFrameRateType::FPS_30) == 30.0f);
     assert(cereza::sdk::get_target_fps(cereza::DrawFrameRateType::FPS_60) == 60.0f);
     assert(cereza::sdk::get_target_fps(cereza::DrawFrameRateType::FPS_120) == 120.0f);
@@ -179,7 +179,7 @@ int main() {
     std::cout << "  ✅ TimeState, FrameClock vivo e leitura empírica de delta-time validados.\n";
 
     // 5. Teste Empírico da Entidade e Estados da Cereza
-    std::cout << "[5/10] Testando Entidade e Estados da Cereza...\n";
+    std::cout << "[5/11] Testando Entidade e Estados da Cereza...\n";
     cereza::CerezaEntity c_entity{};
     assert(!cereza::sdk::cereza_is_holding_cheshire(c_entity));
     assert(cereza::sdk::cereza_can_cast_magic(c_entity, 25.0f));
@@ -198,7 +198,7 @@ int main() {
     std::cout << "  ✅ Lógica da protagonista Cereza validada com integridade.\n";
 
     // 6. Teste Empírico da Entidade Cheshire e Formas Elementais
-    std::cout << "[6/10] Testando Entidade do Cheshire e Modos de Combate...\n";
+    std::cout << "[6/11] Testando Entidade do Cheshire e Modos de Combate...\n";
     cereza::CheshireEntity ch_entity{};
     assert(!cereza::sdk::cheshire_is_demon_active(ch_entity));
 
@@ -214,7 +214,7 @@ int main() {
     std::cout << "  ✅ Estados e mecânicas demoníacas do Cheshire validados.\n";
 
     // 7. Teste Empírico de Projeção da Câmera Isométrica 2.5D
-    std::cout << "[7/10] Testando Câmera Isométrica e Projeção Angular...\n";
+    std::cout << "[7/11] Testando Câmera Isométrica e Projeção Angular...\n";
     cereza::CameraParameters cam{};
     cam.target_position = cereza::Vec3{10.0f, 0.0f, 10.0f, 0.0f};
     cereza::Vec3 eye = cereza::sdk::camera_calculate_eye_position(cam);
@@ -227,7 +227,7 @@ int main() {
     std::cout << "  ✅ Posicionamento trigonométrico da câmera validado.\n";
 
     // 8. Teste Empírico do Input Bimanual e Deadzones
-    std::cout << "[8/10] Testando Entrada Bimanual (Joy-Con L/R e KBM)...\n";
+    std::cout << "[8/11] Testando Entrada Bimanual (Joy-Con L/R e KBM)...\n";
     cereza::BimanualInputState input{};
     assert(!cereza::sdk::input_has_cereza_movement(input));
     assert(!cereza::sdk::input_has_cheshire_movement(input));
@@ -246,7 +246,7 @@ int main() {
     std::cout << "  ✅ Filtros bimanual e curvas de zona morta validadas.\n";
 
     // 9. Teste Empírico de Resoluções e Perfil Low-VRAM
-    std::cout << "[9/10] Testando Resoluções, Renderização e Perfil Low-VRAM...\n";
+    std::cout << "[9/11] Testando Resoluções, Renderização e Perfil Low-VRAM...\n";
     cereza::RenderSettings gfx_settings{};
     assert(!cereza::sdk::gfx_is_low_vram_active(gfx_settings));
 
@@ -260,7 +260,7 @@ int main() {
     std::cout << "  ✅ Cálculo de resolução efetiva e perfis Low-VRAM validados.\n";
 
     // 10. Teste Empírico de Logging Estruturado e Persistência de Saves
-    std::cout << "[10/10] Testando Sistema de Logs do SDK e Metadados de Save...\n";
+    std::cout << "[10/11] Testando Sistema de Logs do SDK e Metadados de Save...\n";
     cereza::sdk::log::set_callback(test_log_callback);
     cereza::sdk::log::set_level(cereza::sdk::log::Level::DEBUG);
 
@@ -279,7 +279,69 @@ int main() {
     slot.is_valid = true;
     assert(cereza::sdk::storage_validate_slot_metadata(slot));
     assert(cereza::sdk::storage_get_slot_path(1) == "SAVE:/SlotData_1");
-    std::cout << "  ✅ Sistema de Logs e persistência validados com êxito.\n\n";
+    std::cout << "  ✅ Sistema de Logs e persistência validados com êxito.\n";
+
+    // 11. LOD de modelos e passo de quadro por tempo real (memória guest simulada; docs/re_notes.md)
+    std::cout << "[11/11] Testando LOD de Modelos e Passo de Quadro por Tempo Real...\n";
+    using cereza::ModelDetail;
+    assert(cereza::sdk::model_lod_forced_level(ModelDetail::GAME, cereza::MODEL_LOD_BY_DISTANCE) == -1);
+    assert(cereza::sdk::model_lod_forced_level(ModelDetail::GAME, 2) == 2);
+    assert(cereza::sdk::model_lod_forced_level(ModelDetail::HIGHEST, cereza::MODEL_LOD_BY_DISTANCE) == cereza::MODEL_LOD_FINEST);
+    assert(cereza::sdk::model_lod_forced_level(ModelDetail::HIGHEST, 1) == 1);      // um nível que o próprio jogo força vale
+    assert(cereza::sdk::model_detail_from_abi(2) == ModelDetail::HIGHEST);
+    assert(cereza::sdk::model_detail_from_abi(0) == ModelDetail::GAME);
+
+    cereza::sdk::clear_guest_regions();
+    cereza::sdk::set_guest_memory_base(nullptr);
+    constexpr cereza::u64 MAIN = 0x7100000000ULL;
+    constexpr cereza::u8 SELECTOR_SIG[32] = {
+        0xeb, 0x2b, 0xb9, 0x6d, 0xe9, 0x23, 0x01, 0x6d, 0xf9, 0x1b, 0x00, 0xf9, 0xfd, 0x7b, 0x02, 0xa9,
+        0xfd, 0x83, 0x00, 0x91, 0xf8, 0x5f, 0x04, 0xa9, 0xf6, 0x57, 0x05, 0xa9, 0xf4, 0x4f, 0x06, 0xa9};
+    alignas(16) cereza::u8 sim_selector[64]{};
+    std::memcpy(sim_selector, SELECTOR_SIG, sizeof(SELECTOR_SIG));
+    cereza::sdk::map_guest_region(MAIN + 0x142c8d8ULL, sim_selector, sizeof(sim_selector));
+    assert(cereza::sdk::find_model_lod_selector() == MAIN + 0x142c8d8ULL);
+
+    alignas(8) cereza::u64 sim_manager_ptr = 0x7160000000ULL;
+    alignas(16) cereza::u8 sim_manager[0x400]{};
+    const cereza::i32 by_distance = -1;
+    std::memcpy(sim_manager + 0x350, &by_distance, sizeof(by_distance));
+    cereza::sdk::map_guest_region(MAIN + 0x50be1a0ULL, reinterpret_cast<cereza::u8*>(&sim_manager_ptr), sizeof(sim_manager_ptr));
+    cereza::sdk::map_guest_region(sim_manager_ptr, sim_manager, sizeof(sim_manager));
+    cereza::i32 forced = 0;
+    assert(cereza::sdk::get_model_manager_vaddr() == sim_manager_ptr);
+    assert(cereza::sdk::read_model_manager_forced_level(forced) && forced == -1);
+
+    cereza::f32 step = 0.0f;
+    assert(cereza::sdk::compute_real_time_frame_step(1000.0f / 60.0f, 1000.0f / 60.0f, step) && std::fabs(step - 1.0f) < 1e-4f);
+    assert(cereza::sdk::compute_real_time_frame_step(1000.0f / 30.0f, 1000.0f / 60.0f, step) && std::fabs(step - 2.0f) < 1e-3f);
+    assert(cereza::sdk::compute_real_time_frame_step(500.0f, 1000.0f / 60.0f, step) && step == 2.0f);          // teto
+    assert(!cereza::sdk::compute_real_time_frame_step(0.0f, 1000.0f / 60.0f, step));
+
+    constexpr cereza::u64 SIM_TM = 0x7170000000ULL;
+    alignas(16) cereza::u8 sim_tm[0x200]{};
+    auto tm_f32 = [&](cereza::u64 off) { cereza::f32 v; std::memcpy(&v, sim_tm + off, sizeof(v)); return v; };
+    auto tm_set = [&](cereza::u64 off, cereza::f32 v) { std::memcpy(sim_tm + off, &v, sizeof(v)); };
+    cereza::sdk::map_guest_region(SIM_TM, sim_tm, sizeof(sim_tm));
+    tm_set(0x120, 1000.0f / 60.0f);      // medido: 16,67 ms
+    tm_set(0x11c, 1000.0f / 60.0f);      // período do modo
+    tm_set(0x114, 0.5f);
+    tm_set(0x118, 9.0f);
+    assert(cereza::sdk::apply_real_time_frame_step(SIM_TM, false));
+    assert(std::fabs(tm_f32(0x110) - 1.0f) < 1e-4f && tm_f32(0x114) == 0.0f && tm_f32(0x118) == 0.0f);
+    tm_set(0x120, 0.0f);                 // nada medido ainda
+    assert(!cereza::sdk::apply_real_time_frame_step(SIM_TM, false));
+    assert(cereza::sdk::apply_real_time_frame_step(SIM_TM, true) && tm_f32(0x110) == 1.0f);
+
+    assert(cereza::sdk::game_in_30fps_mode(0, 2.0f));          // sem as flags: pela heurística
+    assert(!cereza::sdk::game_in_30fps_mode(0, 1.0f));
+    alignas(8) cereza::u32 sim_flags = 1u << 23;
+    cereza::sdk::map_guest_region(MAIN + 0x1db5260ULL, reinterpret_cast<cereza::u8*>(&sim_flags), sizeof(sim_flags));
+    assert(cereza::sdk::game_in_30fps_mode(1, 1.0f));
+    sim_flags = 0;
+    assert(!cereza::sdk::game_in_30fps_mode(0, 2.0f));
+    cereza::sdk::clear_guest_regions();
+    std::cout << "  ✅ Seletor de LOD, gerente de modelos, passo por tempo real e modo 30 fps validados.\n\n";
 
     std::cout << "===================================================================\n";
     std::cout << "  🚀 100% DOS TESTES EMPÍRICOS PASSARAM! ZERO REGRESSÃO DETECTADA. \n";

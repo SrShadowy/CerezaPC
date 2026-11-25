@@ -76,7 +76,7 @@ __declspec(dllexport) int wt_glsl_to_spirv(int stage, const char *src, uint32_t 
         static long opt_from = -1;                 /* WT_VK_SPVOPT=<words>: modules of that many words or more (0 = every one, -1 = none) */
         if (opt_from == -1) { const char *e = getenv("WT_VK_SPVOPT"); opt_from = e ? (atol(e) < 0 ? -2 : atol(e)) : 32768; }
         if (ok && opt_from >= 0 && *count >= (size_t)opt_from) {
-            /* [witchtime] macOS: the large modules (128 KB and more: optimizing all 8,000 doubled the first-run
+            /* macOS: the large modules (128 KB and more: optimizing all 8,000 doubled the first-run
              * preparation) go through SPIRV-Tools' optimizer (its performance passes, as `spirv-opt -O`). The translator
              * keeps every register in a variable; MoltenVK turns the module into Metal source as it stands, and Apple's
              * Metal compiler gave up on the largest fragment stages (535 KB of SPIR-V became 734,000 lines: "Shader

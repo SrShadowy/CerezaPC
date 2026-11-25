@@ -61,7 +61,7 @@ M2F(m_atan2f, atan2f) M2F(m_powf, powf) M2F(m_fmodf, fmodf)
 M1D(m_sin, sin) M1D(m_cos, cos) M1D(m_tan, tan)
 M1D(m_exp, exp) M1D(m_log, log) M1D(m_log2, log2) M1D(m_log10, log10)
 M2D(m_pow, pow) M2D(m_fmod, fmod)
-M1F(m_sinhf, sinhf) M1F(m_coshf, coshf) M1F(m_asinhf, asinhf) M1F(m_acoshf, acoshf) M1D(m_sqrt, sqrt)    /* [witchtime] program 1 */
+M1F(m_sinhf, sinhf) M1F(m_coshf, coshf) M1F(m_asinhf, asinhf) M1F(m_acoshf, acoshf) M1D(m_sqrt, sqrt)    /* program 1 */
 
 static const ImportDef base_imports[] = {
     {"memalign", i_aligned_alloc},
@@ -182,7 +182,7 @@ static int b3_main(int argc, char **argv) {
     g_elf = argc > 1 ? argv[1] : "main.elf";        /* [Recomps#1] path of our main.elf; sdk.elf must sit beside it */
     setvbuf(stdout, NULL, _IONBF, 0);
 #ifdef __APPLE__
-    { void plat_guest_space(char **argv); plat_guest_space(argv); }      /* [witchtime] plat_posix.c: the game's addresses, before anything else takes them */
+    { void plat_guest_space(char **argv); plat_guest_space(argv); }      /* plat_posix.c: the game's addresses, before anything else takes them */
 #endif
     if (argc <= 1) {    /* started by hand with no path: check targets/exefs/main.elf */
         FILE *f = fopen(g_elf, "rb");
@@ -218,7 +218,7 @@ static int b3_main(int argc, char **argv) {
         if (getenv("WT_PAD_SELFTEST")) return nnhid_pad_selftest() != 0;
         if ((tool = nnpad_tool(argc, argv)) >= 0) return tool;
     }
-    /* track V: `--prepare-shaders [folder]` translates every stage of the shader containers in the folder (default
+    /* `--prepare-shaders [folder]` translates every stage of the shader containers in the folder (default
      * ..\cache\vk_containers, filled by tools_vk/bnsh_extract.py) into ..\cache\vk; no game, no window, no GPU (nvn_vk_m4.c) */
     if (argc > 1 && !strcmp(argv[1], "--prepare-shaders")) { int nvn_vk_prepare_shaders(const char *); return nvn_vk_prepare_shaders(argc > 2 ? argv[2] : NULL); }
     gfx_options();      /* [Recomps#1] read graphics.ini before the game starts: frame_rate sets the lifted code's switches (gfx_options.c) */
@@ -251,17 +251,15 @@ static int b3_main(int argc, char **argv) {
     register_unwind_imports();               /* installs the unwinder the C++ runtime calls on a throw */
     { void register_r2_imports(void); register_r2_imports(); }   /* [Recomps#1] R2: our SDK 3.6.0 imports (r2_imports.c); register_sdk2 below only fills gaps */
     { void register_cereza_imports(void); register_cereza_imports(); }   /* CerezaPC SDK 13.3.2 imports (cereza_imports.c) */
-    { void program_switch_take(void); program_switch_take(); }   /* [witchtime] a launch parameter left by the other program (issue 115) */
-    { void options_row_install(void); options_row_install(); }   /* [witchtime] the PC Settings row of the game's Options screen */
+    { void program_switch_take(void); program_switch_take(); }   /* a launch parameter left by the other program */
     register_sdk2_imports();                 /* SDK families (lifted sdk.elf code + offline service answers): fills only; after the C runtime because its self-test needs every handler */
     { void audit_startup(void); audit_startup(); }   /* hostrt.c: fake audit / WT_STRICT (plan\FAKE_AUDIT.md) */
-    /* [witchtime] `<main.elf> --pkz-dump <folder | -> [filter...]`: the RomFS archives through the game's own Kraken decoder, no window (pkz_dump.c) */
+    /* `<main.elf> --pkz-dump <folder | -> [filter...]`: the RomFS archives through the game's own Kraken decoder, no window (pkz_dump.c) */
     if (argc > 3 && !strcmp(argv[2], "--pkz-dump")) { int pkz_dump(const char *, char **, int); return pkz_dump(argv[3], argv + 4, argc - 4); }
     display_init();
-    { void presence_start(void); presence_start(); }      /* [witchtime] Discord Rich Presence */
     int seconds = argc > 2 ? atoi(argv[2]) : 0;      /* no number = no time limit (a player's launch); tests pass theirs */
 #ifdef __APPLE__
-    /* [witchtime] macOS: this thread, the program's first, is the only one the window's events can be read on: it reads
+    /* macOS: this thread, the program's first, is the only one the window's events can be read on: it reads
      * them while it waits for the game's thread (display.c) */
     DWORD display_main_wait(HANDLE t, DWORD ms);
 #define WaitForSingleObject(t, ms) display_main_wait((t), (ms))

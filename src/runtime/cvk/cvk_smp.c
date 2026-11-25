@@ -2,7 +2,7 @@
  * CerezaPC cvk — NVN samplers -> VkSampler, one per distinct parameter set.
  * Linux First: POSIX / C11. Budget: <= 300 lines.
  *
- * NVN enums (the same as the Eden bridge's FillTscEntry): min filter NEAREST, LINEAR, then the four mipmap forms
+ * NVN enums: min filter NEAREST, LINEAR, then the four mipmap forms
  * (*_MIPMAP_NEAREST 2-3, *_MIPMAP_LINEAR 4-5); wrap CLAMP, REPEAT, MIRROR_CLAMP, MIRROR_CLAMP_TO_EDGE,
  * MIRROR_CLAMP_TO_BORDER, CLAMP_TO_BORDER, MIRRORED_REPEAT, CLAMP_TO_EDGE; compare functions NEVER = 1 .. ALWAYS = 8.
  * graphics.ini: aniso raises the anisotropy of trilinear samplers, texture_lod_bias is added to mipmapped ones' bias.

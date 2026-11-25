@@ -86,6 +86,16 @@ uint32_t cvk_memory_type(uint32_t bits, VkMemoryPropertyFlags want);
 int cvk_swap_init(void);
 void cvk_swap_present(CvkTex *t);
 int cvk_diag_read_window(CvkTex *t, uint8_t **bgra, int *w, int *h);   /* cvk_diag.c: the window texture as BGRA pixels, malloc'd (the caller frees); 1 = read */
+/* cvk_stats.c: the info overlay (graphics.ini info_overlay): the present counts the game's frames and the pictures shown; the box's pixels
+ * (BGRA) and where they go, 0 when the overlay is off. */
+typedef struct { const uint8_t *bgra; int w, h, x, y; unsigned gen; } CvkOverlay;
+void cvk_stats_game_frame(void);
+void cvk_stats_shown_frame(void);
+int cvk_stats_overlay(VkExtent2D tex, VkExtent2D win, CvkOverlay *out);
+/* cvk_swap.c: frame generation's state for the overlay: off; on (generating); on but the game takes every refresh (60 fps
+ * on the 60 Hz clock); on but the swapchain is not FIFO (vsync other than on / display); on but paused (menu, first start) */
+enum { CVK_FGS_OFF, CVK_FGS_ON, CVK_FGS_NO_ROOM, CVK_FGS_NEEDS_FIFO, CVK_FGS_PAUSED };
+int cvk_swap_fg_state(void);
 int cvk_swap_present_menu(void);                       /* the PC menu alone, the game being held */
 VkFormat cvk_vkformat(int nvn_format);
 VkImageAspectFlags cvk_aspect(VkFormat f);
@@ -100,7 +110,6 @@ void cvk_exec_submit(CvkCmdBuf *cb);
 void cvk_pending_report(FILE *out);
 ImportFn cvk_pick_pending(const char *name);
 void cvk_diag_present(CvkTex *t);
-long cvk_diag_frame(void);
 void cvk_diag_window(VkImage img, VkExtent2D ext, VkFormat fmt);   /* CEREZA_SHOT_WINDOW: before vkQueuePresentKHR */
 void cvk_diag_texture(CvkTex *t, const NvnVkTexView *v);   /* CVK_DUMP_TEX: at its registration in a texture pool */
 enum { CVK_STALL_WAIT, CVK_STALL_VARIANT, CVK_STALL_PIPE, CVK_STALL_COMP, CVK_STALL_TEX, CVK_STALL_RECORD, CVK_STALL_GPU, CVK_STALL_AFTER, CVK_STALL_COUNT };   /* cvk_stall.c */

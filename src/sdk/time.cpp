@@ -178,4 +178,47 @@ bool sync_time_state_from_game(TimeState& state) noexcept {
     return true;
 }
 
+bool compute_real_time_frame_step(f32 measured_ms, f32 period_ms, f32& out_step) noexcept {
+    if (!std::isfinite(measured_ms) || measured_ms <= 0.0f || !std::isfinite(period_ms) || period_ms <= 0.0f) {
+        return false;
+    }
+    f32 step = measured_ms / period_ms;
+    if (step < internal::TIME_STEP_MIN) {
+        step = internal::TIME_STEP_MIN;
+    }
+    if (step > internal::TIME_STEP_MAX) {
+        step = internal::TIME_STEP_MAX;
+    }
+    out_step = step;
+    return true;
+}
+
+bool apply_real_time_frame_step(u64 time_manager_vaddr, bool fallback_to_one) noexcept {
+    f32 measured_ms = 0.0f;
+    f32 period_ms = 0.0f;
+    if (!read_guest_f32(time_manager_vaddr + internal::TIME_MEASURED_MS_OFF, measured_ms) ||
+        !read_guest_f32(time_manager_vaddr + internal::TIME_TARGET_PERIOD_MS_OFF, period_ms)) {
+        return false;
+    }
+    f32 step = 1.0f;
+    if (!compute_real_time_frame_step(measured_ms, period_ms, step) && !fallback_to_one) {
+        return false;
+    }
+    return write_guest_f32(time_manager_vaddr + internal::TIME_FRAME_STEP_OFF, step) &&
+           write_guest_f32(time_manager_vaddr + internal::TIME_OWED_STEP_OFF, 0.0f) &&
+           write_guest_f32(time_manager_vaddr + internal::TIME_ACCUM_MS_OFF, 0.0f);
+}
+
+bool game_in_30fps_mode(u32 fixed_rate_arg, f32 requested_step) noexcept {
+    u32 flags = 0;
+    if (read_guest_u32(internal::GUEST_MAIN_MODULE_BASE + internal::TIME_STATE_FLAGS_OFFSET, flags)) {
+        return (flags & internal::TIME_STATE_FLAG_30FPS) != 0;
+    }
+    return fixed_rate_arg == 0 && requested_step >= internal::TIME_STEP_30FPS_THRESHOLD;
+}
+
+bool read_game_clock_override(f32& out_value) noexcept {
+    return read_guest_f32(get_clock_override_vaddr(), out_value);
+}
+
 } // namespace cereza::sdk

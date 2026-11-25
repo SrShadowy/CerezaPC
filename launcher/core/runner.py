@@ -5,6 +5,7 @@ import subprocess
 import sys
 from typing import Callable, Optional, Tuple
 
+from .i18n import tr
 from .launch_options import LaunchOptions, build_launch
 from .logger import get_logger
 
@@ -26,20 +27,20 @@ class GameRunner:
         """Retorna tupla indicando presença dos ELFs e do binário nativo com mensagens."""
         if self.main_elf.exists():
             dump_ok = True
-            dump_msg = "Dump do Jogo: ✔ ELFs prontos em targets/exefs/"
+            dump_msg = tr("Game dump: ✔ ELFs ready in targets/exefs/")
             log.debug(f"Verificação de dump: {self.main_elf} [PRESENTE]")
         else:
             dump_ok = False
-            dump_msg = "Dump do Jogo: ✘ ELFs não encontrados. Converta os NSOs."
+            dump_msg = tr("Game dump: ✘ ELFs not found. Convert the NSOs.")
             log.debug(f"Verificação de dump: {self.main_elf} [AUSENTE]")
 
         if self.cereza_bin.exists():
             bin_ok = True
-            bin_msg = "Binário Nativo: ✔ Pronto para execução (build/cereza-game)."
+            bin_msg = tr("Native binary: ✔ Ready to run (build/cereza-game).")
             log.debug(f"Verificação de binário: {self.cereza_bin} [PRESENTE]")
         else:
             bin_ok = False
-            bin_msg = "Binário Nativo: ✘ Aguardando compilação (build/cereza-game)."
+            bin_msg = tr("Native binary: ✘ Waiting for a build (build/cereza-game).")
             log.debug(f"Verificação de binário: {self.cereza_bin} [AUSENTE]")
 
         return dump_ok, dump_msg, bin_ok, bin_msg
@@ -55,7 +56,7 @@ class GameRunner:
         main_nso = exefs_src / "main"
 
         if not main_nso.exists():
-            err_msg = f"Arquivo 'main' não encontrado em: {exefs_src}"
+            err_msg = tr("File 'main' not found in: {path}", path=exefs_src)
             log.error(err_msg)
             return False, err_msg
 
@@ -67,7 +68,7 @@ class GameRunner:
             out_elf = self.exefs_dir / f"{module_name}.elf"
             if src_nso.exists():
                 log.info(f"Convertendo módulo NSO: {module_name} -> {out_elf.name}")
-                log_callback(f"Convertendo {module_name}...")
+                log_callback(tr("Converting {module}...", module=module_name))
                 cmd = [sys.executable, str(conv_script), str(src_nso), str(out_elf)]
                 res = subprocess.run(cmd, capture_output=True, text=True)
                 if res.stdout:
@@ -78,11 +79,11 @@ class GameRunner:
                     log.warning(f"[{module_name}] stderr: {res.stderr.strip()}")
 
         if self.main_elf.exists():
-            succ_msg = "Conversão de NSO para ELF concluída com sucesso!"
+            succ_msg = tr("NSO to ELF conversion finished successfully!")
             log.info(succ_msg)
             return True, succ_msg
 
-        fail_msg = "Falha na conversão: targets/exefs/main.elf não foi gerado."
+        fail_msg = tr("Conversion failed: targets/exefs/main.elf was not created.")
         log.error(fail_msg)
         return False, fail_msg
 
@@ -94,18 +95,12 @@ class GameRunner:
         """Inicia o executável nativo cereza-game (com as opções de lançamento) gravando logs em logs/."""
         log.info("Solicitação de início de jogo recebida.")
         if not self.cereza_bin.exists():
-            msg = (
-                "O binário nativo build/cereza-game não foi encontrado.\n"
-                "Execute: python3 tools/build/build_game.py"
-            )
+            msg = tr("The native binary build/cereza-game was not found.\nRun: python3 tools/build/build_game.py")
             log.error(msg)
             return False, msg
 
         if not self.main_elf.exists():
-            msg = (
-                "O arquivo targets/exefs/main.elf não foi encontrado.\n"
-                "Converta os NSOs do jogo para ELF antes de jogar."
-            )
+            msg = tr("The file targets/exefs/main.elf was not found.\nConvert the game's NSOs to ELF before playing.")
             log.error(msg)
             return False, msg
 
@@ -142,8 +137,8 @@ class GameRunner:
                 )
             self.game_proc = proc
             log.info(f"Jogo iniciado com PID: {proc.pid}")
-            return True, f"Jogo iniciado com sucesso! PID={proc.pid} | Logs em: {game_log}"
+            return True, tr("Game started! PID={pid} | Logs in: {path}", pid=proc.pid, path=game_log)
         except Exception as e:
-            err_msg = f"Falha ao disparar processo do jogo: {e}"
+            err_msg = tr("Failed to start the game process: {error}", error=e)
             log.critical(err_msg)
             return False, err_msg

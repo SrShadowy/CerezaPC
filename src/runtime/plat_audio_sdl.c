@@ -17,7 +17,7 @@ typedef struct {
     Uint64 next_step;
 } WaveOut;
 
-/* TEST ONLY, WT_AUDIO_STEP_MS=<n> (issue 157): a device that plays at once but reports its finished headers only every
+/* TEST ONLY, WT_AUDIO_STEP_MS=<n>: a device that plays at once but reports its finished headers only every
  * n ms, all together. 60 gives that report's figures: 667 buffers in 10 s instead of 937, an underrun every 4 buffers. */
 static int step_ms(void) { static int v = -1; if (v < 0) { const char *e = getenv("WT_AUDIO_STEP_MS"); v = e ? atoi(e) : 0; } return v; }
 
@@ -43,7 +43,7 @@ static void SDLCALL pull(void *user, SDL_AudioStream *stream, int need, int tota
     if (done && w->event) SetEvent(w->event);
 }
 
-/* Linux: PulseAudio first (issue 235: SDL's own first choice, PipeWire, opened a device on SteamOS and nothing was heard),
+/* Linux: PulseAudio first (SDL's own first choice, PipeWire, opened a device on SteamOS and nothing was heard),
  * SDL's order when no PulseAudio server answers. SDL_AUDIO_DRIVER in the environment still decides (SDL ignores the hint). */
 static bool audio_init(void) {
 #ifdef __linux__

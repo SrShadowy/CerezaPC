@@ -1,10 +1,11 @@
 /*
- * CerezaPC cvk — test tools (the capture variables are the Eden bridge's, so runs compare 1:1):
+ * CerezaPC cvk — test tools:
  *   CEREZA_SHOT_FRAME=N        one capture of presented frame N to CEREZA_SHOT_PATH (default /tmp/cereza_shot.ppm)
  *   CEREZA_SHOT_EVERY=N        one capture every N frames, to <CEREZA_SHOT_PATH>.<frame>.ppm
  *   CEREZA_EXIT_FRAME=N        the run ends after frame N (cvk_report is printed first)
  *   CEREZA_SHOT_WINDOW=1       the captures take the picture as shown in the window (after the scaling filter and
- *                              anti-aliasing, cvk_post.c) instead of the game's window texture
+ *                              anti-aliasing, cvk_post.c) instead of the game's window texture; a picture made by frame
+ *                              generation (cvk_fg.c) is written beside it as <name>.mid.ppm
  *   CVK_DUMP_TEX=<dir>         each texture registered in a pool is uploaded, level 0 / layer 0 is read back from the GPU
  *                              and compared with a CPU decode of the guest texels; the GPU's is written as PNG
  *                              (CVK_DUMP_MAX, default 300 textures)
@@ -140,9 +141,16 @@ static int shot_due(long frame) {
     return (g_shot_frame > 0 && frame == g_shot_frame) || (g_shot_every > 0 && frame % g_shot_every == 0);
 }
 
+static int g_generated;                     /* the swapchain image being captured is a generated picture (cvk_swap.c) */
+void cvk_diag_generated(int on) { g_generated = on; }
+
 static void shot_path(char *out, size_t n, long frame) {
-    if (g_shot_every > 0 && frame % g_shot_every == 0) snprintf(out, n, "%s.%ld.ppm", g_shot_path, frame);
-    else snprintf(out, n, "%s", g_shot_path);
+    const char *mid = g_generated ? ".mid" : "";
+    size_t len = strlen(g_shot_path);
+    int ext = len > 4 && !strcmp(g_shot_path + len - 4, ".ppm");
+    if (g_shot_every > 0 && frame % g_shot_every == 0) snprintf(out, n, "%s.%ld%s.ppm", g_shot_path, frame, mid);
+    else if (ext) snprintf(out, n, "%.*s%s.ppm", (int)(len - 4), g_shot_path, mid);
+    else snprintf(out, n, "%s%s", g_shot_path, mid);
 }
 
 /* The swapchain image just submitted (its own frame is g_frame + 1): read back before it is presented. */
@@ -172,7 +180,6 @@ void cvk_diag_window(VkImage img, VkExtent2D ext, VkFormat fmt) {
 }
 
 /* Called after each present, with g_cvk.lock held. */
-long cvk_diag_frame(void) { return g_frame; }
 void cvk_diag_present(CvkTex *t) {
     diag_options();
     g_frame++;

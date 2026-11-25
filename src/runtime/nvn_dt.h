@@ -1,4 +1,4 @@
-/* Round 17 (track V session 17), TEST ONLY: the inputs of every draw of ONE tagged game frame, printed the same way by both
+/* Round 17, TEST ONLY: the inputs of every draw of ONE tagged game frame, printed the same way by both
  * back ends, so that a draw that paints wrongly in Vulkan can be compared with the same draw in OpenGL.
  *   WT_DRAWTAG=1 with WT_SHOT_FIGHT=<n>[,..]: the submissions of the game frame whose present is saved as fight_<n>.bmp
  *   are tagged (nvn_gl.c queue_submit, on the game's thread); every draw command of them prints one "DT" line:

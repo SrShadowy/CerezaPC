@@ -116,13 +116,27 @@ static void sleep_ns(int64_t ns) {
         if (!timer) no_timer = 1;
     }
     due.QuadPart = -((ns + 99) / 100);
-    /* Session 8 (track V), WT_SLEEP_LOG=1: a line for every sleep that lasted 2 ms longer than asked (first 200). */
+    /* Session 8, WT_SLEEP_LOG=1: a line for every sleep that lasted 2 ms longer than asked (first 200). */
     static int lg = -1; static LONG nl;
     if (lg < 0) lg = getenv("WT_SLEEP_LOG") && atoi(getenv("WT_SLEEP_LOG"));
+    int probe = getenv("WT_TIMING_PROBE") != NULL;
     LARGE_INTEGER q0, q1, fq;
-    if (lg) QueryPerformanceCounter(&q0);
+    if (lg || probe) QueryPerformanceCounter(&q0);
     if (!timer || !SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE)) Sleep(ns_to_ms(ns));
     else WaitForSingleObject(timer, INFINITE);
+    if (probe) {
+        extern long long display_probe_frame(void);
+        long long fr = display_probe_frame();
+        if (fr >= 174 && fr <= 180) {
+            QueryPerformanceCounter(&q1); QueryPerformanceFrequency(&fq);
+            double ms = (double)(q1.QuadPart - q0.QuadPart) * 1000.0 / (double)fq.QuadPart;
+            if (ms >= 1.5) {
+                printf("[PROBE-SLEEP] fr=%lld thr=%s asked=%.2f slept=%.2f\n",
+                       fr, guest_thread_name_of(GetCurrentThreadId()) ?: "?", (double)ns / 1e6, ms);
+                fflush(stdout);
+            }
+        }
+    }
     if (lg) {
         extern long long nvn_front_frame_next(void);
         QueryPerformanceCounter(&q1); QueryPerformanceFrequency(&fq);
@@ -256,7 +270,7 @@ const char *guest_thread_name_of(DWORD tid) {
 static DWORD WINAPI thread_main(LPVOID arg) {
     Obj *o = arg;
     t_thread = o->key;
-    { void display_perf_thread(void); display_perf_thread(); }      /* track V session 14: the game's threads on the performance cores of a hybrid CPU (display.c; WT_PCORES=0 off) */
+    { void display_perf_thread(void); display_perf_thread(); }      /* the game's threads on the performance cores of a hybrid CPU (display.c; WT_PCORES=0 off) */
     Ctx *c = new_ctx(o->stack + o->stack_size);
     wr64(c->tpidr + 0x1f8, o->key);                   /* Horizon thread-local region: the ThreadType pointer lives at +0x1f8 */
     LONG slot = InterlockedIncrement(&g_threads_n) - 1;
@@ -340,9 +354,28 @@ static void os_SetThreadName(Ctx *c) {               /* the guest string may be 
 static void os_GetCurrentThread(Ctx *c) { RET(t_thread ? t_thread : (uint64_t)g_main_thread); }
 static Obj *thread_obj(uint64_t key);
 static void os_GetThreadId(Ctx *c) { Obj *o = obj(A0); RET(o->thread ? GetThreadId(o->thread) : GetCurrentThreadId()); }
-static void os_GetThreadCurrentPriority(Ctx *c) { Obj *o = obj(A0 ? A0 : (uint64_t)(uintptr_t)g_main_thread); RET((uint64_t)(o->priority ? o->priority : OS_DEFAULT_PRIORITY)); }   /* [witchtime] program 1 */
-static void os_YieldThread(Ctx *c) { (void)c; SwitchToThread(); }
-static void os_SleepThread(Ctx *c) { sleep_ns((int64_t)A0); }
+static void os_GetThreadCurrentPriority(Ctx *c) { Obj *o = obj(A0 ? A0 : (uint64_t)(uintptr_t)g_main_thread); RET((uint64_t)(o->priority ? o->priority : OS_DEFAULT_PRIORITY)); }   /* program 1 */
+static void os_YieldThread(Ctx *c) {
+    static LONG yc;
+    (void)c;
+    if (getenv("WT_TIMING_PROBE")) {
+        extern long long display_probe_frame(void);
+        if (display_probe_frame() == 179 && InterlockedIncrement(&yc) <= 10) {
+            printf("[PROBE-YIELD] thr=%s lr=%09llx\n", guest_thread_name_of(GetCurrentThreadId()) ?: "?", (unsigned long long)c->x[30]);
+        }
+    }
+    SwitchToThread();
+}
+static void os_SleepThread(Ctx *c) {
+    static LONG sc;
+    if (getenv("WT_TIMING_PROBE")) {
+        extern long long display_probe_frame(void);
+        if (display_probe_frame() == 179 && InterlockedIncrement(&sc) <= 15) {
+            printf("[PROBE-SL] thr=%s lr=%09llx ns=%lld\n", guest_thread_name_of(GetCurrentThreadId()) ?: "?", (unsigned long long)c->x[30], (long long)A0);
+        }
+    }
+    sleep_ns((int64_t)A0);
+}
 /* Core numbers and affinity masks. The console runs the application on cores 0..2 (GetThreadAvailableCoreMask = 7);
  * a thread is created on one core (the NPDM default core 0, or the one given to CreateThread) and stays there until
  * SetThreadCoreMask widens its mask. The values are kept per thread and returned as set; the Windows scheduler is
@@ -476,24 +509,106 @@ static int ev_wait_ms(Obj *o, DWORD ms) {
     LeaveCriticalSection(&o->cs);
     return ok;
 }
-static void ev_wait(Ctx *c) { L1O("event wait >", A0); ev_wait_ms(obj(A0), INFINITE); L1O("event wait <", A0); }
+static void ev_wait(Ctx *c) {
+    L1O("event wait >", A0);
+    LARGE_INTEGER p0, p1, pf;
+    int probe = getenv("WT_TIMING_PROBE") != NULL;
+    if (probe) QueryPerformanceCounter(&p0);
+    ev_wait_ms(obj(A0), INFINITE);
+    if (probe) {
+        extern long long display_probe_frame(void);
+        long long fr = display_probe_frame();
+        if (fr == 179 || fr == 180) {
+            QueryPerformanceCounter(&p1); QueryPerformanceFrequency(&pf);
+            double ms = (double)(p1.QuadPart - p0.QuadPart) * 1000.0 / (double)pf.QuadPart;
+            if (ms >= 1.5) {
+                printf("[PROBE-EV] fr=%lld thr=%s tid=%lu key=%llx lr=%09llx ms=%.2f\n",
+                       fr, guest_thread_name_of(GetCurrentThreadId()) ?: "?",
+                       (unsigned long)GetCurrentThreadId(), (unsigned long long)A0,
+                       (unsigned long long)c->x[30], ms);
+                fflush(stdout);
+            }
+        }
+    }
+    L1O("event wait <", A0);
+}
 static void ev_trywait(Ctx *c) { RET(ev_wait_ms(obj(A0), 0)); }
-static void ev_timedwait(Ctx *c) { uint64_t k_ = A0; L1O("event timedwait >", k_); RET(ev_wait_ms(obj(A0), ns_to_ms((int64_t)A1))); L1O("event timedwait <", k_); }
+static void ev_timedwait(Ctx *c) {
+    uint64_t k_ = A0; L1O("event timedwait >", k_);
+    LARGE_INTEGER p0, p1, pf;
+    int probe = getenv("WT_TIMING_PROBE") != NULL;
+    if (probe) QueryPerformanceCounter(&p0);
+    int r = ev_wait_ms(obj(A0), ns_to_ms((int64_t)A1));
+    if (probe) {
+        extern long long display_probe_frame(void);
+        long long fr = display_probe_frame();
+        if (fr >= 174 && fr <= 180) {
+            QueryPerformanceCounter(&p1); QueryPerformanceFrequency(&pf);
+            double ms = (double)(p1.QuadPart - p0.QuadPart) * 1000.0 / (double)pf.QuadPart;
+            if (ms >= 1.5) { printf("[PROBE-EVT] fr=%lld thr=%s lr=%09llx ms=%.2f\n", fr, guest_thread_name_of(GetCurrentThreadId()) ?: "?", (unsigned long long)c->x[30], ms); fflush(stdout); }
+        }
+    }
+    RET(r);
+    L1O("event timedwait <", k_);
+}
 
-static void cv_wait(Ctx *c) { uint64_t k_ = A0; L1O("cv wait >", k_); SleepConditionVariableCS(&obj(A0)->cv, &obj(A1)->cs, INFINITE); L1O("cv wait <", k_); }
+static void cv_wait(Ctx *c) {
+    uint64_t k_ = A0; L1O("cv wait >", k_);
+    LARGE_INTEGER p0, p1, pf;
+    int probe = getenv("WT_TIMING_PROBE") != NULL;
+    if (probe) QueryPerformanceCounter(&p0);
+    SleepConditionVariableCS(&obj(A0)->cv, &obj(A1)->cs, INFINITE);
+    if (probe) {
+        extern long long display_probe_frame(void);
+        long long fr = display_probe_frame();
+        if (fr >= 170 && fr <= 185) {
+            QueryPerformanceCounter(&p1); QueryPerformanceFrequency(&pf);
+            double ms = (double)(p1.QuadPart - p0.QuadPart) * 1000.0 / (double)pf.QuadPart;
+            if (ms >= 2.0) { printf("[PROBE-CV] fr=%lld thr=%s lr=%09llx ms=%.2f\n", fr, guest_thread_name_of(GetCurrentThreadId()) ?: "?", (unsigned long long)c->x[30], ms); fflush(stdout); }
+        }
+    }
+    L1O("cv wait <", k_);
+}
 static void cv_signal(Ctx *c) { L1O("cv SIGNAL", A0); WakeConditionVariable(&obj(A0)->cv); }
 static void cv_broadcast(Ctx *c) { L1O("cv BROADCAST", A0); WakeAllConditionVariable(&obj(A0)->cv); }
-/* [witchtime] program 1 (the picture book): nn::os::ConditionVariableStatus, 0 timed out, 1 woken */
-static void cv_timedwait(Ctx *c) { RET(SleepConditionVariableCS(&obj(A0)->cv, &obj(A1)->cs, ns_to_ms((int64_t)A2)) ? 1 : 0); }
+/* program 1 (the picture book): nn::os::ConditionVariableStatus, 0 timed out, 1 woken */
+static void cv_timedwait(Ctx *c) {
+    LARGE_INTEGER p0, p1, pf;
+    int probe = getenv("WT_TIMING_PROBE") != NULL;
+    if (probe) QueryPerformanceCounter(&p0);
+    int r = SleepConditionVariableCS(&obj(A0)->cv, &obj(A1)->cs, ns_to_ms((int64_t)A2)) ? 1 : 0;
+    if (probe) {
+        extern long long display_probe_frame(void);
+        long long fr = display_probe_frame();
+        if (fr >= 174 && fr <= 180) {
+            QueryPerformanceCounter(&p1); QueryPerformanceFrequency(&pf);
+            double ms = (double)(p1.QuadPart - p0.QuadPart) * 1000.0 / (double)pf.QuadPart;
+            if (ms >= 1.5) { printf("[PROBE-CVT] fr=%lld thr=%s lr=%09llx ms=%.2f\n", fr, guest_thread_name_of(GetCurrentThreadId()) ?: "?", (unsigned long long)c->x[30], ms); fflush(stdout); }
+        }
+    }
+    RET(r);
+}
 
 static void sem_init(Ctx *c) { obj_reset(A0); Obj *o = obj(A0); o->count = (int)A1; o->max = (int)A2; }
 static void sem_acquire(Ctx *c) {
     L1O("semaphore acquire", A0);
+    LARGE_INTEGER p0, p1, pf;
+    int probe = getenv("WT_TIMING_PROBE") != NULL;
+    if (probe) QueryPerformanceCounter(&p0);
     Obj *o = obj(A0);
     EnterCriticalSection(&o->cs);
     while (o->count <= 0) SleepConditionVariableCS(&o->cv, &o->cs, INFINITE);
     o->count--;
     LeaveCriticalSection(&o->cs);
+    if (probe) {
+        extern long long display_probe_frame(void);
+        long long fr = display_probe_frame();
+        if (fr >= 170 && fr <= 185) {
+            QueryPerformanceCounter(&p1); QueryPerformanceFrequency(&pf);
+            double ms = (double)(p1.QuadPart - p0.QuadPart) * 1000.0 / (double)pf.QuadPart;
+            if (ms >= 2.0) { printf("[PROBE-SEM] fr=%lld thr=%s lr=%09llx ms=%.2f\n", fr, guest_thread_name_of(GetCurrentThreadId()) ?: "?", (unsigned long long)c->x[30], ms); fflush(stdout); }
+        }
+    }
 }
 static void sem_release(Ctx *c) {
     L1O("semaphore RELEASE", A0);
@@ -585,7 +700,7 @@ static void os_ConvertToTimeSpan(Ctx *c) { RET((uint64_t)((double)(int64_t)A0 * 
 /* The console fills the buffer from a generator seeded with kernel entropy: unpredictable bytes. Same here, from the
  * system generator (RtlGenRandom). */
 BOOLEAN NTAPI SystemFunction036(PVOID buffer, ULONG length);
-/* Test switch WT_FIXED_SEED=<n> (track V, session 4): the bytes come from a splitmix64 stream seeded with n instead, so
+/* Test switch WT_FIXED_SEED=<n>: the bytes come from a splitmix64 stream seeded with n instead, so
  * that a scripted match meets the same random stage / CPU fighter in every run. Each call is logged (first 16). */
 int host_fixed_random(void *buffer, uint64_t size, const char *who, uint64_t lr) {
     static int mode = -1;
@@ -636,7 +751,7 @@ static const ImportDef thread_imports[] = {
     {OS("15InitializeEventEPNS0_9EventTypeEbNS0_14EventClearModeE"), ev_init}, {OS("13FinalizeEventEPNS0_9EventTypeE"), nothing},
     {OS("11SignalEventEPNS0_9EventTypeE"), ev_signal}, {OS("10ClearEventEPNS0_9EventTypeE"), ev_clear}, {OS("9WaitEventEPNS0_9EventTypeE"), ev_wait},
     {OS("14TimedWaitEventEPNS0_9EventTypeENS_8TimeSpanE"), ev_timedwait},
-    {OS("12TryWaitEventEPNS0_9EventTypeE"), ev_trywait},      /* [witchtime] B3's movie player polls its decoder events with it */
+    {OS("12TryWaitEventEPNS0_9EventTypeE"), ev_trywait},      /* a movie player polls its decoder events with it */
     {OS("20InitializeLightEventEPNS0_14LightEventTypeEbNS0_14EventClearModeE"), ev_init}, {OS("18FinalizeLightEventEPNS0_14LightEventTypeE"), nothing},
     {OS("16SignalLightEventEPNS0_14LightEventTypeE"), ev_signal}, {OS("15ClearLightEventEPNS0_14LightEventTypeE"), ev_clear},
     {OS("14WaitLightEventEPNS0_14LightEventTypeE"), ev_wait},

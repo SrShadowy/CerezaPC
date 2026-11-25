@@ -186,7 +186,7 @@ int display_wait_refresh(void) {
     LARGE_INTEGER a, b;
     QueryPerformanceCounter(&a);
     hitch_pacing(1);
-    /* Track V session 13 (the owner's microstutter at a steady 60 fps): the game steps its logic by the refreshes its own
+    /* Track V (the owner's microstutter at a steady 60 fps): the game steps its logic by the refreshes its own
      * VSync Count Thread has COUNTED when the window texture is acquired right after this wait (steps = max(count - last, 1)). That thread is woken by the same signal as this wait, so the main thread could read the count
      * before the refresh was counted: 0 this frame, 2 the next = one frame with a doubled step at a perfect 60 fps
      * (R0_determinism.md measured 104 / 559 / 20 polls with 0 / 1 / 2 steps at normal speed). Here: after the refresh, wait
@@ -236,13 +236,15 @@ void display_pace(void) {
     LONG64 n = InterlockedIncrement64(&g_frames);
     second_frames++;
     clock_stat(n, now);
-    next.QuadPart += g_freq.QuadPart * g_interval / 60;
+    LONG64 iv = eff_interval();
+    LONG64 pace_hz = g_pace_hz > 60 ? g_pace_hz : 60;
+    next.QuadPart += g_freq.QuadPart * iv / pace_hz;
     /* P3: wait until `next` exactly. Sleep(ms) cut the wait to whole milliseconds and, at the default 15.6 ms timer period,
      * could overshoot by a frame; a frame that came late was then followed by frames shown early (up to 100 ms of debt).
      * Now: a high-resolution waitable timer up to 0.5 ms before the deadline, then a spin; a late frame may be made up for
      * by at most one refresh interval, as a display that missed a refresh shows the next frame at the next one. */
-    LONGLONG left = next.QuadPart - now.QuadPart, frame_ticks = g_freq.QuadPart * (g_interval ? g_interval : 1) / 60;
-    if (!g_interval) next = now;
+    LONGLONG left = next.QuadPart - now.QuadPart, frame_ticks = g_freq.QuadPart * (iv ? iv : 1) / pace_hz;
+    if (!iv) next = now;
     else if (left > 0) {
         static HANDLE timer;
         LARGE_INTEGER after, due;

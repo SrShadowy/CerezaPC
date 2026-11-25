@@ -143,7 +143,7 @@ static void oe_GetPerformanceMode(Ctx *c) {
  * mode if the program draws differently by the answer */
 static void oe_GetPerformanceConfiguration(Ctx *c) { RET(0x00020003u); }
 
-/* [witchtime] the program switch (issue 115): the picture book on Bayonetta 3's shelf runs program 1 of the application
+/* the program switch: the picture book runs program 1 of the application
  * (the Bayonetta Origins prologue), which runs program 0 again at its end. nn::oe::ExecuteProgram(index, param, size)
  * ends this program on the console and starts the other one, which gets param from TryPopLaunchParameter. Here it
  * writes the switch file (<userdata>/program_switch.bin, or WT_PROGRAM_SWITCH) and ends the process with exit code
@@ -201,7 +201,7 @@ static void oe_ExecuteProgram(Ctx *c) {
 /* nn::hid::GetMouseState(MouseState *): no mouse on the console side (the PC mouse drives the camera through nnpad);
  * samplingNumber, x, y, deltas, wheel, buttons, attributes all 0 = not connected. */
 static void hid_GetMouseState(Ctx *c) { memset((void *)(uintptr_t)A0, 0, 40); }
-/* [witchtime] program 1 (the picture book). GetTouchScreenStates<1>(TouchScreenState<1> *, int count): one state with no
+/* program 1 (the picture book). GetTouchScreenStates<1>(TouchScreenState<1> *, int count): one state with no
  * touch (samplingNumber 0, count 0, the touch record zero; 0x38 bytes) = nobody touches the screen. */
 static void hid_GetTouchScreenStates1(Ctx *c) { if ((int)A1 < 1) { RET(0); return; } memset((void *)(uintptr_t)A0, 0, 0x38); RET(1); }
 /* GetVibrationDeviceInfo(VibrationDeviceInfo *, handle): {type 1 = linear resonant actuator, position} as a Pro
@@ -221,7 +221,7 @@ static void c_clock(Ctx *c) {
  * from one thread and differs between threads, never 0 (0 is "no thread"; protobuf's init-recursion check compares it). */
 static void cxx_thread_get_current_id(Ctx *c) { RET((uint64_t)GetCurrentThreadId() + 1); }
 /* std::__call_once(volatile unsigned long &flag, void *arg, void (*fn)(void *)): libc++'s flag, 0 not run, 1 running,
- * ~0 done. A throwing fn would leave 1 here (libc++ resets it to 0); B3's callers do not throw. */
+ * ~0 done. A throwing fn would leave 1 here (libc++ resets it to 0); the game's callers do not throw. */
 static void cxx_call_once(Ctx *c) {
     volatile LONG64 *flag = (volatile LONG64 *)(uintptr_t)A0;
     uint64_t arg = A1, fn = A2;
@@ -241,8 +241,8 @@ static void cxx_sleep_for(Ctx *c) {
 }
 
 /* __nnmusl_init_dso: main's DT_INIT (musl _init) hands nnmusl the module's layout, linker symbols in x0..x7 and on the
- * stack, all of them relocated (a plain number such as an alignment arrives as image base + number). Read from B3's
- * main (docs/RE_NOTES.md, "TLS"): x0 = image base, x2 = .tdata start, x3 = .tdata end, x4 = base + TLS alignment,
+ * stack, all of them relocated (a plain number such as an alignment arrives as image base + number). Read from the
+ * main module: x0 = image base, x2 = .tdata start, x3 = .tdata end, x4 = base + TLS alignment,
  * x7 = end of the TLS block (.tbss end). The block sits at thread pointer + 16 rounded up to the alignment (AArch64
  * TLS variant 1, 16-byte TCB): main reads tpidr_el0 + 16 .. + 0x68 with local-exec offsets. Answer 1: _init then
  * skips its own init_array loop (boot.c runs the constructors). */

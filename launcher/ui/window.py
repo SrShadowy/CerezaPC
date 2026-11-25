@@ -1,11 +1,15 @@
 """Janela principal do Launcher conectando a interface visual à lógica de execução."""
 from pathlib import Path
+import sys
+
+from PyQt6.QtCore import QProcess
 from PyQt6.QtWidgets import (
     QMainWindow, QVBoxLayout, QMessageBox, QStatusBar, QLabel
 )
 
 from core.config import ConfigManager, GraphicsConfig, ControlsConfig
-from core.launch_options import LaunchOptions, load_launch_options, save_launch_options
+from core.i18n import language, tr
+from core.launch_options import LaunchOptions, load_launch_options, save_language, save_launch_options
 from core.runner import GameRunner
 from core.script_runner import ScriptProcessRunner
 from core.gamepad import GamepadPoller
@@ -30,7 +34,7 @@ class MainWindow(QMainWindow):
         self.runner = GameRunner(self.root_dir)
         self.proc_runner = ScriptProcessRunner(self)
 
-        self.setWindowTitle("CerezaPC — O Livro de Cereza")
+        self.setWindowTitle(tr("CerezaPC — The Book of Cereza"))
         self.setMinimumSize(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
 
         self._build_ui()
@@ -55,19 +59,19 @@ class MainWindow(QMainWindow):
         self.tab_tools = ToolsTab(parent=self)
         self.tab_logs = LogsTab(root_dir=self.root_dir, parent=self)
 
-        self.tabs.addTab(self.tab_play, "Jogar", "Prepare o reino e comece a jornada.")
-        self.tabs.addTab(self.tab_gfx, "Gráficos", "Ajuste a pintura do mundo.")
-        self.tabs.addTab(self.tab_ctrl, "Controles", "Duas mãos, duas almas.")
-        self.tabs.addTab(self.tab_launch, "Preparativos", "Companheiros de jornada e variáveis de ambiente.")
-        self.tabs.addTab(self.tab_game_log, "Crônica do Jogo", "O que o jogo conta, em tempo real.")
-        self.tabs.addTab(self.tab_tools, "Ferramentas", "Testes e auditoria do projeto.")
-        self.tabs.addTab(self.tab_logs, "Diário", "O que o launcher anotou.")
+        self.tabs.addTab(self.tab_play, tr("Play"), tr("Prepare the realm and begin the journey."))
+        self.tabs.addTab(self.tab_gfx, tr("Graphics"), tr("Adjust the painting of the world."))
+        self.tabs.addTab(self.tab_ctrl, tr("Controls"), tr("Two hands, two souls."))
+        self.tabs.addTab(self.tab_launch, tr("Preparations"), tr("Travel companions, environment variables and language."))
+        self.tabs.addTab(self.tab_game_log, tr("Game Chronicle"), tr("What the game tells, in real time."))
+        self.tabs.addTab(self.tab_tools, tr("Tools"), tr("Project tests and audit."))
+        self.tabs.addTab(self.tab_logs, tr("Diary"), tr("What the launcher wrote down."))
 
         main_layout.addWidget(self.tabs)
 
         # Barra de status no rodapé; as dicas do controle só aparecem com um controle conectado.
         self.status_bar = QStatusBar()
-        self.lbl_status = QLabel("Pronto")
+        self.lbl_status = QLabel(tr("Ready"))
         self.lbl_pad_hint = QLabel("")
         self.status_bar.addWidget(self.lbl_status, 1)
         self.status_bar.addPermanentWidget(self.lbl_pad_hint)
@@ -80,7 +84,7 @@ class MainWindow(QMainWindow):
         self.gamepad.connected_changed.connect(self._on_pad_connected)
 
     def _on_pad_connected(self, connected: bool, name: str):
-        self.lbl_pad_hint.setText("A Confirmar   B Voltar   LB/RB Seções   Start Jogar" if connected else "")
+        self.lbl_pad_hint.setText(tr("A Confirm   B Back   LB/RB Sections   Start Play") if connected else "")
         if connected:
             self.tabs.focus_menu()
 
@@ -94,6 +98,7 @@ class MainWindow(QMainWindow):
         self.tab_gfx.save_requested.connect(self._on_save_graphics)
         self.tab_ctrl.save_requested.connect(self._on_save_controls)
         self.tab_launch.save_requested.connect(self._on_save_launch)
+        self.tab_launch.language_changed.connect(self._on_language_changed)
         self.tab_tools.run_tool_requested.connect(self._on_run_tool)
 
         self.proc_runner.stdout_received.connect(self.tab_tools.console.append_text)
@@ -120,48 +125,70 @@ class MainWindow(QMainWindow):
         ok, msg = self.runner.launch_game(opts)
         self.tab_game_log.reset()
         if not ok:
-            QMessageBox.warning(self, "Aviso", msg)
+            QMessageBox.warning(self, tr("Warning"), msg)
         else:
-            self.tab_tools.console.append_text("✦ Jogo iniciado em processo nativo (Vulkan 1.3).")
+            self.tab_tools.console.append_text(tr("✦ Game started as a native process (Vulkan 1.3)."))
             self.tabs.setCurrentWidget(self.tab_game_log)
 
     def _on_convert_nso(self, dump_path_str: str):
         log.info(f"Usuário solicitou conversão de dump em: '{dump_path_str}'")
         if not dump_path_str:
-            QMessageBox.critical(self, "Erro", "Informe a pasta do dump do jogo.")
+            QMessageBox.critical(self, tr("Error"), tr("Enter the game dump folder."))
             return
 
         dump_path = Path(dump_path_str)
         self.tab_tools.console.clear()
         self.tabs.setCurrentWidget(self.tab_tools)
-        self.tab_tools.console.append_text("Iniciando extração e conversão NSO -> ELF...\n")
+        self.tab_tools.console.append_text(tr("Starting NSO -> ELF extraction and conversion...") + "\n")
 
         ok, msg = self.runner.convert_nso(dump_path, self.tab_tools.console.append_text)
         self.refresh_status()
 
         if ok:
-            QMessageBox.information(self, "Concluído", msg)
+            QMessageBox.information(self, tr("Done"), msg)
         else:
-            QMessageBox.critical(self, "Erro", msg)
+            QMessageBox.critical(self, tr("Error"), msg)
 
     def _on_save_graphics(self, cfg: GraphicsConfig):
         log.info("Usuário salvou configurações gráficas.")
         self.cfg.save_graphics(cfg)
-        QMessageBox.information(self, "Sucesso", "Configurações gráficas salvas com sucesso!")
+        QMessageBox.information(self, tr("Success"), tr("Graphics settings saved!"))
 
     def _on_save_launch(self, opts: LaunchOptions):
         log.info("Usuário salvou preparativos de lançamento.")
         save_launch_options(self.cfg.config_dir, opts)
-        QMessageBox.information(self, "Sucesso", "Preparativos de lançamento salvos com sucesso!")
+        QMessageBox.information(self, tr("Success"), tr("Launch preparations saved!"))
 
     def _on_save_controls(self, cfg: ControlsConfig):
         log.info("Usuário salvou configurações de controles.")
         self.cfg.save_controllers(cfg)
-        QMessageBox.information(self, "Sucesso", "Configurações de controles salvas com sucesso!")
+        QMessageBox.information(self, tr("Success"), tr("Controls settings saved!"))
 
     def _on_run_tool(self, cmd_args: list):
         log.info(f"Usuário executou ferramenta de QA: {' '.join(cmd_args)}")
         self.tab_tools.console.clear()
         self.tabs.setCurrentWidget(self.tab_tools)
-        self.tab_tools.console.append_text(f"Executando: {' '.join(cmd_args)}...\n")
+        self.tab_tools.console.append_text(tr("Running: {command}...", command=" ".join(cmd_args)) + "\n")
         self.proc_runner.run_script(self.root_dir, cmd_args)
+
+    def _on_language_changed(self, code: str):
+        """Grava o idioma; a interface já montada só troca ao reabrir o launcher (oferece reabrir agora)."""
+        log.info(f"Usuário escolheu o idioma da interface: {code}")
+        save_language(self.cfg.config_dir, code)
+        if code == language():
+            return
+        answer = QMessageBox.question(
+            self, tr("Language"), tr("The new language applies when the launcher restarts. Restart now?")
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._restart()
+
+    def _restart(self):
+        """Abre uma nova instância do launcher (mesmo comando) e fecha esta; um jogo em execução continua rodando."""
+        ok, _pid = QProcess.startDetached(sys.executable, sys.argv, str(Path.cwd()))
+        if not ok:
+            log.error("Falha ao reabrir o launcher para trocar o idioma.")
+            QMessageBox.warning(self, tr("Warning"), tr("Could not restart the launcher. Close and open it again."))
+            return
+        log.info("Launcher reaberto para trocar o idioma; encerrando esta instância.")
+        self.close()

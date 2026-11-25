@@ -11,7 +11,7 @@ from typing import Dict, List, Tuple
 @dataclass(frozen=True)
 class Choice:
     value: str      # o texto gravado no graphics.ini
-    label: str      # o texto mostrado no launcher
+    label: str      # o texto mostrado no launcher (em inglês; passa por core.i18n.tr)
 
 
 @dataclass(frozen=True)
@@ -28,76 +28,80 @@ def _c(*pairs: Tuple[str, str]) -> Tuple[Choice, ...]:
     return tuple(Choice(v, l) for v, l in pairs)
 
 
-PAGE_TITLES = {"display": "Tela", "graphics": "Imagem", "input": "Controles"}
+PAGE_TITLES = {"display": "Display", "graphics": "Picture", "input": "Input"}
 
+# Rótulos e dicas em inglês (os nomes do menu F1); a tradução fica em core/translations/pt_br_options.py.
 OPTIONS: Tuple[Option, ...] = (
-    # ---- Tela
-    Option("window", "Modo de janela", "display",
-           _c(("windowed", "Janela"), ("borderless", "Sem bordas"), ("fullscreen", "Tela cheia")), "windowed",
-           "Sem bordas e tela cheia cobrem o monitor onde a janela está."),
-    Option("size", "Tamanho da janela", "display",
+    # ---- Display
+    Option("window", "Display mode", "display",
+           _c(("windowed", "Windowed"), ("borderless", "Borderless"), ("fullscreen", "Fullscreen")), "windowed",
+           "Borderless and fullscreen cover the monitor the window is on."),
+    Option("size", "Window size", "display",
            _c(("1280x720", "1280 × 720"), ("1600x900", "1600 × 900"), ("1920x1080", "1920 × 1080"),
               ("2560x1440", "2560 × 1440"), ("3840x2160", "3840 × 2160")), "1280x720",
-           "O tamanho no modo janela. O jogo é desenhado na resolução interna e mostrado neste tamanho."),
-    Option("vsync", "Sincronia vertical", "display",
-           _c(("auto", "Automática"), ("display", "Taxa do monitor"), ("clock", "Relógio interno"), ("off", "Desligada"),
-              ("on", "Ligada (FIFO)"), ("mailbox", "Mailbox")), "auto",
-           "Automática: trava em monitor de 60/120/240 Hz; senão usa o relógio interno de 60 Hz."),
-    Option("cutscene_fps", "Quadros nas cenas", "display", _c(("30", "30 fps"), ("60", "60 fps")), "30",
-           "Título, menus e cenas a 30 fps como no console, ou a 60 como no jogo."),
-    Option("frame_rate", "Taxa de quadros (experimental)", "display",
-           _c(("60", "60 fps"), ("90", "90 fps"), ("120", "120 fps")), "60",
-           "Acima de 60 é experimental: alguns efeitos e contagens podem rodar mais rápido. Vale no próximo início."),
-    Option("aspect", "Ajuste da imagem", "display", _c(("keep", "Manter proporção"), ("stretch", "Esticar")), "keep",
-           "Manter: barras pretas numa janela de outro formato. Esticar: preenche a janela."),
-    Option("aspect_ratio", "Proporção", "display", _c(("16:9", "Fixa 16:9"), ("auto", "Livre (formato da janela)")), "16:9",
-           "Livre mostra mais nas laterais (ou em cima e embaixo). Vale no próximo início."),
-    Option("hud_area", "Layout da interface", "display", _c(("screen", "Bordas da tela"), ("16:9", "Centralizada")), "screen",
-           "Com proporção mais larga que 16:9: interface nas bordas da tela ou numa área 16:9 no centro."),
-    # ---- Imagem
-    Option("resolution_scale", "Resolução interna", "graphics",
+           "The window's size in windowed mode. The game is drawn at the internal resolution and shown at this size."),
+    Option("vsync", "Vertical sync", "display",
+           _c(("auto", "Auto"), ("display", "Display rate"), ("clock", "Internal clock"), ("off", "Off"),
+              ("on", "On (FIFO)"), ("mailbox", "Mailbox")), "auto",
+           "Auto: locked to a 60 / 120 / 240 Hz display, else the internal 60 Hz clock."),
+    Option("fps", "Frame rate", "display",
+           _c(("30", "30 fps (original)"), ("60", "60 fps"), ("90", "90 fps"), ("120", "120 fps")), "30",
+           "30: the game as made, as on the console (some scenes and loading screens update at 15 fps in the original too). "
+           "60: smooth, by real time. 90 and 120 are experimental and apply at the next start. Sets cutscene_fps and frame_rate together."),
+    Option("aspect", "Picture fit", "display", _c(("keep", "Keep shape"), ("stretch", "Stretch")), "keep",
+           "Keep shape: black bars on a window of another shape. Stretch: fills the window."),
+    Option("aspect_ratio", "Aspect ratio", "display", _c(("16:9", "Fixed 16:9"), ("auto", "Unlocked (window shape)")), "16:9",
+           "Unlocked shows more at the sides (or above and below). Applies at the next start."),
+    Option("hud_area", "HUD layout", "display", _c(("screen", "Full Screen"), ("16:9", "Centered")), "screen",
+           "With an aspect ratio wider than 16:9: the HUD at the screen's edges or in a 16:9 area in the middle."),
+    # ---- Graphics
+    Option("resolution_scale", "Internal resolution", "graphics",
            _c(("0.4", "360p"), ("0.5", "450p"), ("0.6", "540p"), ("0.75", "675p"), ("0.8", "720p"), ("1.0", "900p (original)"),
               ("1.2", "1080p"), ("1.6", "1440p"), ("2.0", "1800p"), ("2.4", "2160p"), ("3.0", "2700p")), "1.0",
-           "O tamanho em que o jogo é desenhado. Vale no próximo início."),
-    Option("scaling_filter", "Filtro de escala", "graphics",
-           _c(("bilinear", "Bilinear"), ("nearest", "Nearest"), ("bicubic", "Bicúbico"), ("zero_tangent", "Zero tangent"),
-              ("bspline", "B-spline"), ("mitchell", "Mitchell"), ("gaussian", "Gaussiano"), ("lanczos", "Lanczos"),
+           "The size the game renders at. Applies at the next start."),
+    Option("scaling_filter", "Scaling filter", "graphics",
+           _c(("bilinear", "Bilinear"), ("nearest", "Nearest"), ("bicubic", "Bicubic"), ("zero_tangent", "Zero tangent"),
+              ("bspline", "B-spline"), ("mitchell", "Mitchell"), ("gaussian", "Gaussian"), ("lanczos", "Lanczos"),
               ("area", "Area"), ("fsr1", "FSR 1")), "bilinear",
-           "Como a imagem do jogo é ampliada até a janela. FSR 1 usa EASU e nitidez RCAS."),
-    Option("sharpness", "Nitidez", "graphics",
-           _c(("0", "Desligada"), ("20", "20 %"), ("40", "40 %"), ("60", "60 %"), ("80", "80 %"), ("100", "100 %")), "0",
-           "Nitidez RCAS da AMD, quando o filtro de escala é FSR 1."),
-    Option("antialiasing", "Anti-aliasing", "graphics", _c(("off", "Desligado"), ("fxaa", "FXAA"), ("smaa", "SMAA 1x")), "off",
-           "Suaviza serrilhados na resolução do jogo, antes de ampliar. FXAA é leve; SMAA é mais nítido."),
-    Option("model_lod", "Detalhe dos modelos", "graphics", _c(("game", "Do jogo"), ("highest", "Máximo")), "game",
-           "Máximo: modelos mantêm o detalhe mais fino a qualquer distância."),
-    # ---- Controles (o menu F1 tem só esta; button_prompts, swap_confirm e o rebind por personagem são do Bayonetta 3 e não fazem nada no Cereza)
-    Option("layout", "Botões de face", "input",
-           _c(("auto", "Automático"), ("positional", "Posição (como no Switch)"), ("labels", "Letra impressa")), "auto",
-           "Posição: o botão da direita age como A. Letra impressa: o botão marcado A (Cross no PlayStation)."),
+           "How the game's picture is scaled to the window. FSR 1 uses EASU and RCAS sharpening."),
+    Option("sharpness", "Sharpness", "graphics",
+           _c(("0", "Off"), ("20", "20 %"), ("40", "40 %"), ("60", "60 %"), ("80", "80 %"), ("100", "100 %")), "0",
+           "AMD's RCAS sharpening, when the scaling filter is FSR 1."),
+    Option("antialiasing", "Anti-aliasing", "graphics", _c(("off", "Off"), ("fxaa", "FXAA"), ("smaa", "SMAA 1x")), "off",
+           "Smooths jagged edges at the game's resolution, before scaling. FXAA is light; SMAA is sharper."),
+    Option("frame_generation", "Frame generation", "graphics", _c(("off", "Off"), ("on", "On")), "off",
+           "Experimental: a generated picture between two frames. Frame rate 30: 60 on screen. Frame rate 60: 120 on screen, from the next start, smooth on a 120 Hz display or with adaptive sync. Needs Vertical sync On or Display. Adds about half a frame of delay."),
+    Option("info_overlay", "Info overlay", "graphics", _c(("off", "Off"), ("fps", "FPS only"), ("full", "Full")), "off",
+           "A box over the game: the frame rate, or also the frame time, resolution, filter and anti-aliasing in use, frame generation, sync and GPU."),
+    Option("model_lod", "Model detail", "graphics", _c(("game", "Game"), ("highest", "Highest")), "game",
+           "Highest: models keep their finest detail at any distance."),
+    # ---- Input (o menu F1 tem só esta; button_prompts, swap_confirm e o rebind por personagem não fazem nada neste jogo)
+    Option("layout", "Face buttons", "input",
+           _c(("auto", "Auto"), ("positional", "Position (as on Switch)"), ("labels", "Printed letter")), "auto",
+           "Position: the right button acts as A. Printed letter: the button marked A (Cross on PlayStation)."),
 )
 
 # Só do launcher: um perfil que fixa escala, filtro e sincronia para GPUs fracas (profile = low no graphics.ini).
-PROFILE = Option("profile", "Perfil", "graphics", _c(("custom", "Personalizado"), ("low", "Baixo consumo")), "custom",
-                 "Baixo consumo fixa a resolução, a sincronia e o filtro para GPUs fracas.")
+PROFILE = Option("profile", "Profile", "graphics", _c(("custom", "Custom"), ("low", "Low power")), "custom",
+                 "Low power fixes the resolution, vsync and filter for weak GPUs.")
 
 # Chaves que versões antigas do launcher gravaram no fim do graphics.ini e que o jogo não lê.
 LEGACY_KEYS = ("window_mode", "target_fps", "vram_profile")
 # Chaves de recursos que o motor ainda não tem: se estiverem ligadas no arquivo, o launcher as desliga ao salvar.
-UNSUPPORTED_OFF = {"upscaler": "off", "frame_generation": "off"}
+UNSUPPORTED_OFF = {"upscaler": "off"}
 
 BY_KEY: Dict[str, Option] = {o.key: o for o in OPTIONS}
 
 # Aba Controles do launcher: [general] do controllers.ini (o que o jogo lê em nnpad_sdl.c). 'layout' é o mesmo do menu F1.
 CONTROLLER_OPTIONS: Tuple[Option, ...] = (
-    Option("input", "Dispositivos de entrada", "input",
-           _c(("both", "Teclado e controle"), ("keyboard", "Só teclado e mouse"), ("controller", "Só controle")), "both",
-           "Só controle ignora o teclado e o mouse; só teclado ignora os controles."),
+    Option("input", "Input devices", "input",
+           _c(("both", "Keyboard and controller"), ("keyboard", "Keyboard and mouse only"), ("controller", "Controller only")), "both",
+           "Controller only ignores the keyboard and mouse; keyboard only ignores the controllers."),
     BY_KEY["layout"],
-    Option("rumble", "Vibração", "input", _c(("on", "Ligada"), ("off", "Desligada")), "on", "Vibração dos controles."),
-    Option("deadzone", "Zona morta dos direcionais", "input",
-           _c(("0.05", "5 %"), ("0.10", "10 % (padrão)"), ("0.15", "15 %"), ("0.20", "20 %"), ("0.25", "25 %")), "0.10",
-           "Quanto o direcional precisa se mover antes de contar. Aumente se o personagem anda sozinho."),
+    Option("rumble", "Rumble", "input", _c(("on", "On"), ("off", "Off")), "on", "Controller rumble."),
+    Option("deadzone", "Stick dead zone", "input",
+           _c(("0.05", "5 %"), ("0.10", "10 % (default)"), ("0.15", "15 %"), ("0.20", "20 %"), ("0.25", "25 %")), "0.10",
+           "How far the stick must move before it counts. Raise it if the character walks on its own."),
 )
 
 

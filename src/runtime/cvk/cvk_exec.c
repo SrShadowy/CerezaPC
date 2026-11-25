@@ -7,7 +7,6 @@
  * pass loads it (cvk_tex_sync) and counts as drawn after. Draws: cvk_draw.c.
  * The submit waits for the GPU (shortcut: synchronous execution; a fence ring replaces it when it is measured).
  */
-#include <stdlib.h>
 #include <string.h>
 
 #include "cvk_draw.h"
@@ -191,28 +190,7 @@ static void draw_op(VkCommandBuffer cmd, CvkPass *p, const CvkDrawArgs *a) {
     if (d.count && d.instances) cvk_draw(cmd, p, &p->st, &d);
 }
 
-static void dump_ubos(long f, int pass_idx, const CvkDrawState *s) {
-    printf("=== UBO DUMP frame=%ld pass=%d vp=%llx fp=%llx ===\n", f, pass_idx,
-           s->prog[0] ? (unsigned long long)s->prog[0]->st[0].code : 0ull,
-           s->prog[1] ? (unsigned long long)s->prog[1]->st[1].code : 0ull);
-    for (int st = 0; st < 2; st++) {
-        for (int k = 0; k < 8; k++) {
-            CvkRange r = s->ubo[st][k];
-            if (!r.addr || !r.size) continue;
-            size_t nf = r.size / 4;
-            if (nf > 96) nf = 96;
-            const float *p = (const float *)(uintptr_t)r.addr;
-            printf("  ubo[%d][%d] addr=0x%llx size=%llu:", st, k, (unsigned long long)r.addr, (unsigned long long)r.size);
-            for (size_t i = 0; i < nf; i++) {
-                if (i % 4 == 0) printf("\n    [%02zu..%02zu]", i, i + 3);
-                printf(" %11.5f", p[i]);
-            }
-            printf("\n");
-        }
-    }
-}
-
-static void replay(VkCommandBuffer cmd, CvkPass *p, const CvkCmdBuf *cb, int depth, long f, int *pidx, int *dc) {
+static void replay(VkCommandBuffer cmd, CvkPass *p, const CvkCmdBuf *cb, int depth) {
     size_t pos = 0;
     while (pos + sizeof(CvkOp) <= cb->len) {
         const CvkOp *o = (const CvkOp *)(cb->data + pos);
@@ -222,7 +200,7 @@ static void replay(VkCommandBuffer cmd, CvkPass *p, const CvkCmdBuf *cb, int dep
             const uint64_t *h = (const uint64_t *)(o + 1);
             for (uint64_t i = 0; i < o->a[0] && depth < 4; i++) {
                 const CvkCmdBuf *sub = cvk_cmd_of(h[i]);
-                if (sub && sub != cb) replay(cmd, p, sub, depth + 1, f, pidx, dc);
+                if (sub && sub != cb) replay(cmd, p, sub, depth + 1);
             }
             break;
         }
@@ -230,8 +208,6 @@ static void replay(VkCommandBuffer cmd, CvkPass *p, const CvkCmdBuf *cb, int dep
             cvk_pass_end(cmd, p);
             memcpy(&p->rt, o + 1, sizeof p->rt);
             p->have_rt = attachments(p);
-            (*pidx)++;
-            *dc = 0;
             break;
         case CVK_OP_CLEAR_COLOR:
             op_clear_color(cmd, p, o);
@@ -247,12 +223,7 @@ static void replay(VkCommandBuffer cmd, CvkPass *p, const CvkCmdBuf *cb, int dep
                 memcpy((uint8_t *)&p->st + o->a[0], (const void *)(uintptr_t)o->a[1], (size_t)o->a[2]);
             break;
         case CVK_OP_DRAW:
-            if (!p->st.render_off) {
-                if ((f == 1300 || f == 1305) && *dc == 0 && (*pidx == 2 || *pidx == 16 || *pidx == 20 || *pidx == 44 || *pidx == 45))
-                    dump_ubos(f, *pidx, &p->st);
-                (*dc)++;
-                draw_op(cmd, p, (const CvkDrawArgs *)(o + 1));
-            }
+            if (!p->st.render_off) draw_op(cmd, p, (const CvkDrawArgs *)(o + 1));
             break;
         case CVK_OP_UBO_UPDATE:                          /* the GPU writes the bytes into the buffer at this point */
             memcpy((void *)(uintptr_t)o->a[0], o + 1, o->blob);
@@ -291,8 +262,7 @@ void cvk_exec_submit(CvkCmdBuf *cb) {
     g_pass.in_pass = 0;                                  /* a submit starts with no pass; targets and state stay bound */
     if (!g_submits) cvk_draw_state_reset(&g_pass.st);
     double t0 = cvk_now_ms();
-    int pidx = -1, dc = 0;
-    replay(cmd, &g_pass, cb, 0, cvk_diag_frame(), &pidx, &dc);
+    replay(cmd, &g_pass, cb, 0);
     cvk_pass_end(cmd, &g_pass);
     VkMemoryBarrier host = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
                             .dstAccessMask = VK_ACCESS_HOST_READ_BIT};

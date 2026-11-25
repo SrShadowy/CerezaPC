@@ -22,7 +22,7 @@ static inline double fnan64(double r) {
  * a - 256 (RecipEstimate) or a - 128 (RecipSqrtEstimate) holds the low 8 bits of the result, which is always 256..511.
  * Written as the manual's pseudocode, RecipSqrtEstimate searched b upwards from 512 one step at a time while
  * a' * (b + 1)^2 < 2^28 (a' = 2a + 1 below 256, else (a & ~1) * 2 + 2), up to 510 steps per lane, in every FRSQRTE the
- * game runs (B2's lift: 40 sites). RecipEstimate was
+ * game runs. RecipEstimate was
  * ((2^19 / (2a + 1)) + 1) / 2. The tables were made by those two functions and equal them for every input a. */
 static const uint8_t fp_recpe_tab[256] = {
     0xff, 0xfd, 0xfb, 0xf9, 0xf7, 0xf5, 0xf3, 0xf1, 0xf0, 0xee, 0xec, 0xea, 0xe8, 0xe6, 0xe5, 0xe3, 0xe1, 0xdf, 0xdd, 0xdc, 0xda, 0xd8, 0xd7, 0xd5,

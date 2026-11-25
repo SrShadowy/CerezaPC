@@ -2,6 +2,7 @@
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
+from core.i18n import tr
 from ..components import ConsoleWidget
 
 
@@ -14,16 +15,16 @@ class ToolsTab(QWidget):
         layout = QVBoxLayout(self)
 
         btn_row = QHBoxLayout()
-        btn_sdk_test = QPushButton("Testes de Sanidade SDK")
+        btn_sdk_test = QPushButton(tr("SDK Sanity Tests"))
         btn_sdk_test.clicked.connect(lambda: self.run_tool_requested.emit(["tools/qa/sdk_test.sh"]))
 
         btn_sdk_build = QPushButton("Build SDK C++20")
         btn_sdk_build.clicked.connect(lambda: self.run_tool_requested.emit(["tools/build/build_sdk.sh"]))
 
-        btn_audit = QPushButton("Auditar Código")
+        btn_audit = QPushButton(tr("Audit Code"))
         btn_audit.clicked.connect(lambda: self.run_tool_requested.emit(["tools/qa/audit.sh"]))
 
-        btn_perf = QPushButton("Monitor de Hardware")
+        btn_perf = QPushButton(tr("Hardware Monitor"))
         btn_perf.clicked.connect(lambda: self.run_tool_requested.emit(["tools/qa/perf_monitor.sh", "5"]))
 
         btn_row.addWidget(btn_sdk_test)

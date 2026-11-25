@@ -174,7 +174,7 @@ static LARGE_INTEGER g_start;
  * visible; minimised = 3 for a NoSuspend application and no change at all in the suspending modes.)
  * Differences from the console, stated: (1) in the suspending modes (0, 2, 3) the console also FREEZES the application
  * while it is in the background (mode 3: also while obscured); this port does not freeze the game's threads: a minimised
- * or covered game keeps running, sound included ([witchtime] the close4 freeze was removed: it silenced the game whenever
+ * or covered game keeps running, sound included (the close4 freeze was removed: it silenced the game whenever
  * another window had the focus). (2) A window
  * that has never been in the foreground (the automated tests keep theirs off screen) is treated as in focus.
  * (3) Closing the window is the exit request: see oe_exit_request below.

@@ -1,4 +1,4 @@
-/* [witchtime] PlayStation / Xbox button prompts, no mod needed. Every prompt of the game comes from one atlas, core_sys_btn
+/* PlayStation / Xbox button prompts, no mod needed. Every prompt of the game comes from one atlas, core_sys_btn
  * (ui/ui_core*.dtt, texture 0 of core.wtp), 40 x 40 cells on a 4 x 4 block grid, named btn_NNN in core.uvd. A cell holds two
  * pictures: alpha is the button, RGB its backing (white on black): the same outline with its holes filled, 2 texels wider.
  * uibaseshader takes alpha from RGB when a vertex asks for it (in_attr14.y), so the action guides ("Climax") can draw a cell
@@ -228,4 +228,11 @@ void prompts_texture_gone(const uint8_t *mem) {
     lock_();
     if (g_mem == mem) g_mem = NULL;
     unlock_();
+}
+
+/* pcmenu.c: the layout a character's pad bindings start from before a first change. This game keeps no control type in
+ * its settings that the port reads, so the first layout. */
+int options_control_type(int ch) {
+    (void)ch;
+    return 0;
 }

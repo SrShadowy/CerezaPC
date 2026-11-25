@@ -5,7 +5,7 @@
  * From the old engine's table (nvn_vk_fmt.c tex_vkfmt), without its globals. Decisions:
  *   - ASTC is decoded on the CPU to RGBA8 (milestone M2, tex_astc.c); desktop GPUs have no ASTC;
  *   - DEPTH24_STENCIL8 / DEPTH24 are made as D32_SFLOAT(_S8_UINT): AMD has no D24 and 24-bit depth lost geometry on
- *     NVIDIA in the old engine (session 14); the extra precision does not change a correct result.
+ *     NVIDIA in the old engine; the extra precision does not change a correct result.
  */
 #include "cvk_internal.h"
 
@@ -83,7 +83,7 @@ VkImageAspectFlags cvk_aspect(VkFormat f) {
     }
 }
 
-/* NVN vertex attribute formats -> Vulkan (Eden bridge ConvertVertexAttrib's table). *kind: 0 float / normalized,
+/* NVN vertex attribute formats -> Vulkan. *kind: 0 float / normalized,
  * 1 unsigned integer, 2 signed integer (the shader then reads uvec4 / ivec4: MxIn.int_attrs / sint_attrs). */
 VkFormat cvk_vertex_format(int nf, int *kind) {
     *kind = 0;

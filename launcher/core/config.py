@@ -66,6 +66,22 @@ def set_general_value(lines: List[str], key: str, value: str) -> List[str]:
     return out
 
 
+def fps_from_keys(cutscene_fps: str, frame_rate: str) -> str:
+    """The Frame rate option from its two keys: cutscene_fps leaves the game's 30 fps mode, frame_rate goes above 60."""
+    if cutscene_fps.strip() != "60":
+        return "30"                                 # frame_rate does nothing in the 30 fps mode (measured: 30 fps with frame_rate = 120)
+    try:
+        fr = int(float(frame_rate))
+    except ValueError:
+        fr = 60
+    return ("120" if fr >= 105 else "90") if fr > 60 else "60"
+
+
+def keys_from_fps(fps: str) -> Dict[str, str]:
+    """The two keys of the file for a Frame rate value (frame_rate alone does nothing in the 30 fps mode)."""
+    return {"cutscene_fps": "30" if fps == "30" else "60", "frame_rate": fps if fps in ("90", "120") else "60"}
+
+
 class ConfigManager:
     """Gerencia leitura e persistência das configurações dos subsistemas."""
 
@@ -120,6 +136,8 @@ class ConfigManager:
         for opt in list(OPTIONS) + [PROFILE]:
             if opt.key == "size":
                 text = f"{raw['width']}x{raw['height']}" if "width" in raw and "height" in raw else opt.default
+            elif opt.key == "fps":
+                text = fps_from_keys(raw.get("cutscene_fps", "30"), raw.get("frame_rate", "60"))
             else:
                 text = raw.get(opt.key, opt.default)
             values[opt.key] = self._normalize(text, opt.choices)
@@ -135,6 +153,8 @@ class ConfigManager:
             value = config.get(opt.key)
             if opt.key == "size" and "x" in value:
                 updates["width"], updates["height"] = value.split("x", 1)
+            elif opt.key == "fps":
+                updates.update(keys_from_fps(value))
             else:
                 updates[opt.key] = value
         log.info("Salvando configurações gráficas: " + ", ".join(f"{k}={v}" for k, v in updates.items()))

@@ -4,6 +4,7 @@ import subprocess
 
 from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QTextEdit, QVBoxLayout, QWidget
 
+from core.i18n import tr
 from ..theme import THEME_COLORS
 
 
@@ -28,18 +29,18 @@ class LogsTab(QWidget):
         layout = QVBoxLayout(self)
 
         top_row = QHBoxLayout()
-        top_row.addWidget(QLabel("Nível mínimo:"))
+        top_row.addWidget(QLabel(tr("Minimum level:")))
 
         self.cmb_level = QComboBox()
         self.cmb_level.addItems(["DEBUG", "INFO", "WARNING", "ERROR"])
         self.cmb_level.setCurrentText("DEBUG")
         top_row.addWidget(self.cmb_level)
 
-        btn_clear = QPushButton("Limpar Tela")
+        btn_clear = QPushButton(tr("Clear Screen"))
         btn_clear.clicked.connect(self.clear)
         top_row.addWidget(btn_clear)
 
-        btn_open_file = QPushButton("Abrir arquivo")
+        btn_open_file = QPushButton(tr("Open file"))
         btn_open_file.clicked.connect(self._open_log_file)
         top_row.addWidget(btn_open_file)
 

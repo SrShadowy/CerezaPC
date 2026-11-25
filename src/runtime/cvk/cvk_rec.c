@@ -2,7 +2,7 @@
  * CerezaPC cvk — recording of the NVN binds, state and draws (replayed by cvk_exec.c into CvkDrawState).
  * Linux First: POSIX / C11. Budget: <= 350 lines (domain module).
  *
- * Argument orders as the Eden bridge's dispatcher (eden_vk_cmd_dispatch.cpp), which renders the game: SetViewport and
+ * Argument orders of the NVN entry points: SetViewport and
  * SetScissor take integers (x, y, w, h), SetDepthRange two floats, the plural forms (first, count, array).
  * Stages are NVNshaderStage (0 vertex 1 fragment 2 geometry 3 tess control 4 tess eval 5 compute).
  */
@@ -139,6 +139,7 @@ static void draw(Ctx *c, uint32_t mode, uint32_t type, uint32_t first, uint32_t 
                  uint32_t bi, uint32_t inst) {
     CvkDrawArgs d = {mode, type, first, count, ia, bv, bi, inst ? inst : 1};
     if (count) cvk_rec_op(A0, CVK_OP_DRAW, NULL, 0, &d, sizeof d);
+    if (count && cvk_drawtrace_on()) cvk_drawtrace(c, count, d.instances, ia, first);
 }
 static void draw_arrays(Ctx *c) { draw(c, (uint32_t)A1, 0, (uint32_t)A2, (uint32_t)A3, 0, 0, 0, 1); }
 static void draw_arrays_inst(Ctx *c) {

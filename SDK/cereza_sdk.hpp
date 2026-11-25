@@ -19,4 +19,5 @@
 #include "gameplay/input.hpp"
 
 #include "graphics/render.hpp"
+#include "graphics/model_lod.hpp"
 #include "storage/saves.hpp"

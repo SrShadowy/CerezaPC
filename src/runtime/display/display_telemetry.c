@@ -11,7 +11,7 @@ static LONG64 g_cs_steps, g_cs_hist[4];      /* game steps (1 + refreshes skippe
  * VSync Count Thread has counted, + 0x140 = the count at its previous present. Right after this call the game computes
  * steps = max(count - last, 1) and then stores last = count. */
 void display_clock_sample(uint64_t index_ptr) {
-    if (index_ptr) g_wnd_count_addr = index_ptr - 0x30 + 0x138;      /* session 13 (track V): known at normal speed too, for the wait below */
+    if (index_ptr) g_wnd_count_addr = index_ptr - 0x30 + 0x138;      /* known at normal speed too, for the wait below */
     if (!g_clockstat || !index_ptr) return;
     uint64_t count = rd64(index_ptr - 0x30 + 0x138), last = rd64(index_ptr - 0x30 + 0x140);
     LONG64 d = (LONG64)(count - last);
@@ -36,12 +36,12 @@ static void frame_queued(void) {
     if (!second_start.QuadPart) second_start = now;
     LONG64 n = InterlockedIncrement64(&g_frames);
     second_frames++;
-    {   /* session 14: the game's thread on the performance cores (set once), and where it is seen at each present */
+    {   /* the game's thread on the performance cores (set once), and where it is seen at each present */
         static DWORD tid;
         if (tid != GetCurrentThreadId()) { tid = GetCurrentThreadId(); display_perf_thread(); }
         if (g_pc_n > 0) { g_pc_frames++; if (g_cpu_class[GetCurrentProcessorNumber() & 255] < g_class_max) g_pc_frames_slow++; }
     }
-    if (InterlockedExchange(&g_planned, 0)) {                      /* session 14: decided before the present (display_present_plan) */
+    if (InterlockedExchange(&g_planned, 0)) {                      /* decided before the present (display_present_plan) */
         LONG64 held = InterlockedExchange64(&g_hold_ticks, 0);
         if (held) nvn_pf_pace(held);                               /* the hold of the finished frame is pacing time (it replaces the wait after the present) */
     } else {
@@ -62,7 +62,7 @@ static void frame_queued(void) {
         char title[160];
         if (g_lockstep) printf("speed: frame %lld, %lld frames presented in the last %.2f s (%.1f per second)%c", (long long)n, (long long)second_frames,
                                (double)(now.QuadPart - second_start.QuadPart) / (double)g_freq.QuadPart, (double)second_frames * (double)g_freq.QuadPart / (double)(now.QuadPart - second_start.QuadPart), 10);
-        if (gfx_options()->overlay && second_frames) {       /* track O: frame_time_overlay = on */
+        if (gfx_options()->overlay && second_frames) {       /* frame_time_overlay = on */
             double ms = (double)(now.QuadPart - second_start.QuadPart) * 1000.0 / (double)g_freq.QuadPart / (double)second_frames;
             printf("frame-time: %.2f ms per frame over the last second (%lld frames)\n", ms, (long long)second_frames);
             snprintf(title, sizeof title, "%s - frame %lld - %lld fps - %.2f ms per frame", g_title, (long long)n, (long long)second_frames, ms);
@@ -78,7 +78,7 @@ static void frame_queued(void) {
  * (1) WT_L1=1, TEST ONLY: per presented game frame, on the host's clock: the game's release from its wait for the window
  *     texture (display_wait_refresh), player 1's pad poll (nnhid.c), the present call (display_present_plan), the frame
  *     READY on the render thread (recorded and submitted: display_present_defer), vkQueuePresentKHR (display_present_done)
- *     and the display's vblank that follows it (the "shown" model of session 14: the first refresh that can show it).
+ *     and the display's vblank that follows it (the "shown" model of the first refresh that can show it).
  *     Percentiles over fight frames at exit (`l1-stage:` lines); `l1-press:` / `l1-after:` lines for every new press of
  *     player 1 in a fight (the injected press of the sequence) with the next presents.
  * (2) latency = normal | low | lowest (graphics.ini; WT_LATENCY=0|1|2 or the names wins):

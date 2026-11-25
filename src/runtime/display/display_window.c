@@ -59,7 +59,7 @@ static DWORD WINAPI window_thread(LPVOID arg) {
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = wndproc;
     wc.hInstance = GetModuleHandleA(NULL);
-    wc.lpszClassName = "witchtime_window";   /* [witchtime] */
+    wc.lpszClassName = "cerezapc_window";
     wc.style = CS_OWNDC;
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hIcon = (HICON)LoadImageA(wc.hInstance, MAKEINTRESOURCEA(1), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0);   /* [Recomps#1] the game's icon (scripts/make_icon.py), NULL without it */
@@ -87,7 +87,7 @@ static DWORD WINAPI window_thread(LPVOID arg) {
     GetModuleFileNameA(NULL, exe, sizeof exe);
     const char *base = strrchr(exe, '\\') ? strrchr(exe, '\\') + 1 : exe, *show = getenv("WT_SHOW");
     int visible = show ? atoi(show) != 0 : !_stricmp(base, "cereza-game.exe");   /* [Recomps#1] our exe: on screen (WT_SHOW=0 hides) */
-    snprintf(g_title, sizeof g_title, "%s", getenv("WT_TITLE") ? getenv("WT_TITLE") : "CerezaOrigins");   /* [witchtime] window title */
+    snprintf(g_title, sizeof g_title, "%s", getenv("WT_TITLE") ? getenv("WT_TITLE") : "CerezaOrigins");   /* window title */
     if (visible)
         g_hwnd = CreateWindowExA(go->window_mode == 2 ? WS_EX_TOPMOST : 0, wc.lpszClassName, g_title, style | WS_VISIBLE, px, py, r.right - r.left,
                                  r.bottom - r.top, NULL, NULL, wc.hInstance, NULL);
@@ -103,17 +103,17 @@ static DWORD WINAPI window_thread(LPVOID arg) {
         RegisterRawInputDevices(&rid, 1, sizeof rid);
         atexit(mouse_release);
     }
-    gfx_aspect_window(cw, ch);                       /* [witchtime] aspect_ratio = auto: the client size (borderless / fullscreen: the monitor) */
+    gfx_aspect_window(cw, ch);                       /* aspect_ratio = auto: the client size (borderless / fullscreen: the monitor) */
     InterlockedExchange(&g_ready, 1);
     MSG msg;
     while (GetMessageA(&msg, NULL, 0, 0) > 0) { TranslateMessage(&msg); DispatchMessageA(&msg); }
     return 0;
 }
 
-int display_window_apply(void) { return 0; }      /* [witchtime] Windows: the PC menu's window changes apply at the next start (pcmenu.c says so) */
+int display_window_apply(void) { return 0; }      /* Windows: the PC menu's window changes apply at the next start (pcmenu.c says so) */
 
 #else
-/* [witchtime] window / width / height changed in the PC menu (pcmenu.c): SDL's window calls are made on the window's thread, at
+/* window / width / height changed in the PC menu (pcmenu.c): SDL's window calls are made on the window's thread, at
  * the event pushed here (borderless and fullscreen are both SDL's desktop fullscreen, as at the start). 1 = it will be done. */
 static Uint32 g_apply_ev;
 int display_window_apply(void) {
@@ -142,7 +142,7 @@ static void window_apply(SDL_Window *w) {
     printf("display: window %s, client %dx%d pixels now%c", go->window_mode ? "desktop fullscreen" : "windowed", pw, ph, 10);
 }
 #ifdef __APPLE__
-/* [witchtime] macOS: App Nap. A program whose window is hidden or covered and that plays no sound gets its timers held
+/* macOS: App Nap. A program whose window is hidden or covered and that plays no sound gets its timers held
  * back by the system: the refresh clock's thread (vsync_thread) then woke up to 100 ms late, 24 fps in a Shibuya fight
  * that runs at 60 (a test run with WT_SHOW=0 and WT_AUDIO_MUTE=1; with the audio device open it did not happen). An
  * activity of the "user initiated, latency critical" kind, held for the whole run, tells the system not to. Through the
@@ -197,7 +197,7 @@ static SDL_Window *window_open(void) {
     SDL_GetWindowSizeInPixels(w, &pw, &ph);
     printf("display: window %s, client %dx%d pixels (SDL %s video%s)%c", go->window_mode ? "desktop fullscreen" : "windowed", pw, ph,
            SDL_GetCurrentVideoDriver(), visible ? "" : ", hidden (WT_SHOW=0)", 10);
-    {   /* [witchtime] aspect_ratio = auto: the window's shape; borderless / fullscreen: the monitor's (the window may not have its size yet) */
+    {   /* aspect_ratio = auto: the window's shape; borderless / fullscreen: the monitor's (the window may not have its size yet) */
         const SDL_DisplayMode *dm = go->window_mode ? SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(w)) : NULL;
         gfx_aspect_window(dm ? dm->w : pw, dm ? dm->h : ph);
     }

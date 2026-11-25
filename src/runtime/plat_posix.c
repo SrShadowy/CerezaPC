@@ -6,7 +6,7 @@
 #endif
 #include "plat.h"
 #include "posix/win32_absent.h"
-#include "plat_hash.h"                        /* [witchtime] SHA-1 / MD5 of our own: no libcrypto */
+#include "plat_hash.h"                        /* SHA-1 / MD5 of our own: no libcrypto */
 #include <dirent.h>
 #include <locale.h>
 #include <dlfcn.h>
@@ -14,7 +14,7 @@
 #include <fnmatch.h>
 #include <sys/stat.h>
 #ifdef __APPLE__
-/* [witchtime] macOS (Apple silicon). What differs from Linux, each at its place below: thread ids, timed waits (no
+/* macOS (Apple silicon). What differs from Linux, each at its place below: thread ids, timed waits (no
  * CLOCK_MONOTONIC condition variables), fibers (a context switch of our own: ucontext is deprecated there), 16 KB pages
  * (plat_mprotect), the guest's fixed addresses (plat_guest_space), the memory map (mach_vm_region for /proc/self/maps),
  * the write watch (write faults for userfaultfd), the libraries' names. */
@@ -36,7 +36,7 @@ static DWORD self_tid(void) { uint64_t id = 0; pthread_threadid_np(NULL, &id); r
 #include <sys/syscall.h>
 #include <ucontext.h>
 #endif
-#if !defined(__APPLE__) && !defined(PAGEMAP_SCAN)                          /* [witchtime] Linux 6.7's uapi, for older kernel headers (the release builds
+#if !defined(__APPLE__) && !defined(PAGEMAP_SCAN)                          /* Linux 6.7's uapi, for older kernel headers (the release builds
                                                  on Ubuntu 22.04); whether the kernel has it is asked at run time */
 #define PAGEMAP_SCAN _IOWR('f', 16, struct pm_scan_arg)
 #define PAGE_IS_WRITTEN (1 << 1)
@@ -54,7 +54,7 @@ struct pm_scan_arg { __u64 size, flags, start, end, walk_end, vec, vec_len, max_
 #endif
 
 #ifndef __APPLE__
-/* [witchtime] the start of this module: the program, or libwitchtime.so when the launcher runs the game in its process */
+/* the start of this module: the program, or the runtime library when a launcher runs the game in its process */
 extern const char __ehdr_start __attribute__((visibility("hidden")));
 #define SELF_MODULE ((HMODULE)&__ehdr_start)
 static DWORD self_tid(void) { return (DWORD)syscall(SYS_gettid); }
@@ -317,7 +317,7 @@ BOOL InitOnceExecuteOnce(INIT_ONCE *once, BOOL (*fn)(INIT_ONCE *, PVOID, PVOID *
 
 DWORD FlsAlloc(void (*dtor)(PVOID)) { pthread_key_t k; return pthread_key_create(&k, dtor) ? FLS_OUT_OF_INDEXES : (DWORD)k; }
 #ifdef __APPLE__
-/* [witchtime] macOS: ucontext is deprecated there, and swapcontext makes two system calls for the signal mask. A fiber's
+/* macOS: ucontext is deprecated there, and swapcontext makes two system calls for the signal mask. A fiber's
  * context is what AAPCS64 keeps across a call: x19..x28, the frame pointer, the return address, the stack pointer and
  * d8..d15. wt_fiber_swap saves it in `from` and continues `to`; a new fiber starts in wt_fiber_start with its Fiber in
  * x19. (x18 is the system's and never touched.) */
@@ -388,7 +388,7 @@ static size_t g_nregions, g_cap;
 static pthread_mutex_t g_reg_lock = PTHREAD_MUTEX_INITIALIZER;
 static size_t page_up(size_t n) { return (n + 4095) & ~(size_t)4095; }
 #ifdef __APPLE__
-/* [witchtime] mprotect for 4 KB ranges on a host with larger pages (16 KB on Apple silicon; mprotect refuses an address
+/* mprotect for 4 KB ranges on a host with larger pages (16 KB on Apple silicon; mprotect refuses an address
  * inside one). Access is given to every host page the range touches and taken only from the ones it covers whole: what
  * the guest may reach it always can, and a protection that cannot be had exactly is the weaker one. */
 int plat_mprotect(void *p, size_t size, int prot) {
@@ -397,7 +397,7 @@ int plat_mprotect(void *p, size_t size, int prot) {
     else { a = (a + hp) & ~hp; e &= ~hp; }
     return e > a ? mprotect((void *)a, e - a, prot) : 0;
 }
-/* [witchtime] The guest's fixed addresses (the image at 0x7100000000, the import area, the sdk at 0x7500000000) lie where
+/* The guest's fixed addresses (the image at 0x7100000000, the import area, the sdk at 0x7500000000) lie where
  * macOS's own allocator reserves 12 GB at a place it picks anew for every process, between 0x7000000000 and 0x8000000000:
  * about every second start it is in the way. plat_guest_space, called first thing, reserves the whole range; when part
  * of it is taken it starts the program again (the same process, a new address space layout), a few milliseconds each
@@ -477,7 +477,7 @@ static int to_prot(DWORD p) {
  * (an older kernel, userfaultfd not allowed) a watched region answers "every page written": always correct, only slower. */
 static int g_uffd = -1, g_pagemap = -1, g_ww_state;   /* g_ww_state: 0 not tried, 1 on, 2 not available */
 #ifdef __APPLE__
-/* [witchtime] macOS has no userfaultfd and no way to ask which pages were written. A watched region is kept read-only
+/* macOS has no userfaultfd and no way to ask which pages were written. A watched region is kept read-only
  * instead: the first write to a page faults (SIGBUS), the handler notes the page as written and makes it writable, and the
  * write runs again. Asking with a reset makes the pages read-only again. A host page is 16 KB, four of the guest's: a fault
  * marks all four, a question clears only the ones it asked about but takes the write access of the whole host page, so
@@ -848,7 +848,7 @@ DWORD GetModuleFileNameA(HMODULE m, LPSTR out, DWORD n) {
     return (DWORD)len;
 #endif
 }
-/* [witchtime] ExitProcess (plat.h). A host that runs the game in its own process (launcher/, through libwitchtime.so) sets
+/* ExitProcess (plat.h). A host that runs the game in its own process (through the runtime library) sets
  * the hook to see the exit first: it goes back to its own screens instead of ending with the game. */
 void (*plat_exit_hook)(int code);
 void plat_exit_process(int code) {

@@ -19,7 +19,7 @@ typedef struct { uint16_t internal, format, type; uint8_t bpb, bw, bh, kind; } F
 enum { K_TEX = 0x5854564e, K_PROG = 0x5250564e, K_CMD = 0x4443564e, K_TPOOL = 0x5054564e, K_SPOOL = 0x5053564e, K_WIN = 0x4e57564e };
 enum { K_SYNC = 0x5953564e, K_QUEUE = 0x5551564e };
 
-typedef struct { uint8_t min, mag, ws, wt, wr, cmode, cfunc, reduction; float lodmin, lodmax, bias, aniso, border[4]; uint8_t border_kind, pad[3]; float lod_snap; } SamplerParams;   /* 48 bytes = NVNsampler (0x30); border_kind: 0 float, 1 unsigned, 2 signed integers in border[] */
+typedef struct { uint8_t min, mag, ws, wt, wr, cmode, cfunc, reduction; float lodmin, lodmax, bias, aniso, border[4]; uint8_t border_kind, pad[3]; float lod_snap; } SamplerParams;   /* 48 bytes = NVNsampler (0x30); border_kind: 0 float, 1 unsigned, 2 signed integers in border*/
 typedef struct { uint8_t set, target, dsmode, pad; uint16_t format; int16_t lvl0, nlvl, lay0, nlay; uint8_t swz[4]; } View;               /* fits NVNtextureView (0x28) */
 typedef struct {                                                                                                                       /* fits NVNtextureBuilder (0x80) */
     int32_t flags, target, format, width, height, depth, levels, samples, dsmode, has_layout;
@@ -48,7 +48,7 @@ typedef struct Tex {
     VNode *views;
     void *vk;                              /* the Vulkan back end's record of this texture (nvn_vk_draw.c: VTex), NULL until first used */
     void *prep;                            /* #45: its ASTC decode on tex_prep's threads (nvn_gl.c), render thread's */
-    long long ahead_seen;                  /* session 8 (nvn_vk_draw.c tex_ahead): 1 + the frame the render thread first saw this record; -1 = looked at, not taken */
+    long long ahead_seen;                  /* (nvn_vk_draw.c tex_ahead): 1 + the frame the render thread first saw this record; -1 = looked at, not taken */
 } Tex;
 static inline void tex_set_gpu_written(Tex *t, const char *where) {
     if (!t) return;
@@ -86,7 +86,7 @@ typedef struct { uint64_t addr, size; } Range;
 typedef struct { Tex *tex; View view; } TargetRef;
 
 typedef struct { int count; const uint64_t *handles; } SubmitJob;
-typedef struct { Window *win; int index; int shot_fight; } PresentJob;      /* shot_fight (session 13, test): fight frame whose picture this present is, 0 = none; set when the game queues the present */
+typedef struct { Window *win; int index; int shot_fight; } PresentJob;      /* shot_fight: fight frame whose picture this present is, 0 = none; set when the game queues the present */
 typedef struct { SyncObj *o; int flags; uint64_t timeout; int result; } SyncJob;
 typedef struct { Tex *tex; View view; int has_view; int region[6]; const void *data; int64_t row_stride; } WriteJob;
 typedef struct { Tex *tex; View view; int has_view, to_pool; int region[6]; void *out; int64_t row_stride, image_stride; } ReadJob;      /* to_pool: nvnTextureInvalidateTexels */
@@ -146,7 +146,7 @@ int nvn_front_handle(TexPool *tp, SamplerPool *sp, uint64_t nh, Tex **t, View *v
  * collects old command lists. Returns the number of the frame just presented. */
 long long nvn_front_frame_end(long long draws, long long skipped, long long clears);
 long long nvn_front_frame_next(void);                                       /* number the frame being presented will get */
-/* WT_COMPUTE_CMP=<folder> (V1 session 5): a dispatch named by the hash of its inputs; its written ranges saved once landed. */
+/* WT_COMPUTE_CMP=<folder> (V1 ): a dispatch named by the hash of its inputs; its written ranges saved once landed. */
 void nvn_front_ccmp_dispatch(const Range *ubo, const Range *ssbo, uint32_t written, const uint8_t *code, int code_len, unsigned gx, unsigned gy, unsigned gz);
 void nvn_front_ccmp_landed(void);
 void nvn_front_take_dead(void (*drop)(int kind, void *host));               /* deferred deletion list: drop(K_TEX | K_PROG, host struct) */

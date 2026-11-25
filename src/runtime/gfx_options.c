@@ -1,4 +1,4 @@
-/* Track O (options), first set (track V session 4): config\graphics.ini.
+/* Track O (options), first set: config\graphics.ini.
  *
  * Path: WT_GRAPHICS_CONFIG=<file> when set; else graphics.ini beside the file WT_CONFIG names (WT_CONFIG is the
  * path of controllers.ini, nnpad_sdl.c); else <exe folder>\..\config\graphics.ini. Written with the defaults and their
@@ -77,11 +77,9 @@ static const char *const k_default_ini =
 "\r\n"
 "; resolution_scale = 1.0\r\n"
 /* PR #8 (stephenjayakar): the range goes above 1.0 (supersampling); capped at 2.0 there (review 2026-10-16), strong GPUs only */
-/* [witchtime] Bayonetta 3's sizes (1600x900) and the measurements of 2026-10-25 (docs/STATUS.md, "Resolution scale") */
-";   Internal resolution scale, 0.25 to 3.0 (Vulkan only; OpenGL ignores it). 1.0 = the game's own size: Bayonetta 3\r\n"
+";   Internal resolution scale, 0.25 to 3.0 (Vulkan only; OpenGL ignores it). 1.0 = the game's own size: the game\r\n"
 ";   renders at 1600x900. 1.2 = 1920x1080, 1.6 = 2560x1440, 2.4 = 3840x2160 (4K): drawn larger, shown at the window's\r\n"
-";   size (width / height above). Measured on an RX 9070 XT (2026-10-25): 59.6-59.9 fps in a fight at every one of\r\n"
-";   them; 2.4 takes about 1 GB of video memory more. The first run at a scale other than 1.0 holds the loading screens\r\n"
+";   size (width / height above). Larger scales take more video memory. The first run at a scale other than 1.0 holds the loading screens\r\n"
 ";   for about two minutes once, while the shaders are translated for it.\r\n"
 "resolution_scale = 1.0\r\n"
 "\r\n"
@@ -130,21 +128,25 @@ static const char *const k_default_ini =
 "pause_hint = first\r\n"
 "\r\n"
 "; frame_rate = 60      (60 .. 120; EXPERIMENTAL above 60)\r\n"
-";   60: the game as made. 61 .. 120: the game's frame clock measures real time (its 1.0 floor lowered,\r\n"
-";   runtime/game_shim_eh.c h_frame_clock) and the runtime paces the game at this value; the title, menus and cutscenes\r\n"
-";   run at it too (as cutscene_fps = 60). The game's timers that count frames are converted one by one\r\n"
-";   (tools/wtbuild/fps_counters.txt; docs/STATUS.md, \"Frame rates above 60\"): some effects, input windows and countdowns\r\n"
-";   may still run faster than at 60.\r\n"
+";   Above 60 the game's frame clock measures real time (src/hooks/hooks_timing.c h_frame_clock) and the runtime paces the\r\n"
+";   game at this value. It works only together with cutscene_fps = 60 below: this game runs everything in its 30 fps\r\n"
+";   mode, and frame_rate has no effect until cutscene_fps leaves it. The PC settings panel and the launcher set both\r\n"
+";   with one \"Frame rate\" row: 30 (the game as made), 60, 90 or 120. Some effects, input windows and countdowns may\r\n"
+";   still run faster than at 30.\r\n"
 "frame_rate = 60\r\n"
 "\r\n"
 "; cutscene_fps = 30 | 60\r\n"
-";   30: the game's own 30 fps mode on the title, in menus and in cutscenes, as on the console.\r\n"
-";   60: those run in its 60 fps mode, as gameplay does (timing stays real time). Movies keep their own rate.\r\n"
+";   30: the game's own 30 fps mode, as on the console. In this game it covers the title, menus, gameplay and cutscenes\r\n"
+";   (some cutscenes, the loading screens and the menus update at 15 fps in the original too, and stay so).\r\n"
+";   60: all of them at 60 fps. The game's frame clock takes the real time of each frame, so the game keeps its speed\r\n"
+";   (a route recorded at 30 replayed at 60 reaches the same point at the same moment). Movies keep their own rate.\r\n"
 "cutscene_fps = 30\r\n"
 "\r\n"
 "; model_lod = game | highest\r\n"
 ";   game: models lose detail with distance and far ones disappear, as on the console. highest: every model with detail\r\n"
 ";   levels stays at its finest and stays drawn far away; weaker GPUs may lose frame rate. Applies while the game runs.\r\n"
+";   highest uses the game's own forced-level path of its model LOD selector (docs/re_notes.md, \"LOD de modelos\"):\r\n"
+";   about 2x the triangles in the first level, about 3 % more GPU time on an RX 9070 XT.\r\n"
 "model_lod = game\r\n"
 "\r\n"
 "; film_grain = on | off      (Vulkan)\r\n"
@@ -184,32 +186,33 @@ static const char *const k_default_ini =
 ";   sharper and cleaner edges. Applies while the game runs.\r\n"
 "antialiasing = off\r\n"
 "\r\n"
+"; info_overlay = off | fps | full\r\n"
+";   A small box over the game's picture. fps: the frame rate (the game's, and the one shown when frame generation is\r\n"
+";   on). full: also the frame time, the resolution (the game's, then the window's), the anti-aliasing and scaling filter\r\n"
+";   in use, frame generation, vsync and the GPU. Applies while the game runs.\r\n"
+"info_overlay = off\r\n"
+"\r\n"
 "; sharpness = 0 .. 100      (with an upscaler mode above, or scaling_filter = fsr1)\r\n"
 ";   0: the picture as the upscaler gives it. Above 0 it is sharpened after the upscaler, FSR 3.1, DLSS or FSR 4 alike\r\n"
 ";   (AMD's RCAS filter): 100 is the strongest. High values can show bright outlines and more noise. Applies while the\r\n"
 ";   game runs.\r\n"
 "sharpness = 0\r\n"
 "\r\n"
-"; frame_generation = off | on      (Vulkan, Windows; experimental, untested)\r\n"
+"; frame_generation = off | on      (experimental)\r\n"
 ";   A generated picture is shown between every two frames of the game, so the screen gets twice the game's frame rate.\r\n"
-";   It needs an upscaler mode above (any but off: that is where the motion vectors come from), your own DLLs beside\r\n"
-";   the game executable, and a display that shows twice the game's frame rate (120 Hz for 60 fps) or vsync = off.\r\n"
-";   Menus, movies and anything without a 3D scene are shown as they are. It adds about half a frame of delay, and the\r\n"
-";   HUD can smear on generated pictures. Where it cannot run the game is shown as before and the log says why.\r\n"
-";   Applies while the game runs.\r\n"
+";   The engine builds it itself, from the depth and an optical flow between the two frames. It costs GPU time, adds\r\n"
+";   about half a frame of delay, and the HUD can smear on generated pictures. Menus and loading screens are shown as\r\n"
+";   they are. It needs vsync = on or display (a FIFO swapchain): the generated picture goes into the refresh between\r\n"
+";   two of the game's. Game at 30 (cutscene_fps = 30): 60 on screen. Game at 60 (cutscene_fps = 60, frame_rate = 60):\r\n"
+";   the clock runs at 120 from the next start, 120 on screen; smooth on a 120 Hz display or with adaptive sync (VRR),\r\n"
+";   at 144 Hz without it the pictures are not shown for equal times (WT_FG_CLOCK=0 keeps the 60 Hz clock).\r\n"
+";   Turning it on or off applies while the game runs; the 120 Hz clock only at the next start.\r\n"
 "frame_generation = off\r\n"
 "\r\n"
-"; frame_generator = fsr | dlss      (with frame_generation = on)\r\n"
-";   Whose frame generation makes the pictures, with your own DLLs beside the game executable:\r\n"
-";   fsr: AMD's amd_fidelityfx_loader_vk.dll and amd_fidelityfx_framegeneration_vk.dll (FSR SDK 2.4.0 or newer).\r\n"
-";   dlss: NVIDIA's nvngx_dlss.dll and nvngx_dlssg.dll from a game that has DLSS frame generation (RTX 40 or newer).\r\n"
-";   Applies while the game runs.\r\n"
+"; frame_generator = fsr | dlss      (kept for older files: the engine's own frame generation does not use it)\r\n"
 "frame_generator = fsr\r\n"
 "\r\n"
-"; frame_generation_hud = on | off      (with frame_generation)\r\n"
-";   on: the generator also gets each frame as it was before the game drew its HUD over it, so health bars, the combo\r\n"
-";   counter and button prompts stay sharp and still on generated pictures. off: it gets the finished frame only (the HUD\r\n"
-";   can smear when the camera moves). Try off if the HUD flickers or parts of it are missing. Applies while the game runs.\r\n"
+"; frame_generation_hud = on | off      (kept for older files: not used today)\r\n"
 "frame_generation_hud = on\r\n"
 "\r\n"
 "; bc7_textures = off | on      (Vulkan, GPUs without ASTC)\r\n"
@@ -261,6 +264,7 @@ static const char *const k_default_ini =
 #define GFX_LOW_SCALE 0.5f
 #define GFX_LOW_SCALE_TEXT "0.50"
 static GfxOptions g_opt;
+static int g_fg_clock;                      /* frame rate 60 + frame generation: paced at 120 (gfx_fg_clock) */
 static INIT_ONCE g_once = INIT_ONCE_STATIC_INIT;
 
 static void trim(char *s) {
@@ -282,7 +286,7 @@ static void opt_path(char *out) {
         return;
     }
     GetModuleFileNameA(NULL, exe, MAX_PATH);
-    char *s = strrchr(exe, '\\'), *s2 = strrchr(exe, '/');      /* [witchtime] '/' on Linux: build/witch-time-game/../config was not a folder, the file was never read */
+    char *s = strrchr(exe, '\\'), *s2 = strrchr(exe, '/');      /* '/' on Linux: the executable's folder is found by either separator */
     if (s2 > s) s = s2;
     if (s) *s = 0;
     snprintf(tmp, sizeof tmp, "%s\\..\\config\\graphics.ini", exe);
@@ -296,25 +300,25 @@ static int filter_of(const char *v) {      /* an unknown value is bilinear */
     return GFX_FILTER_BILINEAR;
 }
 static int aa_of(const char *v) { return !_stricmp(v, "fxaa") ? 1 : !_stricmp(v, "smaa") ? 2 : 0; }
-static int upscaler_of(const char *v) {      /* [witchtime] issue 118: GfxOptions.upscaler; an unknown value is off */
+static int upscaler_of(const char *v) {      /* GfxOptions.upscaler; an unknown value is off */
     static const char *const k[] = {"off", "fsr3", "fsr3_quality", "fsr3_balanced", "fsr3_performance", "fsr3_ultra_performance",
-                                    "dlaa", "dlss_quality", "dlss_balanced", "dlss_performance", "dlss_ultra_performance",      /* [witchtime] issue 190: 6 .. 10 (nvn_vk_dlss.c) */
-                                    "fsr4", "fsr4_quality", "fsr4_balanced", "fsr4_performance", "fsr4_ultra_performance"};      /* [witchtime] 11 .. 15 (nvn_vk_fsr4.c) */
+                                    "dlaa", "dlss_quality", "dlss_balanced", "dlss_performance", "dlss_ultra_performance",      /* 6 .. 10 (nvn_vk_dlss.c) */
+                                    "fsr4", "fsr4_quality", "fsr4_balanced", "fsr4_performance", "fsr4_ultra_performance"};      /* 11 .. 15 (nvn_vk_fsr4.c) */
     for (int i = 1; i < 16; i++) if (!_stricmp(v, k[i])) return i;
     return 0;
 }
-static int framegen_of(const char *v) { return !_stricmp(v, "fsr") ? 1 : !_stricmp(v, "dlss") ? 2 : !_stricmp(v, "test") ? 3 : 0; }      /* (on: by frame_generator, below) */      /* [witchtime] GfxOptions.frame_gen (test: WT_FRAMEGEN only, the real frame twice) */
+static int framegen_of(const char *v) { return !_stricmp(v, "fsr") ? 1 : !_stricmp(v, "dlss") ? 2 : !_stricmp(v, "test") ? 3 : 0; }      /* (on: by frame_generator, below) */      /* GfxOptions.frame_gen (test: WT_FRAMEGEN only, the real frame twice) */
 static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
     (void)once; (void)ctx;
-    GfxOptions *o = arg ? (GfxOptions *)arg : &g_opt;      /* [witchtime] arg: gfx_option_set reads the file again into a copy */
+    GfxOptions *o = arg ? (GfxOptions *)arg : &g_opt;      /* arg: gfx_option_set reads the file again into a copy */
     int written = 0, unknown = 0;
     memset(o, 0, sizeof *o);
     o->bc7_textures = 1;                       /* #54: a graphics.ini from before the key */
-    o->aniso = 16; o->texture_lod_bias = -1.0f;      /* [witchtime] fixed at the sharpest since 2026-11-10: no keys, no menu rows (profile = low and WT_TEXTURE_LOD_BIAS still change them) */
-    o->width = 1280; o->height = 720; o->scale = 1.0f; o->present = 5;      /* vsync = auto when the key is missing (track V session 14) */
+    o->aniso = 16; o->texture_lod_bias = -1.0f;      /* fixed at the sharpest since 2026-11-10: no keys, no menu rows (profile = low and WT_TEXTURE_LOD_BIAS still change them) */
+    o->width = 1280; o->height = 720; o->scale = 1.0f; o->present = 5;      /* vsync = auto when the key is missing */
     o->scale_filter = GFX_FILTER_BILINEAR;      /* scaling_filter when the key is missing */
     opt_path(o->path);
-    if (!arg && !getenv("WT_GRAPHICS_CONFIG") && !getenv("WT_CONFIG")) gfx_ini_refresh(o->path);      /* [witchtime] a test's file stays as it is */
+    if (!arg && !getenv("WT_GRAPHICS_CONFIG") && !getenv("WT_CONFIG")) gfx_ini_refresh(o->path);      /* a test's file stays as it is */
     FILE *f = fopen(o->path, "rb");
     if (!f) {
         char b[MAX_PATH];
@@ -338,19 +342,20 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         else if (!_stricmp(key, "gpu")) { if (_stricmp(val, "auto")) snprintf(o->gpu, sizeof o->gpu, "%s", val); }
         else if (!_stricmp(key, "console_mode")) o->handheld = !_stricmp(val, "handheld");
         else if (!_stricmp(key, "resolution_scale")) { float v = (float)atof(val); if (v > 0) o->scale = v; }
-        else if (!_stricmp(key, "anisotropic_filtering") || !_stricmp(key, "texture_lod_bias")) { }      /* [witchtime] keys of older files: not used any more */
+        else if (!_stricmp(key, "anisotropic_filtering") || !_stricmp(key, "texture_lod_bias")) { }      /* keys of older files: not used any more */
         else if (!_stricmp(key, "frame_time_overlay")) o->overlay = !_stricmp(val, "on") || !strcmp(val, "1");
         else if (!_stricmp(key, "profile")) o->profile = !_stricmp(val, "low");
         else if (!_stricmp(key, "shader_wait")) o->shader_skip = !_stricmp(val, "skip");
         else if (!_stricmp(key, "latency")) g_gfx_latency = !_stricmp(val, "lowest") ? 2 : !_stricmp(val, "low") ? 1 : 0;      /* track L1 (display.c latency_mode) */
-        else if (!_stricmp(key, "model_lod")) o->model_lod_high = !_stricmp(val, "highest");      /* [witchtime] issue 86 */
-        else if (!_stricmp(key, "film_grain")) o->no_film_grain = !_stricmp(val, "off");      /* [witchtime] issue 86 */
-        else if (!_stricmp(key, "upscaler")) o->upscaler = upscaler_of(val);      /* [witchtime] issue 118 */
+        else if (!_stricmp(key, "model_lod")) o->model_lod_high = !_stricmp(val, "highest");
+        else if (!_stricmp(key, "film_grain")) o->no_film_grain = !_stricmp(val, "off");
+        else if (!_stricmp(key, "upscaler")) o->upscaler = upscaler_of(val);
         else if (!_stricmp(key, "scaling_filter")) o->scale_filter = filter_of(val);
         else if (!_stricmp(key, "antialiasing")) o->antialiasing = aa_of(val);
-        else if (!_stricmp(key, "sharpness")) { float v = (float)atof(val) / 100.0f; o->sharpness = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }      /* [witchtime] issue 119 */
-        else if (!_stricmp(key, "frame_generation_hud")) o->frame_gen_no_hud = !_stricmp(val, "off");      /* [witchtime] issue 119 */
-        else if (!_stricmp(key, "frame_generation")) { int k = framegen_of(val); o->frame_gen_on = !_stricmp(val, "on") || k == 1 || k == 2; if (k == 1 || k == 2) o->frame_gen_kind = k; }      /* [witchtime] issue 119: off | on (fsr, dlss: on with that generator, as a test build wrote it) */
+        else if (!_stricmp(key, "info_overlay")) o->info_overlay = !_stricmp(val, "full") ? 2 : !_stricmp(val, "fps") ? 1 : 0;
+        else if (!_stricmp(key, "sharpness")) { float v = (float)atof(val) / 100.0f; o->sharpness = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
+        else if (!_stricmp(key, "frame_generation_hud")) o->frame_gen_no_hud = !_stricmp(val, "off");
+        else if (!_stricmp(key, "frame_generation")) { int k = framegen_of(val); o->frame_gen_on = !_stricmp(val, "on") || k == 1 || k == 2; if (k == 1 || k == 2) o->frame_gen_kind = k; }      /* off | on (fsr, dlss: on with that generator, as a test build wrote it) */
         else if (!_stricmp(key, "frame_generator")) { int k = framegen_of(val); if (k == 1 || k == 2) o->frame_gen_kind = k; }
         else if (!_stricmp(key, "aspect")) o->aspect_stretch = !_stricmp(val, "stretch");      /* [Recomps#1] */
         else if (!_stricmp(key, "shader_prepare")) o->shader_prepare = !_stricmp(val, "background") ? 1 : !_stricmp(val, "off") ? 2 : 0;
@@ -359,8 +364,8 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         else if (!_stricmp(key, "hdr_format")) o->hdr_scrgb = !_stricmp(val, "scrgb");
         else if (!_stricmp(key, "hdr_paper_white")) { float v = (float)atof(val); o->hdr_paper_white = v >= 80.0f && v <= 1000.0f ? v : 0.0f; }      /* auto, or a value out of range */
         else if (!_stricmp(key, "hdr_gamma")) o->hdr_srgb = !_stricmp(val, "srgb");
-        else if (!_stricmp(key, "hdr_peak")) { float v = (float)atof(val); o->hdr_peak = v >= 80.0f && v <= 10000.0f ? v : 0.0f; }      /* [witchtime] auto, or a value out of range */
-        else if (!_stricmp(key, "cutscene_fps")) o->cutscene_fps = atoi(val) == 60 ? 60 : 30;      /* [witchtime] */
+        else if (!_stricmp(key, "hdr_peak")) { float v = (float)atof(val); o->hdr_peak = v >= 80.0f && v <= 10000.0f ? v : 0.0f; }      /* auto, or a value out of range */
+        else if (!_stricmp(key, "cutscene_fps")) o->cutscene_fps = atoi(val) == 60 ? 60 : 30;
         else if (!_stricmp(key, "bc7_textures")) o->bc7_textures = !_stricmp(val, "on");      /* #54 */
         else if (!_stricmp(key, "astc_recompression")) {
             if (!_stricmp(val, "bc3")) o->astc_recompression = 2;
@@ -368,43 +373,43 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
             else if (!_stricmp(val, "bc1")) { o->astc_recompression = 2; o->astc_recompression_note = 1; }      /* no BC1 encoder: see the key's note */
             else o->astc_recompression = 0;
         }
-        else if (!_stricmp(key, "pause_hint")) {}      /* [witchtime] read by pcmenu.c (pcmenu_hint) */
-        else if (!_stricmp(key, "discord_presence")) {}      /* [witchtime] read by presence.c */
-        else if (!_stricmp(key, "hud_area")) o->hud_centre = !strcmp(val, "16:9");      /* [witchtime] */
-        else if (!_stricmp(key, "aspect_ratio")) { float a, b; int n = sscanf(val, "%f:%f", &a, &b); o->aspect_ratio = !_stricmp(val, "auto") ? -1.0f : n == 2 && b > 0 ? a / b : n == 1 ? a : 0.0f; }      /* [witchtime] */
+        else if (!_stricmp(key, "pause_hint")) {}      /* read by pcmenu.c (pcmenu_hint) */
+        else if (!_stricmp(key, "discord_presence")) {}      /* read by presence.c */
+        else if (!_stricmp(key, "hud_area")) o->hud_centre = !strcmp(val, "16:9");
+        else if (!_stricmp(key, "aspect_ratio")) { float a, b; int n = sscanf(val, "%f:%f", &a, &b); o->aspect_ratio = !_stricmp(val, "auto") ? -1.0f : n == 2 && b > 0 ? a / b : n == 1 ? a : 0.0f; }
         else unknown++;
     }
     if (f) fclose(f);
     if (!o->frame_rate) o->frame_rate = 60;
-    if (getenv("WT_UPSCALER")) o->upscaler = upscaler_of(getenv("WT_UPSCALER"));      /* [witchtime] issue 118 */
+    if (getenv("WT_UPSCALER")) o->upscaler = upscaler_of(getenv("WT_UPSCALER"));
     if (getenv("WT_SCALE_FILTER")) o->scale_filter = filter_of(getenv("WT_SCALE_FILTER"));
     if (getenv("WT_AA")) o->antialiasing = aa_of(getenv("WT_AA"));
     if (getenv("WT_SHARPNESS")) { float v = (float)atof(getenv("WT_SHARPNESS")) / 100.0f; o->sharpness = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v; }
-    {   const char *e = getenv("WT_FRAMEGEN");      /* [witchtime] issue 119 */
+    {   const char *e = getenv("WT_FRAMEGEN");
         int kind = o->frame_gen_kind ? o->frame_gen_kind : 1;
         o->frame_gen = e ? (!_stricmp(e, "on") ? kind : framegen_of(e)) : o->frame_gen_on ? kind : 0;
     }
-    {   /* [witchtime] the mip bias: -1, or WT_TEXTURE_LOD_BIAS (-3 .. 3) */
+    {   /* the mip bias: -1, or WT_TEXTURE_LOD_BIAS (-3 .. 3) */
         const char *e = getenv("WT_TEXTURE_LOD_BIAS");
         if (e) o->texture_lod_bias = (float)atof(e);
         if (o->texture_lod_bias < -3.0f) o->texture_lod_bias = -3.0f;
         if (o->texture_lod_bias > 3.0f) o->texture_lod_bias = 3.0f;
         if (o->texture_lod_bias != 0.0f) printf("graphics options: texture_lod_bias=%.2f (%s): added to the mip level of every texture sampler that uses mip maps\n", o->texture_lod_bias, e ? "WT_TEXTURE_LOD_BIAS" : "graphics.ini");
     }
-    {   /* [witchtime] WT_WINDOW=<w>x<h> wins over width / height (window size in the desktop's units, as the keys) */
+    {   /* WT_WINDOW=<w>x<h> wins over width / height (window size in the desktop's units, as the keys) */
         const char *e = getenv("WT_WINDOW"); int w, h;
         if (e && sscanf(e, "%dx%d", &w, &h) == 2 && w >= 320 && h >= 180 && w <= 16384 && h <= 16384) { o->width = w; o->height = h; }
     }
-    if (!getenv("WT_MODEL_LOD")) _putenv_s("WT_MODEL_LOD", o->model_lod_high ? "highest" : "game");      /* [witchtime] read by the game library */
+    if (!getenv("WT_MODEL_LOD")) _putenv_s("WT_MODEL_LOD", o->model_lod_high ? "highest" : "game");      /* read by the game library */
     else o->model_lod_high = !_stricmp(getenv("WT_MODEL_LOD"), "highest");
-    {   /* [witchtime] cutscene_fps: the game library (game_shim_eh.c) reads WT_CUTSCENE_FPS; a set variable (test runs) wins */
+    {   /* cutscene_fps: the game library (hooks_timing.c) reads WT_CUTSCENE_FPS; a set variable (test runs) wins */
         const char *e = getenv("WT_CUTSCENE_FPS");
         if (e) o->cutscene_fps = atoi(e) == 60 ? 60 : 30;
         else { if (!o->cutscene_fps) o->cutscene_fps = 30; _putenv_s("WT_CUTSCENE_FPS", o->cutscene_fps == 60 ? "60" : "30"); }
         printf("graphics options: cutscene_fps=%d (%s)%s\n", o->cutscene_fps, e ? "WT_CUTSCENE_FPS" : "graphics.ini",
                o->cutscene_fps == 60 ? ": the title, menus and cutscenes run at 60 (the game's 60 fps mode; movies keep their own rate)" : ": the title, menus and cutscenes at 30, as on the console");
     }
-    /* [witchtime] aspect_ratio: the game library and the renderer read RECOMPS_ASPECT; a set variable (test runs) wins */
+    /* aspect_ratio: the game library and the renderer read RECOMPS_ASPECT; a set variable (test runs) wins */
     if (o->aspect_ratio != -1.0f && (!(o->aspect_ratio >= 0.25f && o->aspect_ratio <= 8.0f) || fabsf(o->aspect_ratio - 16.0f / 9.0f) < 0.001f)) o->aspect_ratio = 0.0f;
     if (o->aspect_ratio > 0.0f && !getenv("RECOMPS_ASPECT")) { char n[32]; snprintf(n, sizeof n, "%.6f", o->aspect_ratio); _putenv_s("RECOMPS_ASPECT", n); }
     if (o->hud_centre && !getenv("RECOMPS_HUD_CENTRE")) _putenv_s("RECOMPS_HUD_CENTRE", "1");
@@ -414,9 +419,18 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         printf("graphics options: astc_recompression = %s: ASTC textures are stored as %s blocks (less VRAM, some recompression loss); uncompressed keeps them pristine\n",
                o->astc_recompression == 3 ? "bc7" : "bc3", o->astc_recompression == 3 ? "BC7" : "BC3");
     if (getenv("RECOMPS_ASPECT")) printf("graphics options: aspect_ratio %s (the game's screen width / height; experimental, docs/STATUS.md \"Aspect ratios\")\n", getenv("RECOMPS_ASPECT"));
-    /* [Recomps#1] frame_rate above 60: switch on the game library's uncapped clock (game_shim_eh.c h_frame_clock), which reads
+    /* [Recomps#1] frame_rate above 60: switch on the game library's uncapped clock (hooks_timing.c h_frame_clock), which reads
      * RECOMPS_UNCAP with getenv the first time the game's clock runs (after this, at the first frame).
      * The UCRT environment is one per process, so game.dll sees what is set here. Set variables (test runs) win. */
+    /* Frame rate 60 + frame generation (docs/framegen_120hz.md): the clock runs at 120, the game takes 2 ticks a frame
+     * (display.c eff_interval) and the generated picture the tick between: 60 > 120 on screen. Decided once, at start. */
+    {   const char *e = getenv("WT_FG_CLOCK");
+        g_fg_clock = o->frame_gen && o->cutscene_fps == 60 && o->frame_rate <= 60 && !(e && !atoi(e));
+        if (g_fg_clock) {
+            o->frame_rate = 120;
+            printf("graphics options: frame rate 60 + frame generation: a 120 Hz clock, the game at 60 and a generated picture between (WT_FG_CLOCK=0: off)\n");
+        }
+    }
     if (o->frame_rate > 60 && !getenv("RECOMPS_UNCAP")) {
         char n[16]; snprintf(n, sizeof n, "%d", o->frame_rate);
         const char *pe = getenv("WT_PACE_120");      /* [Recomps#1] long frames at 120: the runtime paces (gfx_pace_rate below), not the lifted limiter */
@@ -424,9 +438,9 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         _putenv_s("RECOMPS_UNCAP", "1");
         if (!getenv("RECOMPS_UNCAP_FPS")) _putenv_s("RECOMPS_UNCAP_FPS", paced ? "0" : n);
         printf("graphics options: frame_rate=%d: the game's clock measures real time, %s %d fps (experimental; docs/STATUS.md, \"Frame rates above 60\")\n", o->frame_rate,
-               paced ? "the game released and its pictures presented on a steady tick of" : "NOT capped (WT_PACE_120=0; B3 has no lifted limiter), not paced at", o->frame_rate);
+               paced ? "the game released and its pictures presented on a steady tick of" : "NOT capped (WT_PACE_120=0), not paced at", o->frame_rate);
     }
-    if (o->profile == 1) {       /* the low-end profile wins over the three keys it sets, wherever they stand in the file (values: O1_options.md, session 9) */
+    if (o->profile == 1) {       /* the low-end profile wins over the three keys it sets, wherever they stand in the file (values: O1_options.md, ) */
         o->scale = GFX_LOW_SCALE; o->aniso = 0; o->texture_lod_bias = 0.0f; o->present = 0;
     }
     printf("graphics profile: %s\n", o->profile == 1 ? "low (weak or integrated GPU): resolution_scale=" GFX_LOW_SCALE_TEXT ", the game's own texture filtering, vsync=clock; these keys of the file are not used"
@@ -452,6 +466,10 @@ const GfxOptions *gfx_options(void) {
  * were not shown for two refreshes, against 1 % at 60). Now display.c paces at frame_rate as it does at 60: the game is
  * released on a tick (the display's vblank when the refresh is k x frame_rate, else our own clock) and its picture is
  * held for the next tick. WT_PACE_120=0: the lifted limiter and pictures as soon as ready, as before. */
+int gfx_fg_clock(void) {
+    gfx_options();
+    return g_fg_clock;
+}
 int gfx_pace_rate(void) {
     static int r = -1;
     if (r < 0) {
@@ -462,7 +480,7 @@ int gfx_pace_rate(void) {
     return r;
 }
 
-/* [witchtime] The PC settings menu (pcmenu.c) changes graphics.ini while the game runs. gfx_ini_get reads one key as the reader
+/* The PC settings menu (pcmenu.c) changes graphics.ini while the game runs. gfx_ini_get reads one key as the reader
  * above sees it (the last line with the key wins); gfx_option_set rewrites the value of every line with that key and keeps
  * everything else of the file byte for byte (comments, unknown keys, line endings), appends the key when it is missing,
  * writes through a temporary file, then reads the file again into a copy and takes over the keys that apply live. */
@@ -506,7 +524,7 @@ static char *ini_read_all(const char *path, size_t *len) {
     fclose(f);
     return b;
 }
-/* [witchtime] aspect_ratio = auto: the game's screen takes the window's shape (its client size in pixels; borderless and
+/* aspect_ratio = auto: the game's screen takes the window's shape (its client size in pixels; borderless and
  * fullscreen: the monitor's), told before the game starts (display.c, before g_ready). 16:9 within 1 % stays the game's own. */
 void gfx_aspect_window(int w, int h) {
     if (gfx_options()->aspect_ratio != -1.0f || getenv("RECOMPS_ASPECT") || w <= 0 || h <= 0) return;
@@ -529,7 +547,7 @@ static int ini_write(const char *path, const char *s, size_t n) {
     size_t w = fwrite(s, 1, n, f);
     return !fclose(f) && w == n;
 }
-/* [witchtime] An update leaves config/ alone (launcher/src/update.cpp), and it is the old launcher that installs it, so the new
+/* An update leaves config/ alone (launcher/src/update.cpp), and it is the old launcher that installs it, so the new
  * version's text arrives here: when a comment or a key of the defaults is missing from the file, the file becomes the defaults
  * with the player's values (filling in a key changes nothing: the reader's default for a missing key is the same), then the
  * keys the defaults do not have. Its line endings stay; the old file goes to <file>.bak first. A file that has every line is
@@ -603,8 +621,8 @@ int gfx_option_set(const char *key, const char *val) {
     g_opt.present = t.present; g_opt.aniso = t.aniso; g_opt.aspect_stretch = t.aspect_stretch; g_opt.cutscene_fps = t.cutscene_fps;
     g_opt.texture_lod_bias = t.texture_lod_bias; g_opt.scale = t.scale; g_opt.hud_centre = t.hud_centre;
     g_opt.model_lod_high = t.model_lod_high; g_opt.no_film_grain = t.no_film_grain; g_opt.upscaler = t.upscaler; g_opt.sharpness = t.sharpness; g_opt.frame_gen = t.frame_gen; g_opt.frame_gen_on = t.frame_gen_on; g_opt.frame_gen_kind = t.frame_gen_kind; g_opt.frame_gen_no_hud = t.frame_gen_no_hud;
-    g_opt.hdr = t.hdr; g_opt.hdr_paper_white = t.hdr_paper_white; g_opt.hdr_peak = t.hdr_peak;      /* [witchtime] nvn_vk_draw.c reads them at every present */
-    g_opt.scale_filter = t.scale_filter; g_opt.antialiasing = t.antialiasing;      /* cvk_post.c reads them at every present */
+    g_opt.hdr = t.hdr; g_opt.hdr_paper_white = t.hdr_paper_white; g_opt.hdr_peak = t.hdr_peak;      /* nvn_vk_draw.c reads them at every present */
+    g_opt.scale_filter = t.scale_filter; g_opt.antialiasing = t.antialiasing; g_opt.info_overlay = t.info_overlay;      /* cvk_post.c and cvk_stats.c read them at every present */
     printf("graphics options: %s = %s written to %s\n", key, val, path);
     fflush(stdout);
     return 1;
