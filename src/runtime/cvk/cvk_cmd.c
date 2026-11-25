@@ -35,6 +35,10 @@ static void rec(CvkCmdBuf *cb, uint32_t op, const uint64_t *a, int na, const voi
     cb->len += need;
 }
 
+void cvk_rec_op(uint64_t cmd, uint32_t op, const uint64_t *a, int na, const void *blob, uint32_t nblob) {
+    rec(cvk_cmd_of(cmd), op, a, na, blob, nblob);
+}
+
 /* ---- lifecycle */
 static void cmd_initialize(Ctx *c) { nvn_hnew(A0, CVK_K_CMD, sizeof(CvkCmdBuf)); RET(1); }
 
@@ -100,31 +104,15 @@ static void cmd_hint(Ctx *c) { (void)c; }
 
 /* ---- pending: accepted, counted, no effect yet (the milestone that implements each is in the plan) */
 #define CVK_PENDING_LIST(X) \
-    X(nvnCommandBufferBindProgram) X(nvnCommandBufferBindVertexBuffer) X(nvnCommandBufferBindVertexBuffers) \
-    X(nvnCommandBufferBindUniformBuffer) X(nvnCommandBufferBindUniformBuffers) X(nvnCommandBufferBindUniformBuffersDeferred) \
-    X(nvnCommandBufferBindStorageBuffer) X(nvnCommandBufferBindStorageBuffers) X(nvnCommandBufferBindStorageBuffersDeferred) \
-    X(nvnCommandBufferBindTexture) X(nvnCommandBufferBindTextures) X(nvnCommandBufferBindTexturesDeferred) \
-    X(nvnCommandBufferBindSeparateTexture) X(nvnCommandBufferBindSeparateTextures) X(nvnCommandBufferBindSeparateTexturesDeferred) \
-    X(nvnCommandBufferBindSeparateSampler) X(nvnCommandBufferBindSeparateSamplers) X(nvnCommandBufferBindSeparateSamplersDeferred) \
-    X(nvnCommandBufferBindImage) X(nvnCommandBufferBindImages) X(nvnCommandBufferBindImagesDeferred) \
-    X(nvnCommandBufferBindBlendState) X(nvnCommandBufferBindChannelMaskState) X(nvnCommandBufferBindColorState) \
-    X(nvnCommandBufferBindDepthStencilState) X(nvnCommandBufferBindMultisampleState) X(nvnCommandBufferBindPolygonState) \
-    X(nvnCommandBufferBindVertexAttribState) X(nvnCommandBufferBindVertexStreamState) \
-    X(nvnCommandBufferSetViewport) X(nvnCommandBufferSetViewports) X(nvnCommandBufferSetScissor) X(nvnCommandBufferSetScissors) \
-    X(nvnCommandBufferSetDepthRange) X(nvnCommandBufferSetDepthRanges) X(nvnCommandBufferSetTexturePool) \
-    X(nvnCommandBufferSetSamplerPool) X(nvnCommandBufferSetBlendColor) X(nvnCommandBufferSetAlphaRef) \
-    X(nvnCommandBufferSetStencilRef) X(nvnCommandBufferSetStencilMask) X(nvnCommandBufferSetStencilValueMask) \
-    X(nvnCommandBufferSetLineWidth) X(nvnCommandBufferSetDepthClamp) X(nvnCommandBufferSetPolygonOffsetClamp) \
-    X(nvnCommandBufferSetPrimitiveRestart) X(nvnCommandBufferSetDepthBounds) X(nvnCommandBufferSetCopyRowStride) \
-    X(nvnCommandBufferSetCopyImageStride) X(nvnCommandBufferSetShaderScratchMemory) \
-    X(nvnCommandBufferDrawArrays) X(nvnCommandBufferDrawElements) X(nvnCommandBufferDrawArraysInstanced) \
-    X(nvnCommandBufferDrawElementsBaseVertex) X(nvnCommandBufferDrawElementsInstanced) X(nvnCommandBufferDispatchCompute) \
-    X(nvnCommandBufferBarrier) X(nvnCommandBufferFenceSync) X(nvnCommandBufferWaitSync) \
-    X(nvnCommandBufferCopyBufferToBuffer) X(nvnCommandBufferCopyBufferToTexture) X(nvnCommandBufferCopyTextureToTexture) \
-    X(nvnCommandBufferCopyTextureToBuffer) X(nvnCommandBufferClearBuffer) X(nvnCommandBufferClearTexture) \
-    X(nvnCommandBufferClearTexturei) X(nvnCommandBufferClearTextureui) X(nvnCommandBufferUpdateUniformBuffer) \
+    X(nvnCommandBufferBindSeparateTexture) X(nvnCommandBufferBindSeparateTextures) \
+    X(nvnCommandBufferBindSeparateTexturesDeferred) X(nvnCommandBufferBindSeparateSampler) \
+    X(nvnCommandBufferBindSeparateSamplers) X(nvnCommandBufferBindSeparateSamplersDeferred) \
+    X(nvnCommandBufferBindImagesDeferred) X(nvnCommandBufferSetCopyRowStride) X(nvnCommandBufferSetCopyImageStride) \
+    X(nvnCommandBufferFenceSync) X(nvnCommandBufferWaitSync) \
+    X(nvnCommandBufferCopyBufferToBuffer) X(nvnCommandBufferCopyBufferToTexture) \
+    X(nvnCommandBufferCopyTextureToTexture) X(nvnCommandBufferCopyTextureToBuffer) X(nvnCommandBufferClearBuffer) \
+    X(nvnCommandBufferClearTexture) X(nvnCommandBufferClearTexturei) X(nvnCommandBufferClearTextureui) \
     X(nvnTextureReadTexels)
-
 enum {
 #define X(n) PEND_##n,
     CVK_PENDING_LIST(X)

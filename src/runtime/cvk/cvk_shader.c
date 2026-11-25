@@ -34,7 +34,7 @@ static pthread_mutex_t g_sh_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_sh_done = PTHREAD_COND_INITIALIZER;
 static char g_dir[600];
 static int g_cache_on = -1;
-static long g_per_stage[6];
+static long g_per_stage[6], g_variants;
 static long g_made, g_cached, g_failed_tr, g_failed_spv, g_failed_vk, g_written;
 static double g_ms_tr, g_ms_spv;
 
@@ -276,6 +276,35 @@ void cvk_shader_report(FILE *out) {
     fprintf(out, "cvk: shaders: %ld translated (%.0f ms translating, %.0f ms compiling), %ld from the cache, %ld written; "
                  "failed: %ld translation, %ld GLSL, %ld module\n",
             g_made, g_ms_tr, g_ms_spv, g_cached, g_written, g_failed_tr, g_failed_spv, g_failed_vk);
+    fprintf(out, "cvk: shader variants made for draws: %ld\n", g_variants);
     fprintf(out, "cvk: modules per stage: vertex %ld, fragment %ld, geometry %ld, tess control %ld, tess eval %ld, compute %ld\n",
             g_per_stage[0], g_per_stage[1], g_per_stage[2], g_per_stage[3], g_per_stage[4], g_per_stage[5]);
+}
+
+/* A variant of a program's stage for one draw: integer vertex attributes, integer textures, the outputs the paired
+ * fragment stage reads (MxIn.force_out). Made on the submitting thread the first time (from the disk cache when it has
+ * it); the code is read from the game's shader memory, which stays while the program is in use. */
+CvkShader *cvk_shader_variant(const CvkProgram *p, int s, uint32_t int_attrs, uint32_t sint_attrs, uint32_t int_tex,
+                              uint32_t sint_tex, uint32_t force_out) {
+    const CvkStage *st = &p->st[s];
+    if (!st->valid) return NULL;
+    MxIn in;
+    memset(&in, 0, sizeof in);                   /* the key hashes the struct: its padding must be zero */
+    in.stage = s;
+    cvk_shader_input(&in, st, (const uint8_t *)(uintptr_t)st->code, st->cdata ? (const uint8_t *)(uintptr_t)st->cdata : NULL);
+    in.int_attrs = int_attrs;
+    in.sint_attrs = sint_attrs;
+    in.int_tex = int_tex;
+    in.sint_tex = sint_tex;
+    in.force_out = force_out;
+    int mine = 0;
+    CvkShader *sh = cvk_shader_get(cvk_shader_key(&in), s, &mine);
+    if (!sh) return NULL;
+    if (mine) {
+        cvk_shader_build(sh, &in);
+        __atomic_fetch_add(&g_variants, 1, __ATOMIC_RELAXED);
+    } else {
+        cvk_shader_wait(sh);
+    }
+    return sh;
 }

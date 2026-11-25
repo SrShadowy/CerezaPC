@@ -135,7 +135,16 @@ static int create_device(void) {
     };
     VkPhysicalDeviceVulkan12Features f12 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
     query_sampler_features(&f12, &border);
+    VkPhysicalDeviceDepthClipControlFeaturesEXT clip = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT,
+        .depthClipControl = VK_TRUE,
+    };
+    g_cvk.has_clip_control = (uint8_t)has_extension(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);   /* NVN's -1..1 depth */
     if (g_cvk.has_border) f12.pNext = &border;
+    if (g_cvk.has_clip_control) {
+        clip.pNext = f12.pNext;
+        f12.pNext = &clip;
+    }
     VkPhysicalDeviceVulkan13Features f13 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
         .pNext = &f12,
@@ -167,13 +176,20 @@ static int create_device(void) {
         .queueCount = 1,
         .pQueuePriorities = &prio,
     };
-    const char *exts[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME};
+    const char *exts[3] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    uint32_t next = 1;
+    if (g_cvk.has_border) exts[next++] = VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME;
+    if (g_cvk.has_clip_control) exts[next++] = VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME;
+    g_cvk.has_depth_bounds = have.depthBounds != 0;
+    g_cvk.has_wide_lines = have.wideLines != 0;
+    g_cvk.has_depth_clamp = have.depthClamp != 0;
+    g_cvk.has_logic_op = have.logicOp != 0;
     VkDeviceCreateInfo ci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         .pNext = &f,
         .queueCreateInfoCount = 1,
         .pQueueCreateInfos = &qi,
-        .enabledExtensionCount = g_cvk.has_border ? 2u : 1u,
+        .enabledExtensionCount = next,
         .ppEnabledExtensionNames = exts,
     };
     if (vkCreateDevice(g_cvk.gpu, &ci, NULL, &g_cvk.dev) != VK_SUCCESS) {

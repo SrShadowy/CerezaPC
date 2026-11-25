@@ -82,3 +82,38 @@ VkImageAspectFlags cvk_aspect(VkFormat f) {
         return VK_IMAGE_ASPECT_COLOR_BIT;
     }
 }
+
+/* NVN vertex attribute formats -> Vulkan (Eden bridge ConvertVertexAttrib's table). *kind: 0 float / normalized,
+ * 1 unsigned integer, 2 signed integer (the shader then reads uvec4 / ivec4: MxIn.int_attrs / sint_attrs). */
+VkFormat cvk_vertex_format(int nf, int *kind) {
+    *kind = 0;
+    if ((nf >= 0x01 && nf <= 0x30) || (nf >= 0x6D && nf <= 0x78)) {
+        int comps = nf >= 0x6D ? 4 : (nf - 1) / 12 + 1;
+        int i = nf >= 0x6D ? nf - 0x6D : (nf - 1) % 12;
+        static const uint8_t ints[12] = {0, 0, 1, 2, 0, 0, 0, 1, 2, 0, 1, 2};
+        *kind = ints[i];
+        return comp_fmt(comps, i);
+    }
+    if (nf >= 0x51 && nf <= 0x68) {                       /* integers read as float (UI2F / I2F) */
+        int comps = (nf - 0x51) / 6 + 1, sub = (nf - 0x51) % 6;
+        static const int b8[4] = {VK_FORMAT_R8_USCALED, VK_FORMAT_R8G8_USCALED, VK_FORMAT_R8G8B8_USCALED,
+                                  VK_FORMAT_R8G8B8A8_USCALED};
+        static const int b16[4] = {VK_FORMAT_R16_USCALED, VK_FORMAT_R16G16_USCALED, VK_FORMAT_R16G16B16_USCALED,
+                                   VK_FORMAT_R16G16B16A16_USCALED};
+        if (sub < 4) return (VkFormat)((sub < 2 ? b8 : b16)[comps - 1] + (sub & 1));   /* SSCALED follows USCALED */
+        /* shortcut: 32-bit integers as float have no Vulkan format; read as integers (wrong values if ever used) */
+        *kind = sub == 4 ? 1 : 2;
+        return comp_fmt(comps, sub == 4 ? 10 : 11);
+    }
+    switch (nf) {
+    case 0x3D: return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+    case 0x3E: *kind = 1; return VK_FORMAT_A2B10G10R10_UINT_PACK32;
+    case 0x3F: return VK_FORMAT_B10G11R11_UFLOAT_PACK32;
+    case 0x69: return VK_FORMAT_A2B10G10R10_SNORM_PACK32;
+    case 0x6A: *kind = 2; return VK_FORMAT_A2B10G10R10_SINT_PACK32;
+    case 0x6B: return VK_FORMAT_A2B10G10R10_USCALED_PACK32;
+    case 0x6C: return VK_FORMAT_A2B10G10R10_SSCALED_PACK32;
+    case 0x99: case 0x9A: case 0x9B: case 0x9C: return VK_FORMAT_B8G8R8A8_UNORM;
+    default: return VK_FORMAT_UNDEFINED;
+    }
+}

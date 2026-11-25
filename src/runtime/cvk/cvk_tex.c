@@ -202,26 +202,9 @@ static VkFormat view_format(const CvkTex *t, int nf) {
 
 static long g_view_failed, g_view_evicted;
 
-VkImageView cvk_tex_view(CvkTex *t, const NvnVkTexView *v) {
-    if (!cvk_tex_image(t)) return VK_NULL_HANDLE;
-    int layers = layers_of(t);
-    int target = v && (v->set & 0x20) ? v->target : t->target;
-    int dsmode = v && (v->set & 0x10) ? v->dsmode : t->dsmode;
-    int l0 = v && (v->set & 1) ? v->lvl0 : 0, nl = v && (v->set & 1) ? v->nlvl : t->levels;
-    int a0 = v && (v->set & 2) ? v->lay0 : 0, na = v && (v->set & 2) ? v->nlay : layers;
-    const uint8_t *sw = v && (v->set & 8) ? v->swz : t->swz;
-    if (l0 < 0 || l0 >= t->levels) l0 = 0;
-    if (nl < 1 || l0 + nl > t->levels) nl = t->levels - l0;
-    if (a0 < 0 || a0 >= layers) a0 = 0;
-    if (na < 1 || a0 + na > layers) na = layers - a0;
-    VkFormat f = view_format(t, v && (v->set & 4) ? v->format : t->format);
-    VkImageAspectFlags aspect = t->aspect;
-    if (aspect != VK_IMAGE_ASPECT_COLOR_BIT) {
-        int stencil = dsmode == 1 && (aspect & VK_IMAGE_ASPECT_STENCIL_BIT);
-        aspect = stencil || !(aspect & VK_IMAGE_ASPECT_DEPTH_BIT) ? VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_DEPTH_BIT;
-    }
-    VkImageViewType type = view_type(target);
-    if (image_type(t->target) == VK_IMAGE_TYPE_3D) type = VK_IMAGE_VIEW_TYPE_3D;
+/* one view per distinct (type, format, aspect, swizzle, levels, layers), kept with the texture */
+static VkImageView make_view(CvkTex *t, VkImageViewType type, VkFormat f, VkImageAspectFlags aspect, const uint8_t *sw,
+                             int l0, int nl, int a0, int na) {
     uint64_t key = (uint64_t)(f & 0xff) | (uint64_t)type << 8 | (uint64_t)(aspect & 7) << 11 | (uint64_t)(sw[0] & 7) << 14 |
                    (uint64_t)(sw[1] & 7) << 17 | (uint64_t)(sw[2] & 7) << 20 | (uint64_t)(sw[3] & 7) << 23 |
                    (uint64_t)(l0 & 15) << 26 | (uint64_t)(nl & 31) << 30 | (uint64_t)(a0 & 4095) << 35 |
@@ -239,7 +222,7 @@ VkImageView cvk_tex_view(CvkTex *t, const NvnVkTexView *v) {
     };
     VkImageView view = VK_NULL_HANDLE;
     if (vkCreateImageView(g_cvk.dev, &vi, NULL, &view) != VK_SUCCESS) {
-        if (g_view_failed++ < 4) LOG_W("CVK", "view of texture fmt 0x%x (target %d) failed", t->format, target);
+        if (g_view_failed++ < 4) LOG_W("CVK", "view of texture fmt 0x%x (view type %d) failed", t->format, (int)type);
         return VK_NULL_HANDLE;
     }
     int slot = CVK_TEX_VIEWS - 1;
@@ -251,6 +234,64 @@ VkImageView cvk_tex_view(CvkTex *t, const NvnVkTexView *v) {
     t->vkey[slot] = key;
     t->vview[slot] = view;
     return view;
+}
+
+VkImageView cvk_tex_view(CvkTex *t, const NvnVkTexView *v) {
+    if (!cvk_tex_image(t)) return VK_NULL_HANDLE;
+    int layers = layers_of(t);
+    int target = v && (v->set & 0x20) ? v->target : t->target;
+    int dsmode = v && (v->set & 0x10) ? v->dsmode : t->dsmode;
+    int l0 = v && (v->set & 1) ? v->lvl0 : 0, nl = v && (v->set & 1) ? v->nlvl : t->levels;
+    int a0 = v && (v->set & 2) ? v->lay0 : 0, na = v && (v->set & 2) ? v->nlay : layers;
+    const uint8_t *sw = v && (v->set & 8) ? v->swz : t->swz;
+    if (l0 < 0 || l0 >= t->levels) l0 = 0;
+    if (nl < 1 || l0 + nl > t->levels) nl = t->levels - l0;
+    if (a0 < 0 || a0 >= layers) a0 = 0;
+    if (na < 1 || a0 + na > layers) na = layers - a0;
+    VkImageViewType type = view_type(target);
+    if (image_type(t->target) == VK_IMAGE_TYPE_3D) type = VK_IMAGE_VIEW_TYPE_3D;
+    if (type == VK_IMAGE_VIEW_TYPE_1D || type == VK_IMAGE_VIEW_TYPE_2D || type == VK_IMAGE_VIEW_TYPE_3D) na = 1;
+    if (type == VK_IMAGE_VIEW_TYPE_CUBE) na = 6;
+    if (type == VK_IMAGE_VIEW_TYPE_CUBE && a0 + na > layers) return VK_NULL_HANDLE;
+    VkFormat f = view_format(t, v && (v->set & 4) ? v->format : t->format);
+    VkImageAspectFlags aspect = t->aspect;
+    if (aspect != VK_IMAGE_ASPECT_COLOR_BIT) {
+        int stencil = dsmode == 1 && (aspect & VK_IMAGE_ASPECT_STENCIL_BIT);
+        aspect = stencil || !(aspect & VK_IMAGE_ASPECT_DEPTH_BIT) ? VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_DEPTH_BIT;
+    }
+    return make_view(t, type, f, aspect, sw, l0, nl, a0, na);
+}
+
+/* the view a pass draws into: one level and one layer of the texture (the game's view says which), all aspects */
+VkImageView cvk_tex_attach(CvkTex *t, const NvnVkTexView *v, VkExtent2D *ext, VkFormat *format) {
+    static const uint8_t identity[4] = {2, 3, 4, 5};
+    if (!cvk_tex_image(t)) return VK_NULL_HANDLE;
+    int l0 = v && (v->set & 1) ? v->lvl0 : 0, a0 = v && (v->set & 2) ? v->lay0 : 0;
+    if (l0 < 0 || l0 >= t->levels) l0 = 0;
+    if (a0 < 0 || a0 >= layers_of(t)) a0 = 0;
+    if (image_type(t->target) == VK_IMAGE_TYPE_3D) return VK_NULL_HANDLE;     /* a slice of a 3D image: not drawn into */
+    VkFormat f = view_format(t, v && (v->set & 4) ? v->format : t->format);
+    ext->width = (uint32_t)(t->width >> l0 ? t->width >> l0 : 1);
+    ext->height = (uint32_t)(t->height >> l0 ? t->height >> l0 : 1);
+    *format = f;
+    VkImageViewType type = image_type(t->target) == VK_IMAGE_TYPE_1D ? VK_IMAGE_VIEW_TYPE_1D : VK_IMAGE_VIEW_TYPE_2D;
+    return make_view(t, type, f, t->aspect, identity, l0, 1, a0, 1);
+}
+
+/* a storage image (SULD / SUST): one level, every layer, no swizzle; sRGB is written through its UNORM twin */
+VkImageView cvk_tex_storage(CvkTex *t, const NvnVkTexView *v, int kind) {
+    static const uint8_t identity[4] = {2, 3, 4, 5};
+    static const VkImageViewType vt[6] = {VK_IMAGE_VIEW_TYPE_1D, VK_IMAGE_VIEW_TYPE_1D, VK_IMAGE_VIEW_TYPE_1D_ARRAY,
+                                          VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_VIEW_TYPE_2D_ARRAY, VK_IMAGE_VIEW_TYPE_3D};
+    if (kind < 0 || kind > 5 || kind == 1 || !cvk_tex_image(t)) return VK_NULL_HANDLE;
+    if (t->aspect != VK_IMAGE_ASPECT_COLOR_BIT) return VK_NULL_HANDLE;
+    int l0 = v && (v->set & 1) ? v->lvl0 : 0;
+    if (l0 < 0 || l0 >= t->levels) l0 = 0;
+    int layers = layers_of(t), one = kind == 0 || kind == 3 || kind == 5;
+    VkFormat f = t->vkformat == VK_FORMAT_R8G8B8A8_SRGB ? VK_FORMAT_R8G8B8A8_UNORM
+               : t->vkformat == VK_FORMAT_B8G8R8A8_SRGB ? VK_FORMAT_B8G8R8A8_UNORM : t->vkformat;
+    if ((kind == 5) != (image_type(t->target) == VK_IMAGE_TYPE_3D)) return VK_NULL_HANDLE;
+    return make_view(t, vt[kind], f, VK_IMAGE_ASPECT_COLOR_BIT, identity, l0, 1, 0, one ? 1 : layers);
 }
 
 /* ---- the NVN texture queries */

@@ -15,7 +15,7 @@
 #include "cvk_internal.h"
 
 #define CVK_RING_BYTES (64ull << 20)
-#define CVK_SPILLS 32               /* one-off buffers for what does not fit in the ring, per submit */
+#define CVK_SPILLS 1024             /* one-off buffers for what does not fit in the ring, per submit (loading bursts) */
 
 typedef struct {
     VkBuffer buf;
@@ -105,7 +105,7 @@ static int upload_level(VkCommandBuffer cmd, CvkTex *t, int kind, int layer, int
     size_t at = (size_t)layer * L->layer_stride + L->lvl_offset[lvl];
     if (at + L->lvl_size[lvl] > t->size) {
         g_out_of_bounds++;
-        return 0;
+        return 1;                                        /* never in bounds: skipped for good (counted), not retried */
     }
     const uint8_t *src = (const uint8_t *)(uintptr_t)t->addr + at;
     int w = L->lvl_w[lvl], h = L->lvl_h[lvl], d = L->lvl_d[lvl];
@@ -151,12 +151,13 @@ int cvk_tex_sync(VkCommandBuffer cmd, CvkTex *t) {
         return 0;
     }
     cvk_tex_layout(cmd, t, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-    int layers = t->L.is3d ? 1 : t->L.layers;
+    int layers = t->L.is3d ? 1 : t->L.layers, missed = 0;
     for (int layer = 0; layer < layers; layer++) {
-        for (int lvl = 0; lvl < t->L.levels && lvl < t->levels; lvl++) upload_level(cmd, t, kind, layer, lvl);
+        for (int lvl = 0; lvl < t->L.levels && lvl < t->levels; lvl++) missed |= !upload_level(cmd, t, kind, layer, lvl);
     }
+    if (missed) t->filled = 0;                           /* a level got no staging space: the next use uploads again */
     g_uploads++;
-    return 1;
+    return !missed;
 }
 
 void cvk_tex_drawn(CvkTex *t) {

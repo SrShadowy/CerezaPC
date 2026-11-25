@@ -5,7 +5,7 @@
  * NVN enums (the same as the Eden bridge's FillTscEntry): min filter NEAREST, LINEAR, then the four mipmap forms
  * (*_MIPMAP_NEAREST 2-3, *_MIPMAP_LINEAR 4-5); wrap CLAMP, REPEAT, MIRROR_CLAMP, MIRROR_CLAMP_TO_EDGE,
  * MIRROR_CLAMP_TO_BORDER, CLAMP_TO_BORDER, MIRRORED_REPEAT, CLAMP_TO_EDGE; compare functions NEVER = 1 .. ALWAYS = 8.
- * graphics.ini: aniso raises the anisotropy of mipmapped samplers, texture_lod_bias is added to their bias.
+ * graphics.ini: aniso raises the anisotropy of trilinear samplers, texture_lod_bias is added to mipmapped ones' bias.
  */
 #include <math.h>
 #include <string.h>
@@ -52,7 +52,9 @@ static VkSampler make(const NvnVkSamplerParams *p) {
     int min = p->min < 6 ? p->min : 1;
     int mipmapped = min >= 2;
     float aniso = p->aniso > 1.0f ? p->aniso : 1.0f;
-    if (mipmapped && o->aniso > aniso) aniso = (float)o->aniso;
+    /* graphics.ini aniso: only samplers that filter (linear in and between levels); on a NEAREST sampler the GPU would
+     * blend a footprint where the game reads one texel (the tonemap's scene read: teal specks on bright edges) */
+    if (min == 5 && p->mag == 1 && o->aniso > aniso) aniso = (float)o->aniso;
     if (aniso > g_cvk.props.limits.maxSamplerAnisotropy) aniso = g_cvk.props.limits.maxSamplerAnisotropy;
     VkSamplerCreateInfo ci = {
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,

@@ -48,6 +48,7 @@ typedef struct {
     VkFence present_fence;
     VkCommandBuffer present_cmd;
     uint8_t has_border, has_minmax, has_mirror_clamp;   /* optional sampler features the device enabled */
+    uint8_t has_clip_control, has_depth_bounds, has_wide_lines, has_depth_clamp, has_logic_op;
 } CvkDevice;
 extern CvkDevice g_cvk;
 
@@ -70,7 +71,8 @@ typedef struct { uint64_t mem; uint32_t count; uint8_t (*params)[48]; VkSampler 
 /* a recorded NVN command buffer: a byte stream of CvkOp headers, each followed by `blob` bytes */
 typedef struct { uint32_t op, blob; uint64_t a[6]; } CvkOp;
 typedef struct { uint8_t *data; size_t len, cap; int recording; } CvkCmdBuf;
-enum { CVK_OP_CALL = 1, CVK_OP_SET_RTS, CVK_OP_CLEAR_COLOR, CVK_OP_CLEAR_DS, CVK_OP_PENDING };
+enum { CVK_OP_CALL = 1, CVK_OP_SET_RTS, CVK_OP_CLEAR_COLOR, CVK_OP_CLEAR_DS, CVK_OP_PENDING, CVK_OP_SET, CVK_OP_DEFER,
+       CVK_OP_DRAW, CVK_OP_UBO_UPDATE, CVK_OP_BARRIER, CVK_OP_DISPATCH };
 
 /* cvk_device.c / cvk_swap.c */
 int cvk_device_init(SDL_Window *window);
@@ -80,8 +82,10 @@ void cvk_swap_present(CvkTex *t);
 /* cvk_fmt.c */
 VkFormat cvk_vkformat(int nvn_format);
 VkImageAspectFlags cvk_aspect(VkFormat f);
+VkFormat cvk_vertex_format(int nvn_format, int *kind);     /* kind: 0 float, 1 uint, 2 sint */
 /* cvk_obj.c / cvk_cmd.c / cvk_exec.c / cvk_diag.c */
 ImportFn cvk_pick_obj(const char *name);
+int cvk_depth_mode(void);                                  /* nvnDeviceSetDepthMode: 0 near is -w, 1 near is 0 */
 ImportFn cvk_pick_cmd(const char *name);
 CvkCmdBuf *cvk_cmd_of(uint64_t guest);
 void cvk_exec_submit(CvkCmdBuf *cb);

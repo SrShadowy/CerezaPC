@@ -21,10 +21,11 @@ static void dev_image_handle(Ctx *c) { RET((uint64_t)(int64_t)(int32_t)(uint32_t
 static void dev_sep_tex_handle(Ctx *c) { RET((uint64_t)(int64_t)(int32_t)(uint32_t)A1 | 0x100000000ull); }
 static void dev_sep_smp_handle(Ctx *c) { RET((uint64_t)(int64_t)((int32_t)(uint32_t)A1 << 20)); }
 static int g_origin_mode, g_depth_mode;
-static void dev_origin_mode(Ctx *c) { g_origin_mode = (int)A1; }
-static void dev_depth_mode(Ctx *c) { g_depth_mode = (int)A1; }
+static void dev_origin_mode(Ctx *c) { g_origin_mode = (int)A1; LOG_I("CVK", "window origin mode %d", g_origin_mode); }
+static void dev_depth_mode(Ctx *c) { g_depth_mode = (int)A1; LOG_I("CVK", "depth mode %d", g_depth_mode); }
 static void dev_get_origin_mode(Ctx *c) { RET(g_origin_mode); }
 static void dev_get_depth_mode(Ctx *c) { RET(g_depth_mode); }
+int cvk_depth_mode(void) { return g_depth_mode; }
 
 /* ---- texture and sampler pools: our own id -> object tables (no Maxwell descriptors) */
 static uint64_t pool_base(uint64_t pool, uint64_t offset) {

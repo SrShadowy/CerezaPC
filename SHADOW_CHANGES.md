@@ -284,7 +284,7 @@ O sintoma de "grade/blocos" sobre a vinheta escura da tela de título vinha de d
 
 ---
 
-## 16. Motor gráfico próprio `cvk` — M0 (estrutura e seleção), M1 (device, swapchain, clear, apresentação), M2 (texturas) e M3 (shaders)
+## 16. Motor gráfico próprio `cvk` — M0 (estrutura e seleção), M1 (device, swapchain, clear, apresentação), M2 (texturas), M3 (shaders), M4 (draws gráficos) e M5 (compute e coerência)
 Plano: reescrever o motor NVN → Vulkan como código nosso, independente do Eden, aplicando desde o início as lições das
 seções 9–11 (storage buffers dimensionados pelo descritor, coerência do compute, views de stencil, orientação
 viewport/face, layout único de textura, write-watch). O Eden fica como referência até o `cvk` empatar (etapas M1–M8).
@@ -355,3 +355,42 @@ viewport/face, layout único de textura, write-watch). O Eden fica como referên
 - Limites conhecidos: o cache ocupa 827 MB (o SPIR-V do tradutor é grande; zlib só reduziria 2,2×: um otimizador de
   SPIR-V fica para depois). Como cada programa tem um estágio, as saídas do vértice que o fragmento lê (`force_out`)
   só se conhecem no draw: variante do vértice por par na M4.
+- **M4 (draws gráficos)**:
+  - `cvk_rec.c`: os binds viram `CVK_OP_SET` (bytes num deslocamento do `CvkDrawState`) e os *Deferred* viram
+    `CVK_OP_DEFER` (lidos da memória do jogo na execução); draws, `UpdateUniformBuffer` (aplicado na execução) e
+    `Barrier`. Ordem dos argumentos conferida com o despachante da ponte Eden.
+  - `cvk_buf.c`: ring de chunks host-visible (device-local com ReBAR) reiniciado após cada submit; cada faixa (UBO,
+    SSBO, vértices, índices, c1) é copiada uma vez por submit. Medido: até 4 MiB por submit no gameplay.
+  - `cvk_pipe.c`: layout por par (vértice, fragmento) a partir do `MxOut`; chave do pipeline com módulos, entrada de
+    vértices, topologia, polígono, depth clamp, formatos, amostras, blend, máscaras, logic op, alpha-to-coverage e o
+    `-1..1` do NVN (`VK_EXT_depth_clip_control`, ativado no device). Depth/stencil, cull, face, viewport, scissor,
+    bias, stencil e depth bounds são estado dinâmico do Vulkan 1.3.
+  - `cvk_draw.c`: variantes de shader no draw (atributos inteiros, texturas inteiras/stencil, `force_out` com as
+    entradas do fragmento do par), texturas preparadas fora do passe, c2 com a tabela de tamanhos do TXQ, índices de
+    8 bits → 16, quads → triângulos, line loop fechado, viewport invertido em todo alvo (lição 4) e face do NVN.
+  - `cvk_exec.c`: passe com as views do jogo (nível e camada: `cvk_tex_attach`); alvos e estado continuam ligados
+    entre submits, como no NVN. `cvk_dummy.c`: texturas 1x1 para slots vazios (o jogo amostra a unidade 15 sem ligar).
+- **Validação M4**: título (vídeo Bink, logo, prompt) e menus iguais ao Eden: diferença média 0,04–1,25 nos quadros
+  150–600 (≤ 1,9 % dos pixels acima de 16). 98 952 draws até o quadro 1200, 58 pipelines, 9 variantes, 0 falhas. O
+  gameplay fica preto com só o "Move", como o Eden antes da correção do PTEKind: o compute (`DispatchCompute`, 1956
+  chamadas, exposição) é a M5. O jogo usa depth mode 1 (0..1) e origin mode 1. Eden igual; `audit.sh` 0/0.
+- **M5 (compute e coerência)**:
+  - `cvk_comp.c`: `DispatchCompute` fora de passe, recursos do estágio 5, barreira completa depois de cada dispatch.
+  - `cvk_bind.c` (separado de `cvk_draw.c`): texturas, imagens de storage (GENERAL, contam como desenhadas),
+    buffers e descriptor sets, os mesmos para draws e dispatches. c0 do compute = zeros (como o motor antigo).
+  - Lição 2 (`cvk_buf.c`): faixa de SSBO escrita por um shader é registrada; leitores posteriores do mesmo submit que
+    caem dentro dela usam o mesmo span; depois da espera do submit (com barreira para o host no fim do command buffer)
+    as faixas escritas voltam para a memória do jogo, na ordem em que foram ligadas.
+  - `cvk_pipe.c`: layouts por estágio (vértice, fragmento ou compute) e pipelines de compute por módulo.
+- **Dois defeitos achados na comparação com o Eden**:
+  - Uploads de texturas perdidos: no surto de carregamento um submit chega a ~880 MiB de texels; o anel de staging e
+    os 32 buffers extras esgotavam (52 níveis sem espaço) e a textura ficava marcada como cheia. Resultado: chão,
+    caminho e névoa em zero (névoa cobrindo o caminho, sem sombra). Agora até 1024 buffers extras (liberados após o
+    submit) e uma textura com nível perdido continua não cheia (tenta de novo no próximo uso).
+  - Manchas verde-água nas bordas claras: o `aniso = 16` do `graphics.ini` era aplicado também a samplers NEAREST
+    (a leitura da cena no tonemap), e a AMD filtrava um footprint onde o jogo lê um texel. Agora só em samplers
+    trilineares (LINEAR_MIPMAP_LINEAR com mag LINEAR): diferença para o Eden caiu de 2,3 para 0,37.
+  - Atributo de vértice não ligado lê (0, 0, 0, 1), como a constante do Maxwell (nenhum uso visto no trecho).
+- **Validação M5**: rota até o portão com as criaturas (andando): quadros 900–1800 com diferença média 0,5–2,9 para o
+  Eden (névoa, caminho, ruínas, círculo de pedra, portão, sombras, diálogo); 239 615 draws, 3164 dispatches, 4746
+  faixas escritas devolvidas, 0 falhas. Sem avisos com `-Wall -Wextra`; Eden igual; `audit.sh` 0/0.

@@ -34,6 +34,8 @@ uint64_t cvk_shader_key(const MxIn *in);
 CvkShader *cvk_shader_get(uint64_t key, int stage, int *mine);   /* *mine = 1: the caller builds it */
 void cvk_shader_build(CvkShader *sh, const MxIn *in);
 void cvk_shader_wait(CvkShader *sh);                             /* until it is ready or failed */
+CvkShader *cvk_shader_variant(const CvkProgram *p, int s, uint32_t int_attrs, uint32_t sint_attrs, uint32_t int_tex,
+                              uint32_t sint_tex, uint32_t force_out);
 void cvk_shader_report(FILE *out);
 
 /* cvk_shq.c: nvnProgramSetShaders queues the program's stages to worker threads */

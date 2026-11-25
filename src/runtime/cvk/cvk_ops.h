@@ -22,4 +22,7 @@ typedef struct {
  * CVK_OP_CLEAR_DS:    a[0] depth (float bits), a[1] depth mask, a[2] stencil value, a[3] stencil mask.
  * CVK_OP_CALL:        a[0] handle count; blob: the NVNcommandHandle values. */
 
+/* cvk_cmd.c: appends an operation to the command buffer whose guest address is cmd (ignored when not recording) */
+void cvk_rec_op(uint64_t cmd, uint32_t op, const uint64_t *a, int na, const void *blob, uint32_t nblob);
+
 #endif /* CEREZA_CVK_OPS_H */

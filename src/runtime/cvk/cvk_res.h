@@ -36,6 +36,8 @@ CvkTex *cvk_tex_of(uint64_t guest);
 int cvk_tex_image(CvkTex *t);
 void cvk_tex_layout(VkCommandBuffer cmd, CvkTex *t, VkImageLayout to);
 VkImageView cvk_tex_view(CvkTex *t, const NvnVkTexView *v);     /* a sampled view (v NULL: the whole texture) */
+VkImageView cvk_tex_attach(CvkTex *t, const NvnVkTexView *v, VkExtent2D *ext, VkFormat *format);   /* a pass target */
+VkImageView cvk_tex_storage(CvkTex *t, const NvnVkTexView *v, int image_type);   /* MxOut.image_type: 0 1D .. 5 3D */
 void cvk_tex_report(FILE *out);
 
 /* cvk_up.c: guest texels -> image (deswizzle, ASTC decode), through a staging ring reset after each waited submit */
@@ -58,5 +60,19 @@ void cvk_watch_report(FILE *out);
 /* cvk_smp.c */
 VkSampler cvk_sampler(const NvnVkSamplerParams *p);  /* deduplicated; never destroyed (the game has a few hundred) */
 void cvk_smp_report(FILE *out);
+
+/* cvk_buf.c: per-submit copies of guest buffers into a host-visible ring (reset after the submit's wait) */
+typedef struct { VkBuffer buf; VkDeviceSize off, size; } CvkSpan;
+int cvk_buf_copy(uint64_t addr, uint64_t size, CvkSpan *out);              /* guest range, deduplicated per submit */
+int cvk_buf_copy_w(uint64_t addr, uint64_t size, CvkSpan *out);            /* written by a shader: copied back after */
+void *cvk_buf_alloc(VkDeviceSize size, CvkSpan *out);                       /* fresh space to fill */
+int cvk_buf_dummy(CvkSpan *out);                                           /* 64 KiB of zeros */
+void cvk_buf_invalidate(void);                                             /* guest memory changed inside the submit */
+void cvk_buf_reset(void);
+void cvk_buf_report(FILE *out);
+
+/* cvk_dummy.c: 1x1 stand-ins for a texture slot the game left empty or bound with another shape */
+VkImageView cvk_dummy_view(const char *glsl_type);                        /* MxOut.smp type, e.g. "usampler2DArray" */
+VkSampler cvk_dummy_sampler(int shadow);
 
 #endif /* CEREZA_CVK_RES_H */

@@ -8,7 +8,7 @@
  */
 #include <string.h>
 
-#include "cvk_sh.h"
+#include "cvk_draw.h"
 
 static int g_active;
 
@@ -34,6 +34,7 @@ ImportFn cvk_pick(const char *name) {
     if (!fn) fn = cvk_pick_tex(name);
     if (!fn) fn = cvk_pick_texels(name);
     if (!fn) fn = cvk_pick_cmd(name);
+    if (!fn) fn = cvk_pick_rec(name);
     if (!fn) fn = cvk_pick_pending(name);
     return fn;
 }
@@ -48,5 +49,10 @@ void cvk_report(FILE *out) {
     cvk_smp_report(out);
     cvk_shq_report(out);
     cvk_shader_report(out);
+    cvk_pipe_report(out);
+    cvk_draw_report(out);
+    cvk_comp_report(out);
+    cvk_bind_report(out);
+    cvk_buf_report(out);
     cvk_pending_report(out);
 }
