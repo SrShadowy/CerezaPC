@@ -142,4 +142,4 @@ Ainda assim, fica registrado um agradecimento imenso à **PlatinumGames** pela c
 
 ### fan art
 * [AriaHope](https://x.com/SilentxDespair) -> arte do launcher ([SpeedPaint](https://www.youtube.com/watch?v=M-tAFjG3QS0))
-* [𝗝 𝗘 𝗥 𝗘 𝗭 𝗔](https://x.com/JerezaDrawsNear) -> [arte da tela de shaders](https://x.com/JerezaDrawsNear/status/1922919544089153839/photo/1)
+* [Gloom](https://x.com/GloomVTuber) -> [arte da tela de shaders](https://x.com/GloomVTuber/status/1767530773731475828/photo/1)
