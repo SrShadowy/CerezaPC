@@ -17,6 +17,8 @@
 
 #include "cvk_internal.h"
 
+void prompts_cz_upload(uint64_t addr, const TexLayout *L);   /* prompts_cz.c: the button strip, painted before its upload */
+
 #define CVK_RING_BYTES (64ull << 20)
 #define CVK_SPILLS 1024             /* one-off buffers for what does not fit in the ring, per submit (loading bursts) */
 
@@ -272,6 +274,8 @@ int cvk_tex_sync(VkCommandBuffer cmd, CvkTex *t) {
     int again = t->filled;
     long bytes_before = g_bytes;
     g_reuploads += again;
+    prompts_cz_upload(t->addr, &t->L);                   /* PlayStation / Xbox / keyboard button pictures */
+    cvk_texdiag_reupload(t, again);                      /* CVK_DUMP_TEXELS: first upload, or the CPU wrote it again */
     t->filled = 1;
     t->seen = epoch;
     if (kind < 0) {

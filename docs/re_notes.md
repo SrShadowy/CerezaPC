@@ -127,3 +127,20 @@ Encontrado por rastreio dinâmico (`CVK_DRAW_TRACE`, `src/runtime/cvk/cvk_drawtr
   copiada de nenhuma configuração; visto com breakpoint de escrita, `CVK_DRAW_TRACE=6`). Escrever `G` de fora (SDK, outra
   thread) corre contra esse reset; aplicar o nível forçado precisa de um ponto dentro do quadro (o hook do seletor).
 - Descartado no caminho: buscas estáticas pela forma do B3; `f_71011aaf14` (parser de nomes `LOD0..LOD2`).
+
+## Imagens dos botões (2026-11-26)
+
+- Todo ícone de botão do jogo vem de **uma tira 64 × 2048 RGBA8** (o desenho no alfa, RGB branco; o jogo tinge com a cor
+  do vértice), FNV-1a do conteúdo linear `0x8f2353b7a9740c65`. 46 células, uma a cada 44 texels: `−` `B` `A` `Y` `X` `L`
+  `R` `ZL` `ZR` `+`, analógico esquerdo (8: parado, ↑ ↓ ← →, ↑↓, ←→, clique), analógico direito (8), direcional (7), setas
+  (4), `+` pequeno, barra, e os pontos de onde fica cada botão de face (7). Mapa completo em `src/runtime/prompts_cz.c`.
+- O texto **não** carrega os botões: as fontes são páginas BC3 e caches de glifos 256 × 256 BC3 preenchidos antes do primeiro
+  uso (não há `WriteTexels` de glifos; os `WriteTexels` do jogo são só quadros de vídeo, formato `0x1`).
+- O atlas `core_sys_btn` 256 × 512 que `prompts.c` procura é de outro jogo: aqui não existe.
+- Troca: `prompts_cz.c` reconhece a tira no envio (`cvk_tex_sync` → `prompts_cz_upload`), guarda o original e pinta a família
+  de `nnpad_button_prompts()` (PlayStation, Xbox, teclado com as teclas do `[keyboard]`); `prompts_tick` repinta quando o
+  dispositivo muda e o write watch do cvk reenvia a textura.
+- Ferramentas usadas (desligadas por padrão): `CVK_DUMP_TEX=<dir>` (texturas no registro), `CVK_DUMP_TEXELS=<dir>` (cada
+  `WriteTexels` e o primeiro envio / reenvios das texturas, `cvk_texdiag.c`), `CVK_UI_TRACE=<dir>` com
+  `CVK_UI_TRACE_EVERY=3` (draws de uma tela: textura, posições, UVs, `cvk_uitrace.c`) e `tools/qa/ui_rebuild.py <trace>
+  <dir de pngs>`, que reconstrói a tela e lista de que textura e retângulo vem cada quad.

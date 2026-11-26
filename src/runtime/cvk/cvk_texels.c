@@ -97,6 +97,7 @@ static void write_call(Ctx *c, int64_t row_stride, int64_t img_stride) {   /* (t
     CvkTex *t = cvk_tex_of(A0);
     if (!t || !t->addr || A2 < 0x1000 || A3 < 0x1000) return;
     const NvnVkTexView *v = A1 >= 0x1000 ? (const NvnVkTexView *)(uintptr_t)A1 : NULL;
+    cvk_texdiag_write(t, (const int32_t *)(uintptr_t)A2, (const uint8_t *)(uintptr_t)A3, row_stride);   /* CVK_DUMP_TEXELS */
     cvk_texels_copy(t, v, (const int32_t *)(uintptr_t)A2, (uint8_t *)(uintptr_t)A3, row_stride, img_stride, 1);
 }
 

@@ -98,6 +98,8 @@ Planejamento arquitetural e técnico para a implementação do port nativo de **
 
 ### Fase 6: Launcher Gráfico e Experiência do Desenvolvedor/Jogador
 - [x] **Launcher PyQt6 com Tema Escuro**: Abas Jogar, Gráficos, Controles, Ferramentas & QA e Logs do Sistema.
+- [x] **Imagens dos botões por dispositivo** (`src/runtime/prompts_cz.c`): PlayStation, Xbox ou as teclas do teclado, ao vivo;
+  opção "Imagens dos botões" no menu F1 (Input) e na aba Controles, que também edita as teclas e o mouse do `[keyboard]`.
 - [x] **Logging Centralizado no Launcher**:
   - Módulo `launcher/core/logger.py` com níveis `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`.
   - Gravação persistente em `logs/launcher.log`.

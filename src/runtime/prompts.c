@@ -188,7 +188,9 @@ void prompts_adopt(uint8_t *mem, int format, int bh_log2) {
     unlock_();
     prompts_tick();
 }
+void prompts_cz_tick(void);                         /* prompts_cz.c: the strip of Bayonetta Origins */
 void prompts_tick(void) {
+    prompts_cz_tick();
     if (!g_mem) return;
     int family = nnpad_button_prompts(), by_letter = family > 1 && family < 4 && nnpad_prompts_by_letter();
     uint64_t sig = (uint64_t)by_letter + 1;

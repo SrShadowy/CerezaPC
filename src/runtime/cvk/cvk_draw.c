@@ -12,6 +12,8 @@
 
 #include "cvk_draw.h"
 
+void cvk_uitrace(const CvkDrawState *s, const CvkDrawArgs *a, const CvkBound *b);   /* cvk_uitrace.c (header at budget) */
+
 static long g_draws, g_skipped_prog, g_skipped_pipe, g_skipped_pass;
 
 long cvk_draw_total(void) { return g_draws; }
@@ -113,6 +115,7 @@ int cvk_draw(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const Cv
     uint32_t int_tex, sint_tex, unused_i, unused_s;
     cvk_bind_resolve(s, 0, &b, &unused_i, &unused_s);
     cvk_bind_resolve(s, 1, &b, &int_tex, &sint_tex);
+    cvk_uitrace(s, a, &b);                               /* CVK_UI_TRACE (cvk_uitrace.c): RE aid, off by default */
     VkVertexInputAttributeDescription attr[16];
     VkVertexInputBindingDescription bind[17];
     uint32_t nattr, nbind, int_attrs, sint_attrs;

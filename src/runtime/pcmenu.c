@@ -159,7 +159,7 @@ static const Row k_rows[] = {
 /* The pages, as a list at the left like the game's own Options screen. A row is on a page by its key; a row that is not
  * listed has no page and is not shown: what the engine (cvk) does not have yet (the FSR 3 / DLSS / FSR 4 upscalers, HDR,
  * film grain; frame generation is the engine's own, one Off / On row) and the two keys the Frame rate row sets together
- * (cutscene_fps and frame_rate: in this game everything runs in the 30 fps mode, which only cutscene_fps = 60 leaves) and what does nothing in this game (button prompts, swap confirm and the Controls page's
+ * (cutscene_fps and frame_rate: in this game everything runs in the 30 fps mode, which only cutscene_fps = 60 leaves) and what does nothing in this game (swap confirm and the Controls page's
  * per-character rebinding).
  * // shortcut: add the key here when the game has the feature. The launcher's graphics tab lists
  * the same keys (launcher/core/options_schema.py; tools/qa/options_sync.py checks both). */
@@ -167,12 +167,12 @@ enum { PG_NONE, PG_DISPLAY, PG_GRAPHICS, PG_INPUT, PG_COUNT };
 static const char *const k_tab_name[PG_COUNT] = {"", "Display", "Graphics", "Input"};
 static const char *const k_tab_help[PG_COUNT] = {"", "The window, vertical sync, the frame rate and the shape of the picture.",
     "How the picture is scaled and smoothed. These apply at once; the internal resolution at the next start.",
-    "How the face buttons of your pad map to the game's A, B, X and Y."};
+    "How the face buttons of your pad map to the game's A, B, X and Y, and which button pictures the game shows."};
 static const struct { const char *key; int page; } k_tabs[] = {
     {"window", PG_DISPLAY}, {"size", PG_DISPLAY}, {"vsync", PG_DISPLAY}, {"fps", PG_DISPLAY},
     {"aspect", PG_DISPLAY}, {"aspect_ratio", PG_DISPLAY}, {"hud_area", PG_DISPLAY},
     {"resolution_scale", PG_GRAPHICS}, {"scaling_filter", PG_GRAPHICS}, {"sharpness", PG_GRAPHICS}, {"antialiasing", PG_GRAPHICS}, {"frame_generation", PG_GRAPHICS}, {"info_overlay", PG_GRAPHICS}, {"model_lod", PG_GRAPHICS},
-    {"layout", PG_INPUT},
+    {"layout", PG_INPUT}, {"button_prompts", PG_INPUT},
 };
 static int row_tab(int i) {
     for (size_t k = 0; k < sizeof k_tabs / sizeof k_tabs[0]; k++) if (!strcmp(k_tabs[k].key, k_rows[i].key)) return k_tabs[k].page;

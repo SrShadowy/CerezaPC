@@ -75,10 +75,15 @@ OPTIONS: Tuple[Option, ...] = (
            "A box over the game: the frame rate, or also the frame time, resolution, filter and anti-aliasing in use, frame generation, sync and GPU."),
     Option("model_lod", "Model detail", "graphics", _c(("game", "Game"), ("highest", "Highest")), "game",
            "Highest: models keep their finest detail at any distance."),
-    # ---- Input (o menu F1 tem só esta; button_prompts, swap_confirm e o rebind por personagem não fazem nada neste jogo)
+    # ---- Input (o menu F1 tem estas duas; swap_confirm e o rebind por personagem não fazem nada neste jogo)
     Option("layout", "Face buttons", "input",
            _c(("auto", "Auto"), ("positional", "Position (as on Switch)"), ("labels", "Printed letter")), "auto",
            "Position: the right button acts as A. Printed letter: the button marked A (Cross on PlayStation)."),
+    Option("button_prompts", "Button prompts", "input",
+           _c(("auto", "Auto (follows the device in use)"), ("playstation", "PlayStation"), ("xbox", "Xbox"),
+              ("switch", "Switch"), ("keyboard", "Keyboard and mouse")), "auto",
+           "The button pictures the game shows. Auto: a PlayStation pad shows PlayStation, an Xbox pad Xbox, other pads Switch, "
+           "the keyboard or mouse the keys you bound. Changes at once, even in the game."),
 )
 
 # Só do launcher: um perfil que fixa escala, filtro e sincronia para GPUs fracas (profile = low no graphics.ini).
@@ -98,10 +103,59 @@ CONTROLLER_OPTIONS: Tuple[Option, ...] = (
            _c(("both", "Keyboard and controller"), ("keyboard", "Keyboard and mouse only"), ("controller", "Controller only")), "both",
            "Controller only ignores the keyboard and mouse; keyboard only ignores the controllers."),
     BY_KEY["layout"],
+    BY_KEY["button_prompts"],
     Option("rumble", "Rumble", "input", _c(("on", "On"), ("off", "Off")), "on", "Controller rumble."),
     Option("deadzone", "Stick dead zone", "input",
            _c(("0.05", "5 %"), ("0.10", "10 % (default)"), ("0.15", "15 %"), ("0.20", "20 %"), ("0.25", "25 %")), "0.10",
            "How far the stick must move before it counts. Raise it if the character walks on its own."),
+)
+
+# Teclado e mouse: a seção [keyboard] do controllers.ini (o jogo relê o arquivo em até 1 s; as teclas valem ao iniciar).
+MOUSE_OPTIONS: Tuple[Option, ...] = (
+    Option("mouse_camera", "Mouse moves the camera", "input", _c(("on", "On"), ("off", "Off")), "on",
+           "The mouse drives the right stick once you click into the game. Esc or Alt+Tab lets it go."),
+    Option("mouse_sensitivity", "Mouse sensitivity", "input",
+           _c(("0.5", "0.5×"), ("1.0", "1.0× (default)"), ("1.5", "1.5×"), ("2.0", "2.0×"), ("3.0", "3.0×")), "1.0",
+           "1.0 is a full stick at 1200 counts a second."),
+    Option("mouse_invert_y", "Invert mouse Y", "input", _c(("off", "Off"), ("on", "On")), "off",
+           "On: mouse up moves the camera down."),
+)
+
+
+@dataclass(frozen=True)
+class KeyBinding:
+    key: str            # a chave do [keyboard] (um botão do Pro Controller ou um sentido do direcional)
+    label: str
+    default: str        # o que o jogo grava sem arquivo (src/runtime/nnpad_sdl.c, g_default_ini)
+
+
+# Teclas: uma ou duas por botão, separadas por vírgula (ex.: MOUSE2, ENTER). Nomes: letras, LEFT, SPACE, LSHIFT, MOUSE1..MOUSE5, F1..F12, none.
+KEY_BINDINGS: Tuple[KeyBinding, ...] = (
+    KeyBinding("LSTICK_UP", "Move up", "W"),
+    KeyBinding("LSTICK_LEFT", "Move left", "A"),
+    KeyBinding("LSTICK_DOWN", "Move down", "S"),
+    KeyBinding("LSTICK_RIGHT", "Move right", "D"),
+    KeyBinding("WALK", "Walk (held)", "LCTRL"),
+    KeyBinding("RSTICK_UP", "Camera up", "I"),
+    KeyBinding("RSTICK_LEFT", "Camera left", "J"),
+    KeyBinding("RSTICK_DOWN", "Camera down", "K"),
+    KeyBinding("RSTICK_RIGHT", "Camera right", "L"),
+    KeyBinding("X", "Punch (X)", "MOUSE1"),
+    KeyBinding("A", "Kick, confirm (A)", "MOUSE2, ENTER"),
+    KeyBinding("B", "Dodge, back (B)", "SPACE, BACKSPACE"),
+    KeyBinding("Y", "Action (Y)", "E"),
+    KeyBinding("ZR", "ZR", "LSHIFT"),
+    KeyBinding("ZL", "ZL", "Q, MOUSE4"),
+    KeyBinding("L", "L", "R"),
+    KeyBinding("R", "R", "F"),
+    KeyBinding("STICK_L", "Left stick click", "C"),
+    KeyBinding("STICK_R", "Right stick click", "MOUSE3, V"),
+    KeyBinding("PLUS", "Pause (PLUS)", "ESC"),
+    KeyBinding("MINUS", "MINUS", "TAB"),
+    KeyBinding("UP", "D-pad up", "UP, 2"),
+    KeyBinding("LEFT", "D-pad left", "LEFT, 1"),
+    KeyBinding("DOWN", "D-pad down", "DOWN, T"),
+    KeyBinding("RIGHT", "D-pad right", "RIGHT, 3"),
 )
 
 

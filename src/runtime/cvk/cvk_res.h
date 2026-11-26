@@ -53,6 +53,9 @@ ImportFn cvk_pick_texels(const char *name);
 int cvk_texels_copy(CvkTex *t, const NvnVkTexView *v, const int32_t *region, uint8_t *data, int64_t row_stride,
                     int64_t img_stride, int to_texture);
 void cvk_texels_report(FILE *out);
+/* cvk_texdiag.c: CVK_DUMP_TEXELS, every WriteTexels listed and its region written as PNG (test tool) */
+void cvk_texdiag_write(const CvkTex *t, const int32_t *region, const uint8_t *data, int64_t row_stride);
+void cvk_texdiag_reupload(const CvkTex *t, int again);   /* cvk_up.c: first upload, or written again by the CPU */
 
 /* cvk_watch.c: which guest pages the CPU wrote, from the kernel write watch (GetWriteWatch over userfaultfd) */
 uint32_t cvk_watch_epoch(void);
