@@ -95,6 +95,7 @@ __pycache__/
 Cargo.lock
 target/
 .vscode/settings.json
+src/resources/shaders.bmp
 src/resources/thumbnail.bmp
 launcher/resources/thumbnail.bmp
 launcher/resources/thumbnail.jpg

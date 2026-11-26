@@ -59,7 +59,7 @@ flowchart TD
 * **Controle Bimanual Ergonômico**: Suporte total para a mecânica de controle independente de **Cereza** (lado esquerdo) e **Cheshire** (lado direito), tanto para Gamepads modernos quanto para Teclado e Mouse.
 
 <p align="center">
-  <img src="docs/images/cerezapc_shaders_thumb.jpg" alt="Ilustração da tela de preparação de shaders (AOT Warm-up)" width="440"><br>
+  <img src="src/resources/shaders.jpg" alt="Ilustração da tela de preparação de shaders (AOT Warm-up)" width="440"><br>
   <sub><i>Ilustração limpa da tela de carregamento inicial de shaders (<code>Preparing shaders</code>)</i></sub>
 </p>
 
@@ -141,5 +141,5 @@ Ainda assim, fica registrado um agradecimento imenso à **PlatinumGames** pela c
 
 
 ### fan art
-[AriaHope](https://x.com/SilentxDespair) -> 
-[SpeedPaint](https://www.youtube.com/watch?v=M-tAFjG3QS0)
+* [AriaHope](https://x.com/SilentxDespair) -> arte do launcher ([SpeedPaint](https://www.youtube.com/watch?v=M-tAFjG3QS0))
+* [𝗝 𝗘 𝗥 𝗘 𝗭 𝗔](https://x.com/JerezaDrawsNear) -> [arte da tela de shaders](https://x.com/JerezaDrawsNear/status/1922919544089153839/photo/1)

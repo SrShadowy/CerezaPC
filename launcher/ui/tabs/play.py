@@ -1,12 +1,15 @@
 """Aba Jogar: estado da instalação, dump do jogo e o botão Iniciar."""
 from pathlib import Path
 
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QPainter, QPixmap
 from PyQt6.QtWidgets import QFileDialog, QGroupBox, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from core.i18n import tr
 from ..brush import BrushButton
-from ..components import CoverWidget, StatusCard
+from ..components import StatusCard
+
+COVER_OPACITY = 0.22     # 0 = invisível, 1 = opaca
 
 
 class PlayTab(QWidget):
@@ -18,12 +21,7 @@ class PlayTab(QWidget):
         super().__init__(parent)
         layout = QVBoxLayout(self)
 
-        cover_path = Path(__file__).resolve().parents[2] / "resources" / "thumbnail.jpg"
-        cover_row = QHBoxLayout()
-        cover_row.addStretch()
-        cover_row.addWidget(CoverWidget(cover_path, height=190, parent=self))
-        cover_row.addStretch()
-        layout.addLayout(cover_row)
+        self._cover = QPixmap(str(Path(__file__).resolve().parents[2] / "resources" / "thumbnail.jpg"))
 
         self.status_card = StatusCard(parent=self)
         layout.addWidget(self.status_card)
@@ -53,6 +51,16 @@ class PlayTab(QWidget):
         layout.addLayout(btn_box)
 
         layout.addStretch()
+
+    def paintEvent(self, event):
+        """A capa como fundo da aba, preenchendo e cortando o excesso, com transparência."""
+        if self._cover.isNull():
+            return
+        scaled = self._cover.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                    Qt.TransformationMode.SmoothTransformation)
+        painter = QPainter(self)
+        painter.setOpacity(COVER_OPACITY)
+        painter.drawPixmap(int((self.width() - scaled.width()) / 2), int((self.height() - scaled.height()) / 2), scaled)
 
     def _browse_dump(self):
         directory = QFileDialog.getExistingDirectory(self, tr("Select the extracted game folder"))

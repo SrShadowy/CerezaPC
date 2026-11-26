@@ -18,16 +18,14 @@
 #include "cereza_log.h"
 #include "nnpad.h"
 #include "prompt_art.h"
+#include "prompts_cz.h"
 #include "tex_decode.h"
 
 int nnpad_mouse_cfg(float *sens, int *invert);
 void prompts_key_label(int vk, char *out);
 void cvk_watch_mark(uint64_t addr, uint64_t size);
 
-#define CZ_W 64
-#define CZ_H 2048
 #define CZ_FMT 0x25                                 /* RGBA8 */
-#define CZ_PITCH 44                                 /* texels from one cell to the next */
 #define CZ_BYTES (CZ_W * CZ_H * 4)
 #define CZ_HASH 0x8f2353b7a9740c65ull               /* FNV-1a of the game's strip, linear RGBA8 */
 
@@ -50,101 +48,6 @@ static uint64_t fnv(const uint8_t *p, size_t n) {
     return h;
 }
 
-/* ---- pictures into cells */
-
-/* RGB of a cell = its backing, as in the game's strip: the picture's outline with its holes filled, 2 texels wider (the game
- * draws it in another colour behind the button). Anything else in RGB shows as a block behind the picture. */
-static void cell_backing(uint8_t *band) {
-    static uint8_t v[CZ_PITCH * CZ_W];
-    int x0[CZ_PITCH], x1[CZ_PITCH], y0[CZ_W], y1[CZ_W];      /* where the outline starts and ends on a row, in a column */
-    for (int i = 0; i < CZ_PITCH; i++) { x0[i] = CZ_W; x1[i] = -1; }
-    for (int i = 0; i < CZ_W; i++) { y0[i] = CZ_PITCH; y1[i] = -1; }
-    for (int y = 0; y < CZ_PITCH; y++) {
-        for (int x = 0; x < CZ_W; x++) {
-            int m = 0;
-            for (int j = -2; j <= 2; j++) {
-                for (int i = -2; i <= 2; i++) {
-                    if (i * i + j * j > 5 || y + j < 0 || y + j >= CZ_PITCH || x + i < 0 || x + i >= CZ_W) continue;
-                    int a = band[((y + j) * CZ_W + x + i) * 4 + 3];
-                    m = a > m ? a : m;
-                }
-            }
-            v[y * CZ_W + x] = (uint8_t)m;
-            if (m > 127) {
-                x0[y] = x < x0[y] ? x : x0[y];
-                x1[y] = x;
-                y0[x] = y < y0[x] ? y : y0[x];
-                y1[x] = y;
-            }
-        }
-    }
-    for (int y = 0; y < CZ_PITCH; y++) {
-        for (int x = 0; x < CZ_W; x++) {
-            int inside = x > x0[y] && x < x1[y] && y > y0[x] && y < y1[x];
-            memset(band + (y * CZ_W + x) * 4, inside ? 255 : v[y * CZ_W + x], 3);
-        }
-    }
-}
-
-/* cell c gets the coverage picture s (S x S subsamples of a CELL x CELL cell) in alpha, at the cell's centre, 1:1 */
-static void cell_put(uint8_t *lin, int c, const uint8_t *s) {
-    uint8_t *band = lin + (size_t)c * CZ_PITCH * CZ_W * 4;
-    int x0 = (CZ_W - CELL) / 2, y0 = (CZ_PITCH - CELL) / 2;
-    memset(band, 0, (size_t)CZ_PITCH * CZ_W * 4);
-    for (int y = 0; y < CELL; y++) {
-        for (int x = 0; x < CELL; x++) {
-            int n = 0;
-            for (int j = 0; j < SS; j++) {
-                for (int i = 0; i < SS; i++) n += s[(y * SS + j) * S + x * SS + i] != 0;
-            }
-            band[((y0 + y) * CZ_W + x0 + x) * 4 + 3] = (uint8_t)(n * 255 / (SS * SS));
-        }
-    }
-    cell_backing(band);
-}
-/* The game's pictures are outlines (a ring, the letter in strokes) over a filled backing; prompt_art.h draws filled shapes
- * with the symbol cut out. hollow turns one into the other: the outline of the filled shape, RING subsamples wide, and inside
- * it what was cut out. Square erosion, row then column: cheap enough for every cell of a repaint. */
-#define RING 7                                      /* subsamples: about 1.75 texels */
-static int g_keep;                                  /* the picture is already an outline (the mouse): no hollow */
-static void hollow(uint8_t *s) {
-    static uint8_t f[S * S], e[S * S], t[S * S];
-    for (int j = 0; j < S; j++) {                   /* f: the shape with its holes filled, row span and column span */
-        int a = S, b = -1;
-        for (int i = 0; i < S; i++) if (s[j * S + i]) { a = i < a ? i : a; b = i; }
-        for (int i = 0; i < S; i++) f[j * S + i] = i >= a && i <= b;
-    }
-    for (int i = 0; i < S; i++) {
-        int a = S, b = -1;
-        for (int j = 0; j < S; j++) if (s[j * S + i]) { a = j < a ? j : a; b = j; }
-        for (int j = 0; j < S; j++) f[j * S + i] = f[j * S + i] && j >= a && j <= b;
-    }
-    for (int j = 0; j < S; j++) {                   /* e: f eroded by RING */
-        for (int i = 0; i < S; i++) {
-            int ok = 1;
-            for (int k = -RING; k <= RING && ok; k++) ok = i + k >= 0 && i + k < S && f[j * S + i + k];
-            t[j * S + i] = (uint8_t)ok;
-        }
-    }
-    for (int j = 0; j < S; j++) {
-        for (int i = 0; i < S; i++) {
-            int ok = 1;
-            for (int k = -RING; k <= RING && ok; k++) ok = j + k >= 0 && j + k < S && t[(j + k) * S + i];
-            e[j * S + i] = (uint8_t)ok;
-        }
-    }
-    for (int n = 0; n < S * S; n++) s[n] = (uint8_t)((f[n] && !e[n]) || (e[n] && !s[n]));
-}
-/* a key: its name in a ring, the size of the game's round buttons (larger for three or four letters) */
-static void round_key(uint8_t *s, const char *t) {
-    disc(s, 20, 20, strlen(t) > 2 ? 12.5f : 10.5f, 1);
-    text(s, t);
-}
-static void mouse_pic(uint8_t *s, int button) {
-    mouse(s, button);
-    g_keep = 1;
-}
-
 static void cell_copy(uint8_t *lin, int to, int from) {
     memcpy(lin + (size_t)to * CZ_PITCH * CZ_W * 4, g_orig + (size_t)from * CZ_PITCH * CZ_W * 4, (size_t)CZ_PITCH * CZ_W * 4);
 }
@@ -153,16 +56,16 @@ static int bound(int idx) {
     int v = nnpad_kb_vk(idx);
     return v & 0xff ? v & 0xff : v >> 8 & 0xff;
 }
-/* the first key bound to [keyboard] entry idx: a keycap, or the mouse for its buttons */
+/* the first key bound to [keyboard] entry idx: its name in a ring, or the mouse for its buttons */
 static void key(uint8_t *s, int idx) {
     int vk = bound(idx);
     char t[8];
     if (vk == 1 || vk == 2 || vk == 4) {
-        mouse_pic(s, vk == 4 ? 3 : vk);
+        cz_mouse(s, vk == 4 ? 3 : vk);
         return;
     }
     prompts_key_label(vk, t);
-    round_key(s, t);
+    cz_key(s, t);
 }
 /* the first letter of the keys of several entries: "WASD" */
 static void keys(uint8_t *s, const int *idx, int n) {
@@ -171,17 +74,17 @@ static void keys(uint8_t *s, const int *idx, int n) {
         prompts_key_label(bound(idx[i]), l);
         t[i] = l[0] ? l[0] : ' ';
     }
-    round_key(s, t);
+    cz_key(s, t);
 }
 
 typedef void Face(uint8_t *);
-#define PIC(cell, draw) do { memset(s, 0, S * S); g_keep = 0; draw; if (!g_keep) hollow(s); cell_put(lin, (cell), s); } while (0)
+#define PIC(cell, draw) do { memset(s, 0, S * S); draw; cz_hollow(s); cz_cell_put(lin, (cell), s); } while (0)
 
 /* a stick's eight cells from keys: first = its [keyboard] left entry (left, up, right, down follow); moused: the mouse */
 static void stick(uint8_t *lin, uint8_t *s, int c0, int first, int press, int moused) {
     const int l = first, u = first + 1, r = first + 2, d = first + 3, all[4] = {u, l, d, r}, ud[2] = {u, d}, lr[2] = {l, r};
     if (moused) {
-        for (int i = ST_PLAIN; i < ST_PRESS; i++) PIC(c0 + i, mouse_pic(s, 0));
+        for (int i = ST_PLAIN; i < ST_PRESS; i++) PIC(c0 + i, cz_mouse(s, 0));
     } else {
         PIC(c0 + ST_PLAIN, keys(s, all, 4));
         PIC(c0 + ST_UP, key(s, u));

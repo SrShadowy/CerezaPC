@@ -188,6 +188,20 @@
     "Keys separated by a comma, e.g. MOUSE2, ENTER. Names: letters, SPACE, ENTER, LSHIFT, LCTRL, F1..F12, MOUSE1..MOUSE5. Empty = unbound. Takes effect when the game starts.": "Teclas separadas por vírgula, ex.: MOUSE2, ENTER. Nomes: letras, SPACE, ENTER, LSHIFT, LCTRL, F1..F12, MOUSE1..MOUSE5. Vazio = sem tecla. Vale ao iniciar o jogo.",
     "Auto (follows the device in use)": "Auto (segue o dispositivo em uso)",
     "The button pictures the game shows. Auto: a PlayStation pad shows PlayStation, an Xbox pad Xbox, other pads Switch, the keyboard or mouse the keys you bound. Changes at once, even in the game.": "As imagens dos botões que o jogo mostra. Auto: controle PlayStation mostra PlayStation, Xbox mostra Xbox, outros mostram Switch, e teclado ou mouse mostram as teclas que você definiu. Muda na hora, até com o jogo aberto.",
-    "Button prompts": "Imagens dos botões"
+    "Button prompts": "Imagens dos botões",
+    "Development": "Desenvolvimento",
+    "Record and replay QA test routes.": "Grave e repita rotas de teste de QA.",
+    "Recorded routes": "Rotas gravadas",
+    "Optional variables for the replay, e.g. CEREZA_EXIT_FRAME=3000": "Variáveis opcionais da repetição, ex.: CEREZA_EXIT_FRAME=3000",
+    "Replay selected": "Repetir selecionada",
+    "Refresh list": "Atualizar lista",
+    "New recording": "Nova gravação",
+    "Recording name (letters, numbers, _ . -)": "Nome da gravação (letras, números, _ . -)",
+    "Record": "Gravar",
+    "Invalid name: use letters, numbers, _ . -": "Nome inválido: use letras, números, _ . -",
+    "The route {name} already exists: choose another name.": "A rota {name} já existe: escolha outro nome.",
+    "Recording {name}: play, then close the game.": "Gravando {name}: jogue e depois feche o jogo.",
+    "Select a recorded route first.": "Selecione uma rota gravada primeiro.",
+    "Replaying {name}...": "Repetindo {name}..."
   }
 }

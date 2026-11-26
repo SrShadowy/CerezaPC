@@ -18,7 +18,7 @@ from .book_tabs import BookTabs
 from .components import HeaderWidget
 from .gamepad_nav import GamepadNavigator
 from .paper import PaperWidget
-from .tabs import ControlsTab, GameLogTab, GraphicsTab, LaunchTab, LogsTab, PlayTab, ToolsTab
+from .tabs import ControlsTab, DevTab, GameLogTab, GraphicsTab, LaunchTab, LogsTab, PlayTab, ToolsTab
 from .theme import WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH
 
 log = get_logger("UI")
@@ -57,6 +57,7 @@ class MainWindow(QMainWindow):
         self.tab_launch = LaunchTab(load_launch_options(self.cfg.config_dir), parent=self)
         self.tab_game_log = GameLogTab(self.root_dir / "logs" / "game.log", self.runner.is_running, parent=self)
         self.tab_tools = ToolsTab(parent=self)
+        self.tab_dev = DevTab(self.root_dir / "build" / "routes", parent=self)
         self.tab_logs = LogsTab(root_dir=self.root_dir, parent=self)
 
         self.tabs.addTab(self.tab_play, tr("Play"), tr("Prepare the realm and begin the journey."))
@@ -65,6 +66,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.tab_launch, tr("Preparations"), tr("Travel companions, environment variables and language."))
         self.tabs.addTab(self.tab_game_log, tr("Game Chronicle"), tr("What the game tells, in real time."))
         self.tabs.addTab(self.tab_tools, tr("Tools"), tr("Project tests and audit."))
+        self.tabs.addTab(self.tab_dev, tr("Development"), tr("Record and replay QA test routes."))
         self.tabs.addTab(self.tab_logs, tr("Diary"), tr("What the launcher wrote down."))
 
         main_layout.addWidget(self.tabs)
@@ -100,6 +102,8 @@ class MainWindow(QMainWindow):
         self.tab_launch.save_requested.connect(self._on_save_launch)
         self.tab_launch.language_changed.connect(self._on_language_changed)
         self.tab_tools.run_tool_requested.connect(self._on_run_tool)
+        self.tab_dev.run_tool_requested.connect(self._on_run_tool)
+        self.proc_runner.finished.connect(lambda _code: self.tab_dev.refresh())
 
         self.proc_runner.stdout_received.connect(self.tab_tools.console.append_text)
         self.proc_runner.stderr_received.connect(self.tab_tools.console.append_error)

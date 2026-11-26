@@ -229,6 +229,20 @@
     "Keys separated by a comma, e.g. MOUSE2, ENTER. Names: letters, SPACE, ENTER, LSHIFT, LCTRL, F1..F12, MOUSE1..MOUSE5. Empty = unbound. Takes effect when the game starts.": "Keys separated by a comma, e.g. MOUSE2, ENTER. Names: letters, SPACE, ENTER, LSHIFT, LCTRL, F1..F12, MOUSE1..MOUSE5. Empty = unbound. Takes effect when the game starts.",
     "Auto (follows the device in use)": "Auto (follows the device in use)",
     "The button pictures the game shows. Auto: a PlayStation pad shows PlayStation, an Xbox pad Xbox, other pads Switch, the keyboard or mouse the keys you bound. Changes at once, even in the game.": "The button pictures the game shows. Auto: a PlayStation pad shows PlayStation, an Xbox pad Xbox, other pads Switch, the keyboard or mouse the keys you bound. Changes at once, even in the game.",
-    "Button prompts": "Button prompts"
+    "Button prompts": "Button prompts",
+    "Development": "Development",
+    "Record and replay QA test routes.": "Record and replay QA test routes.",
+    "Recorded routes": "Recorded routes",
+    "Optional variables for the replay, e.g. CEREZA_EXIT_FRAME=3000": "Optional variables for the replay, e.g. CEREZA_EXIT_FRAME=3000",
+    "Replay selected": "Replay selected",
+    "Refresh list": "Refresh list",
+    "New recording": "New recording",
+    "Recording name (letters, numbers, _ . -)": "Recording name (letters, numbers, _ . -)",
+    "Record": "Record",
+    "Invalid name: use letters, numbers, _ . -": "Invalid name: use letters, numbers, _ . -",
+    "The route {name} already exists: choose another name.": "The route {name} already exists: choose another name.",
+    "Recording {name}: play, then close the game.": "Recording {name}: play, then close the game.",
+    "Select a recorded route first.": "Select a recorded route first.",
+    "Replaying {name}...": "Replaying {name}..."
   }
 }
