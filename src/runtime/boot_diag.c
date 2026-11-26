@@ -89,21 +89,12 @@ static DWORD WINAPI profiler(LPVOID arg) {
     return 0;
 }
 
-#ifdef __linux__
-#include "lprof.c"
-#endif
-#include "prof15.c"
-
 void boot_prof_start(HANDLE t, Ctx *main_ctx) {
     g_prof_ctx = main_ctx;
     if (getenv("WT_PROF")) {
         g_prof_target = t;
         CloseHandle(CreateThread(NULL, 0, profiler, NULL, 0, NULL));
     }
-    prof15_start();
-#ifdef __linux__
-    lprof_start();
-#endif
 }
 
 void main_stack_report(void) {

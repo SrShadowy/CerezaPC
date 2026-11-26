@@ -783,12 +783,11 @@ static void draw_hint(int W, int H) {
 static struct { int on, pct, eta, reading; long long done, total; char info[96]; } g_prep;
 static uint8_t *g_bg; static int g_bg_w, g_bg_h;
 
-/* the shaders picture (shaders.bmp, else thumbnail.bmp) fitted to the box, its edge a soft, wobbling, ink-darkened blot; 0 if the file is missing */
+/* the shaders picture (shaders.bmp) fitted to the box, its edge a soft, wobbling, ink-darkened blot; 0 if the file is missing */
 static int load_thumb_blot(int dx, int dy, int dw, int dh, float s) {
-    const char *paths[] = {"src/resources/shaders.bmp", "resources/shaders.bmp", "../src/resources/shaders.bmp",
-                           "src/resources/thumbnail.bmp", "resources/thumbnail.bmp", "../src/resources/thumbnail.bmp", "launcher/resources/thumbnail.bmp"};
+    const char *paths[] = {"src/resources/shaders.bmp", "resources/shaders.bmp", "../src/resources/shaders.bmp"};
     FILE *f = NULL;
-    for (int i = 0; i < 7 && !f; i++) f = fopen(paths[i], "rb");
+    for (size_t i = 0; i < sizeof paths / sizeof paths[0] && !f; i++) f = fopen(paths[i], "rb");
     if (!f) return 0;
     uint8_t hdr[54];
     if (fread(hdr, 1, 54, f) != 54 || hdr[0] != 'B' || hdr[1] != 'M') { fclose(f); return 0; }
