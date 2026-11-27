@@ -104,13 +104,13 @@ frame_time_overlay = off
 ;   first pause after each start. always: at every pause. off: never.
 pause_hint = first
 
-; frame_rate = 60      (60 .. 120; EXPERIMENTAL above 60)
+; frame_rate = 60      (60 .. 240; EXPERIMENTAL above 60; the launcher's Custom sets any value)
 ;   Above 60 the game's frame clock measures real time (src/hooks/hooks_timing.c h_frame_clock) and the runtime paces the
 ;   game at this value. It works only together with cutscene_fps = 60 below: this game runs everything in its 30 fps
 ;   mode, and frame_rate has no effect until cutscene_fps leaves it. The PC settings panel and the launcher set both
 ;   with one "Frame rate" row: 30 (the game as made), 60, 90 or 120. Some effects, input windows and countdowns may
 ;   still run faster than at 30.
-frame_rate = 144
+frame_rate = 72
 
 ; cutscene_fps = 30 | 60
 ;   30: the game's own 30 fps mode, as on the console. In this game it covers the title, menus, gameplay and cutscenes
@@ -167,13 +167,13 @@ antialiasing = smaa
 ;   A small box over the game's picture. fps: the frame rate (the game's, and the one shown when frame generation is
 ;   on). full: also the frame time, the resolution (the game's, then the window's), the anti-aliasing and scaling filter
 ;   in use, frame generation, vsync and the GPU. Applies while the game runs.
-info_overlay = full
+info_overlay = fps
 
 ; sharpness = 0 .. 100      (with an upscaler mode above, or scaling_filter = fsr1)
 ;   0: the picture as the upscaler gives it. Above 0 it is sharpened after the upscaler, FSR 3.1, DLSS or FSR 4 alike
 ;   (AMD's RCAS filter): 100 is the strongest. High values can show bright outlines and more noise. Applies while the
 ;   game runs.
-sharpness = 40
+sharpness = 20
 
 ; frame_generation = off | on      (experimental)
 ;   A generated picture is shown between every two frames of the game, so the screen gets twice the game's frame rate.

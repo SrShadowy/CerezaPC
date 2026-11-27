@@ -104,6 +104,11 @@ class GameRunner:
             log.error(msg)
             return False, msg
 
+        if not self.romfs_dir.exists() and not os.environ.get("WT_ROMFS") and not (opts and "WT_ROMFS=" in opts.extra_env):
+            msg = f"Pasta targets/romfs não encontrada ou link quebrado ({self.romfs_dir}). Verifique se o disco do dump está montado."
+            log.error(msg)
+            return False, msg
+
         logs_dir = self.root_dir / "logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         game_log = logs_dir / "game.log"
