@@ -174,6 +174,12 @@ static void uniforms(const CvkDrawState *s) {
     }
 }
 
+/* cvk_draw.c: non-zero when CVK_UI_TRACE is enabled, so all texture units must be resolved */
+int cvk_uitrace_armed(void) {
+    if (g_state < 0) trace_on();
+    return g_state != 0;
+}
+
 /* cvk_draw.c: one draw, after its textures are resolved */
 void cvk_uitrace(const CvkDrawState *s, const CvkDrawArgs *a, const CvkBound *b) {
     if (!trace_on()) return;

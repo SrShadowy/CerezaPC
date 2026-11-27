@@ -72,6 +72,9 @@ void display_present_plan(int vulkan) {
     int on_time = iv && now_n < prev + iv && prev + iv - now_n <= 6;
     if (!iv) at = now_n;
     else if (at < prev + iv) at = prev + iv;
+    /* above 60 a late frame does not hold the game for the next tick: at 120 a 9 ms frame would otherwise wait for the
+     * second tick, every frame, and run at exactly 60; at 60 the hold stays (a steady 30 beats an uneven 40-50) */
+    if (iv && !on_time && g_pace_hz > 60) at = now_n;
     g_latch = at;
     InterlockedExchange(&g_latch_pending, iv != 0);
     if (iv && !on_time) g_hold_late++;

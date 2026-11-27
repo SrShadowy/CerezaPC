@@ -16,7 +16,6 @@ static CerezaTimeBindings g_time_bindings;
 static int g_uncap_cached = -1;
 static int g_last_cut_logged = -1;
 static int g_steady_cached = -1;
-static CerezaSteadyStep g_steady = {1.0f, 0.0f, 0};
 
 /* A recorded or replayed route (tools/qa/route.sh: WT_REC, WT_PLAY) counts its input in polls, one per frame: the step
  * of each frame must then not follow the wall clock, or a hitch moves a press to another moment of the game. */
@@ -83,12 +82,13 @@ void h_frame_clock(Ctx *c) {
 
     int force_smooth_cutscene = (scene_30fps && cut_fps == 60);
     int scale_gameplay_uncap = (!scene_30fps && uncap);
-    if (!force_smooth_cutscene && !scale_gameplay_uncap) {
+    if (is_steady_step_run()) {
+        /* one game frame per poll in every scene (gameplay too: the game's own clock catches up after a hitch);
+         * a 30 fps scene shown at 60 advances half a frame per poll */
+        (void)cereza_sdk_time_apply_fixed_step(tm_obj, force_smooth_cutscene ? 0.5f : 1.0f);
         return;
     }
-
-    if (is_steady_step_run()) {
-        (void)cereza_sdk_time_apply_steady_step(tm_obj, &g_steady);
+    if (!force_smooth_cutscene && !scale_gameplay_uncap) {
         return;
     }
     /* the step from the measured time; in the 60 fps mode of a 30 fps scene, step 1 until the clock has a measure

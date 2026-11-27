@@ -347,6 +347,11 @@ int main() {
     assert(cereza::sdk::apply_steady_frame_step(SIM_TM, steady) && tm_f32(0x110) == 2.0f && tm_f32(0x114) == 0.0f);
     tm_set(0x120, 0.0f);                                                          // nada medido: segura o passo
     assert(cereza::sdk::apply_steady_frame_step(SIM_TM, steady) && tm_f32(0x110) == 2.0f);
+    tm_set(0x120, 1000.0f / 30.0f);                                               // 30 fps medido: o passo fixo não muda
+    tm_set(0x114, 0.5f);
+    tm_set(0x118, 9.0f);
+    assert(cereza::sdk::apply_fixed_frame_step(SIM_TM, 1.0f) && tm_f32(0x110) == 1.0f && tm_f32(0x114) == 0.0f &&
+           tm_f32(0x118) == 0.0f);
 
     assert(cereza::sdk::game_in_30fps_mode(0, 2.0f));          // sem as flags: pela heurística
     assert(!cereza::sdk::game_in_30fps_mode(0, 1.0f));

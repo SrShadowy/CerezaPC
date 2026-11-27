@@ -61,7 +61,10 @@ int cvk_texels_copy(CvkTex *t, const NvnVkTexView *v, const int32_t *rg, uint8_t
             ok_layers++;
         }
         if (ok_layers == layer_loop || lay0 + oz + ok_layers >= L->layers) {
-            if (to_texture) cvk_watch_mark(t->addr, t->size);
+            if (to_texture) {
+        cvk_watch_mark(t->addr, t->size);
+        t->watch_gen = 0;
+    }
             g_writes++;
             return 1;
         }
@@ -88,7 +91,10 @@ int cvk_texels_copy(CvkTex *t, const NvnVkTexView *v, const int32_t *rg, uint8_t
             }
         }
     }
-    if (to_texture) cvk_watch_mark(t->addr, t->size);
+    if (to_texture) {
+        cvk_watch_mark(t->addr, t->size);
+        t->watch_gen = 0;
+    }
     g_writes++;
     return 1;
 }
@@ -117,7 +123,10 @@ static void tex_write_strided(Ctx *c) { write_call(c, (int64_t)c->x[4], (int64_t
 
 static void tex_flush(Ctx *c) {
     CvkTex *t = cvk_tex_of(A0);
-    if (t && t->addr) cvk_watch_mark(t->addr, t->size);
+    if (t && t->addr) {
+        cvk_watch_mark(t->addr, t->size);
+        t->watch_gen = 0;
+    }
 }
 
 ImportFn cvk_pick_texels(const char *name) {

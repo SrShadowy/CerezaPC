@@ -298,6 +298,23 @@ CvkShader *cvk_shader_variant(const CvkProgram *p, int s, uint32_t int_attrs, ui
                               uint32_t sint_tex, uint32_t force_out) {
     const CvkStage *st = &p->st[s];
     if (!st->valid) return NULL;
+    const CvkShader *base = p->sh[s];
+    static struct {
+        const CvkShader *base;
+        uint32_t int_attrs, sint_attrs, int_tex, sint_tex, force_out;
+        int stage;
+        CvkShader *sh;
+    } vcache[2048];
+    uint64_t vh = (uint64_t)(uintptr_t)base ^ ((uint64_t)int_attrs * 0x9e3779b97f4a7c15ull) ^
+                  ((uint64_t)sint_attrs * 0xbf58476d1ce4e5b9ull) ^ ((uint64_t)int_tex * 0x94d049bb133111ebull) ^
+                  ((uint64_t)sint_tex * 0x517cc1b727220a95ull) ^ ((uint64_t)force_out * 0x2545f4914f6cdd1dull) ^
+                  (uint64_t)s;
+    size_t vi = (size_t)((vh ^ (vh >> 32)) & 2047u);
+    if (base && vcache[vi].base == base && vcache[vi].stage == s && vcache[vi].int_attrs == int_attrs &&
+        vcache[vi].sint_attrs == sint_attrs && vcache[vi].int_tex == int_tex && vcache[vi].sint_tex == sint_tex &&
+        vcache[vi].force_out == force_out) {
+        return vcache[vi].sh;
+    }
     MxIn in;
     memset(&in, 0, sizeof in);                   /* the key hashes the struct: its padding must be zero */
     in.stage = s;
@@ -318,5 +335,15 @@ CvkShader *cvk_shader_variant(const CvkProgram *p, int s, uint32_t int_attrs, ui
         cvk_shader_wait(sh);
     }
     cvk_stall_add(CVK_STALL_VARIANT, cvk_now_ms() - t0);
+    if (base && sh->state == CVK_SH_READY) {
+        vcache[vi].base = base;
+        vcache[vi].int_attrs = int_attrs;
+        vcache[vi].sint_attrs = sint_attrs;
+        vcache[vi].int_tex = int_tex;
+        vcache[vi].sint_tex = sint_tex;
+        vcache[vi].force_out = force_out;
+        vcache[vi].stage = s;
+        vcache[vi].sh = sh;
+    }
     return sh;
 }

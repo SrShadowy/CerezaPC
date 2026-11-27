@@ -13,6 +13,7 @@
 #include "cvk_draw.h"
 
 void cvk_uitrace(const CvkDrawState *s, const CvkDrawArgs *a, const CvkBound *b);   /* cvk_uitrace.c (header at budget) */
+int cvk_uitrace_armed(void);
 
 static long g_draws, g_skipped_prog, g_skipped_pipe, g_skipped_pass;
 
@@ -118,8 +119,9 @@ int cvk_draw(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const Cv
     }
     static CvkBound b;                                   /* large: kept out of the stack (one draw at a time, under the lock) */
     uint32_t int_tex, sint_tex, unused_i, unused_s;
-    cvk_bind_resolve(s, 0, &b, &unused_i, &unused_s);
-    cvk_bind_resolve(s, 1, &b, &int_tex, &sint_tex);
+    uint32_t armed = cvk_uitrace_armed() ? 0xffffffffu : 0u;
+    cvk_bind_resolve(s, 0, armed | vs->meta.tex_units, armed | vs->meta.images, &b, &unused_i, &unused_s);
+    cvk_bind_resolve(s, 1, armed | (fs ? fs->meta.tex_units : 0u), armed | (fs ? fs->meta.images : 0u), &b, &int_tex, &sint_tex);
     cvk_uitrace(s, a, &b);                               /* CVK_UI_TRACE (cvk_uitrace.c): RE aid, off by default */
     VkVertexInputAttributeDescription attr[16];
     VkVertexInputBindingDescription bind[17];
@@ -148,6 +150,7 @@ int cvk_draw(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const Cv
     for (uint32_t i = 0; i < nbind; i++) {
         uint32_t st = bind[i].binding;
         CvkSpan sp;
+        VkDeviceSize size = VK_WHOLE_SIZE;
         if (st >= 16) {                                  /* unbound attributes read (0, 0, 0, 1), as Maxwell's constant */
             float *one = cvk_buf_alloc(16, &sp);
             if (one) {
@@ -158,8 +161,10 @@ int cvk_draw(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const Cv
             }
         } else if (!cvk_buf_copy(s->vb[st].addr, s->vb[st].size, &sp)) {
             cvk_buf_dummy(&sp);
+        } else {
+            size = s->vb[st].size;                       /* a vertex past it reads zero (robustBufferAccess), as on Maxwell */
         }
-        vkCmdBindVertexBuffers(cmd, st, 1, &sp.buf, &sp.off);
+        vkCmdBindVertexBuffers2(cmd, st, 1, &sp.buf, &sp.off, &size, NULL);
     }
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pp->pipe);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pp->lay->layout, 0, (uint32_t)pp->lay->nsets, sets, 0, NULL);

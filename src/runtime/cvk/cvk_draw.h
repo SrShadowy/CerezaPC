@@ -84,7 +84,8 @@ void cvk_pipe_report(FILE *out);
 typedef struct CvkPass CvkPass;
 typedef struct { CvkTex *t; NvnVkTexView v; int has_v; VkSampler smp; } CvkTexBind;
 typedef struct { CvkTexBind tex[6][32], img[6][8]; } CvkBound;
-void cvk_bind_resolve(const CvkDrawState *s, int stage, CvkBound *b, uint32_t *int_tex, uint32_t *sint_tex);
+void cvk_bind_resolve(const CvkDrawState *s, int stage, uint32_t tex_mask, uint32_t img_mask, CvkBound *b,
+                      uint32_t *int_tex, uint32_t *sint_tex);
 void cvk_bind_prepare(VkCommandBuffer cmd, CvkPass *pass, const CvkLayout *l, CvkBound *b);
 int cvk_bind_sets(const CvkLayout *l, const CvkDrawState *s, CvkProgram *const prog[6], const CvkShader *const sh[6],
                   CvkBound *b, VkDescriptorSet sets[CVK_SETS]);

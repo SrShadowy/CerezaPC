@@ -80,6 +80,9 @@ void set_target_draw_rate(TimeState& state, DrawFrameRateType rate) noexcept;
 [[nodiscard]] f32 next_steady_frame_step(SteadyFrameStep& state, f32 real_step) noexcept;
 // Writes that step as apply_real_time_frame_step does (a frame with nothing measured keeps the held step).
 [[nodiscard]] bool apply_steady_frame_step(u64 time_manager_vaddr, SteadyFrameStep& state) noexcept;
+// Recorded and replayed runs: a fixed step whatever the clock measured (one game frame per input poll), carried step
+// and accumulated time cleared, so neither a hitch nor a stretch at 30 fps moves the game's time. True when written.
+[[nodiscard]] bool apply_fixed_frame_step(u64 time_manager_vaddr, f32 step) noexcept;
 // The game's 30 fps mode (state flags bit 23); without the flags: requested step >= 1.5 and no fixed rate.
 [[nodiscard]] bool game_in_30fps_mode(u32 fixed_rate_arg, f32 requested_step) noexcept;
 [[nodiscard]] bool read_game_clock_override(f32& out_value) noexcept;     // >= 0: the game overrides the step itself

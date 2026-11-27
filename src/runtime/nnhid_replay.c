@@ -21,6 +21,18 @@ static int g_rec_lx, g_rec_ly, g_rec_rx, g_rec_ry;
 static int g_anchor = -1, g_anchor_class = -1, g_anchor_cand = -1, g_anchor_run;
 static long long g_anchor_poll, g_anchor_cand_poll;
 
+/* [game] the game's random generator: one u32 state, x = x * 1664525 + 1013904223, inlined at every use (e.g.
+ * 0x710020f964); seeded with the low half of GetSystemTick at start (0x7101000bfc). A route sets it at every anchor,
+ * so the seed and the draws made during a load of varying length are the same in every run (a QTE's direction). */
+#define GAME_RANDOM_STATE 0x71050cc600ull
+
+static void route_random_reset(int anchor) {
+    static int route = -1;                               /* not in normal play: it records input_last.rec too */
+    if (route < 0) route = getenv("WT_PLAY") != NULL || getenv("WT_REC") != NULL;
+    if (!route) return;
+    *(volatile uint32_t *)(uintptr_t)GAME_RANDOM_STATE = 0x2545f491u + (uint32_t)anchor;
+}
+
 static int draw_class(long d) {
     return (d <= 12) ? 0 : (d <= 60) ? 1 : (d <= 240) ? 2 : 3;
 }
@@ -32,6 +44,7 @@ static void anchor_tick(void) {
         g_anchor_class = -1;
         g_anchor_cand = -1;
         printf("input anchor 0 at poll %lld: first poll\n", g_rec_poll);
+        route_random_reset(0);
         return;
     }
     if (nnhid_frame_draws_seen() < 0) return;           /* no frame presented yet */
@@ -53,6 +66,7 @@ static void anchor_tick(void) {
         g_anchor_poll = g_anchor_cand_poll;
         printf("input anchor %d at poll %lld: %s (%d draws per frame)\n",
                g_anchor, g_anchor_poll, names[cls], nnhid_frame_draws_seen());
+        route_random_reset(g_anchor);
     }
 }
 

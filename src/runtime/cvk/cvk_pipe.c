@@ -258,8 +258,16 @@ static const CvkPipe *ready_or_skip(PipeEntry *e) {
  * an entry's pipeline and state; a failed key stays in the table and is not tried again */
 const CvkPipe *cvk_pipe_get(const CvkPipeIn *in, const CvkDrawState *s) {
     if (!in->vs || in->vs->state != CVK_SH_READY || (in->fs && in->fs->state != CVK_SH_READY)) return NULL;
-    const CvkLayout *lay = cvk_layout_get(in->vs, in->fs);
-    if (!lay) return NULL;
+    static struct { const CvkShader *vs, *fs; const CvkLayout *lay; } lcache[1024];
+    size_t li = (size_t)((((uintptr_t)in->vs >> 4) ^ ((uintptr_t)in->fs >> 4) * 0x9e3779b97f4a7c15ull) & 1023u);
+    const CvkLayout *lay = (lcache[li].vs == in->vs && lcache[li].fs == in->fs) ? lcache[li].lay : NULL;
+    if (!lay) {
+        lay = cvk_layout_get(in->vs, in->fs);
+        if (!lay) return NULL;
+        lcache[li].vs = in->vs;
+        lcache[li].fs = in->fs;
+        lcache[li].lay = lay;
+    }
     PipeKey k;
     make_key(&k, in, s, lay);
     if (in->depth != VK_FORMAT_UNDEFINED && (cvk_aspect(in->depth) & VK_IMAGE_ASPECT_STENCIL_BIT)) k.stencil = in->depth;

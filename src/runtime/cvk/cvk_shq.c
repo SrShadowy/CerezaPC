@@ -75,7 +75,7 @@ static void run_job(Job *j) {
     pthread_mutex_lock(&g_q_lock);
     if (j->prog->gen == j->gen) {
         memcpy(j->prog->sh, made, sizeof made);
-        j->prog->ready = j->gen;
+        __atomic_store_n(&j->prog->ready, j->gen, __ATOMIC_RELEASE);
     }
     pthread_cond_broadcast(&g_q_ready);
     pthread_mutex_unlock(&g_q_lock);
@@ -133,7 +133,8 @@ void cvk_shq_submit(CvkProgram *p) {
     pthread_mutex_lock(&g_q_lock);
     if (!g_workers) start_workers();
     j->prog = p;
-    j->gen = ++p->gen;
+    j->gen = p->gen + 1;
+    __atomic_store_n(&p->gen, j->gen, __ATOMIC_RELEASE);
     if (g_tail) g_tail->next = j; else g_head = j;
     g_tail = j;
     g_jobs++;
@@ -145,6 +146,9 @@ void cvk_shq_submit(CvkProgram *p) {
 /* Waits for the program's current stages (milestone M4 calls it before a draw needs them). */
 int cvk_shq_wait(CvkProgram *p) {
     if (!p) return 0;
+    uint32_t ready = __atomic_load_n(&p->ready, __ATOMIC_ACQUIRE);
+    uint32_t gen = __atomic_load_n(&p->gen, __ATOMIC_ACQUIRE);
+    if (gen && ready == gen) return 1;
     pthread_mutex_lock(&g_q_lock);
     if (p->ready != p->gen) {
         g_waits++;

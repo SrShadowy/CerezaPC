@@ -32,6 +32,10 @@ int cereza_sdk_time_apply_steady_step(uint64_t time_manager_vaddr, CerezaSteadyS
     return written ? 1 : 0;
 }
 
+int cereza_sdk_time_apply_fixed_step(uint64_t time_manager_vaddr, float step) {
+    return sdk::apply_fixed_frame_step(time_manager_vaddr, step) ? 1 : 0;
+}
+
 int cereza_sdk_time_in_30fps_mode(uint32_t fixed_rate_arg, float requested_step) {
     return sdk::game_in_30fps_mode(fixed_rate_arg, requested_step) ? 1 : 0;
 }

@@ -22,7 +22,7 @@ int cvk_dispatch(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, cons
     }
     static CvkBound b;                                   /* large: kept out of the stack (one dispatch at a time, under the lock) */
     uint32_t int_tex, sint_tex;
-    cvk_bind_resolve(s, 5, &b, &int_tex, &sint_tex);
+    cvk_bind_resolve(s, 5, cs->meta.tex_units, cs->meta.images, &b, &int_tex, &sint_tex);
     if (int_tex & cs->meta.int_dep) {
         cs = cvk_shader_variant(p, 5, 0, 0, int_tex & cs->meta.int_dep, sint_tex & cs->meta.int_dep, 0);
         g_variants++;

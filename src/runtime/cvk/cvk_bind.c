@@ -50,9 +50,12 @@ void cvk_bind_reset(void) {
 }
 
 static int resolve(const CvkDrawState *s, uint64_t handle, CvkTexBind *b) {
-    memset(b, 0, sizeof *b);
     uint32_t id = (uint32_t)handle & 0xfffffu, smp = ((uint32_t)handle >> 20) & 0xfffu;
-    if (!s->tpool || id >= s->tpool->count || !s->tpool->tex[id]) return 0;
+    if (!s->tpool || id >= s->tpool->count || !s->tpool->tex[id]) {
+        b->t = NULL;
+        b->smp = VK_NULL_HANDLE;
+        return 0;
+    }
     b->t = s->tpool->tex[id];
     b->v = s->tpool->view[id];
     b->has_v = b->v.set != 0;
@@ -72,15 +75,20 @@ static int int_kind(const CvkTexBind *b) {
     return nf == 0x3E ? 1 : 0;
 }
 
-void cvk_bind_resolve(const CvkDrawState *s, int st, CvkBound *b, uint32_t *int_tex, uint32_t *sint_tex) {
+void cvk_bind_resolve(const CvkDrawState *s, int st, uint32_t tex_mask, uint32_t img_mask, CvkBound *b,
+                      uint32_t *int_tex, uint32_t *sint_tex) {
     *int_tex = *sint_tex = 0;
-    for (int u = 0; u < 32; u++) {
+    for (uint32_t m = tex_mask; m; m &= m - 1) {
+        int u = __builtin_ctz(m);
         if (!resolve(s, s->tex[st][u], &b->tex[st][u])) continue;
         int k = int_kind(&b->tex[st][u]);
         if (k) *int_tex |= 1u << u;
         if (k == 2) *sint_tex |= 1u << u;
     }
-    for (int k = 0; k < 8; k++) resolve(s, s->img[st][k], &b->img[st][k]);
+    for (uint32_t m = img_mask & 0xffu; m; m &= m - 1) {
+        int k = __builtin_ctz(m);
+        resolve(s, s->img[st][k], &b->img[st][k]);
+    }
 }
 
 static int target_of(const char *type) {
@@ -108,7 +116,11 @@ static VkImageView tex_view(CvkTexBind *b, const char *type) {
 
 /* uploads and layout changes, which cannot run inside a pass: the pass is ended first when one is needed */
 static void need_layout(VkCommandBuffer cmd, CvkPass *pass, CvkTex *t, VkImageLayout layout) {
-    if (t->layout == layout && t->filled && !cvk_watch_written(t->addr, t->size, t->seen)) return;
+    uint32_t gen = cvk_buf_submit_gen();
+    if (t->layout == layout && t->filled && (t->watch_gen == gen || !cvk_watch_written(t->addr, t->size, t->seen))) {
+        t->watch_gen = gen;
+        return;
+    }
     cvk_pass_end(cmd, pass);
     cvk_tex_sync(cmd, t);
     cvk_tex_layout(cmd, t, layout);
@@ -142,9 +154,10 @@ void cvk_bind_done(const CvkLayout *l, const CvkShader *const sh[6], CvkBound *b
     }
 }
 
-static void c2_table(const CvkDrawState *s, int st, uint32_t *w) {
+static void c2_table(const CvkDrawState *s, int st, uint32_t tex_mask, uint32_t *w) {
     memset(w, 0, 224 * 4);
-    for (int u = 0; u < 32; u++) {
+    for (uint32_t m = tex_mask; m; m &= m - 1) {
+        int u = __builtin_ctz(m);
         CvkTexBind b;
         if (!resolve(s, s->tex[st][u], &b)) continue;
         int l0 = b.has_v && (b.v.set & 1) && b.v.lvl0 > 0 && b.v.lvl0 < b.t->levels ? b.v.lvl0 : 0;   /* the view's base */
@@ -167,7 +180,7 @@ static int buffer_of(const CvkDrawState *s, const CvkProgram *p, const CvkShader
     if (x->index == 1) return p && p->st[st].cdata && cvk_buf_copy(p->st[st].cdata, p->st[st].cdata_size, out);
     if (x->index == 2) {
         uint32_t *w = cvk_buf_alloc(224 * 4, out);
-        if (w) c2_table(s, st, w);
+        if (w) c2_table(s, st, sh ? sh->meta.tex_units : 0xffffffffu, w);
         return w != NULL;
     }
     if (x->index >= 3 && x->index < 17) return cvk_buf_copy(s->ubo[st][x->index - 3].addr, s->ubo[st][x->index - 3].size, out);

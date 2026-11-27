@@ -263,11 +263,12 @@ int cvk_tex_sync(VkCommandBuffer cmd, CvkTex *t) {
     if (!t || !t->addr || !cvk_tex_image(t)) return 0;
     int written = cvk_watch_written(t->addr, t->size, t->seen);      /* always asked: it takes the pending writes */
     if (t->filled && !written) return 1;
-    uint32_t epoch = cvk_watch_epoch();
+    uint32_t epoch = cvk_watch_epoch(), sgen = cvk_buf_submit_gen();
     if (t->scale != 1.0f) {                              /* a scaled target: the game only draws into it (cvk_scale.c) */
         if (t->filled) g_scaled_writes++;
         t->filled = 1;
         t->seen = epoch;
+        t->watch_gen = sgen;
         return 1;
     }
     int kind = cvk_up_kind(t);
@@ -278,6 +279,7 @@ int cvk_tex_sync(VkCommandBuffer cmd, CvkTex *t) {
     cvk_texdiag_reupload(t, again);                      /* CVK_DUMP_TEXELS: first upload, or the CPU wrote it again */
     t->filled = 1;
     t->seen = epoch;
+    t->watch_gen = sgen;
     if (kind < 0) {
         if (t->format >= 0 && t->format < TEX_FMT_COUNT) g_skipped[t->format]++;
         return 0;
@@ -288,7 +290,10 @@ int cvk_tex_sync(VkCommandBuffer cmd, CvkTex *t) {
     for (int layer = 0; layer < layers; layer++) {
         for (int lvl = 0; lvl < t->L.levels && lvl < t->levels; lvl++) missed |= !upload_level(cmd, t, kind, layer, lvl);
     }
-    if (missed) t->filled = 0;                           /* a level got no staging space: the next use uploads again */
+    if (missed) {
+        t->filled = 0;                                   /* a level got no staging space: the next use uploads again */
+        t->watch_gen = 0;
+    }
     g_uploads++;
     if (again) g_reup_bytes += g_bytes - bytes_before;
     cvk_stall_add(CVK_STALL_TEX, cvk_now_ms() - t0);
@@ -300,6 +305,7 @@ void cvk_tex_drawn(CvkTex *t) {
     if (t->addr) cvk_watch_written(t->addr, t->size, t->seen);      /* writes before the draw are superseded */
     t->filled = 1;
     t->seen = cvk_watch_epoch();
+    t->watch_gen = cvk_buf_submit_gen();
 }
 
 void cvk_up_report(FILE *out) {

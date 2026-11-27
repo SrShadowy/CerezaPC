@@ -196,6 +196,9 @@ static int create_device(void) {
         .pNext = &f13,
     };
     /* only what the device has: each one is used by the game's state (blend per target, depth clamp, lines ...) */
+    /* a draw whose indices go past its vertex buffer (some effect strips) reads zero there, as Maxwell does, instead of
+     * whatever follows the copy in the staging buffer (vertices stretched across the screen); cvk_draw.c binds sizes */
+    f.features.robustBufferAccess = have.robustBufferAccess;
     f.features.samplerAnisotropy = have.samplerAnisotropy;
     f.features.textureCompressionBC = have.textureCompressionBC;
     f.features.independentBlend = have.independentBlend;

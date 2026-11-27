@@ -25,7 +25,7 @@ typedef struct CvkTex {
     VkImageLayout layout;
     int iw, ih;                     /* the image's size: width / height times scale */
     float scale;                    /* internal resolution scale of the image (cvk_scale.c); 0 until it is made */
-    uint32_t seen;                  /* write-watch epoch of the guest texels the image holds (cvk_watch.c) */
+    uint32_t seen, watch_gen;       /* write-watch epoch of the guest texels, and submit last checked (cvk_watch.c) */
     uint8_t filled;                 /* the image holds the texels: uploaded (cvk_up.c) or drawn by the GPU */
     int nviews;
     uint64_t vkey[CVK_TEX_VIEWS];
@@ -74,6 +74,7 @@ void *cvk_buf_alloc(VkDeviceSize size, CvkSpan *out);                       /* f
 int cvk_buf_dummy(CvkSpan *out);                                           /* 64 KiB of zeros */
 void cvk_buf_invalidate(void);                                             /* guest memory changed inside the submit */
 void cvk_buf_reset(void);
+uint32_t cvk_buf_submit_gen(void);
 void cvk_buf_report(FILE *out);
 
 /* cvk_dummy.c: 1x1 stand-ins for a texture slot the game left empty or bound with another shape */

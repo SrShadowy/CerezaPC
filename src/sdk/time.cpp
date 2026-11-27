@@ -249,6 +249,12 @@ bool apply_steady_frame_step(u64 time_manager_vaddr, SteadyFrameStep& state) noe
            write_guest_f32(time_manager_vaddr + internal::TIME_ACCUM_MS_OFF, 0.0f);
 }
 
+bool apply_fixed_frame_step(u64 time_manager_vaddr, f32 step) noexcept {
+    return write_guest_f32(time_manager_vaddr + internal::TIME_FRAME_STEP_OFF, step) &&
+           write_guest_f32(time_manager_vaddr + internal::TIME_OWED_STEP_OFF, 0.0f) &&
+           write_guest_f32(time_manager_vaddr + internal::TIME_ACCUM_MS_OFF, 0.0f);
+}
+
 bool game_in_30fps_mode(u32 fixed_rate_arg, f32 requested_step) noexcept {
     u32 flags = 0;
     if (read_guest_u32(internal::GUEST_MAIN_MODULE_BASE + internal::TIME_STATE_FLAGS_OFFSET, flags)) {
