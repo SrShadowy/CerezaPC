@@ -49,7 +49,7 @@ typedef struct {
     VkFence present_fence;
     VkCommandBuffer present_cmd;
     uint8_t has_border, has_minmax, has_mirror_clamp;   /* optional sampler features the device enabled */
-    uint8_t has_clip_control, has_depth_bounds, has_wide_lines, has_depth_clamp, has_logic_op;
+    uint8_t has_clip_control, has_depth_bounds, has_wide_lines, has_depth_clamp, has_logic_op, has_gpl, has_dyn_clamp;   /* gpl: cvk_gpl.c */
 } CvkDevice;
 extern CvkDevice g_cvk;
 

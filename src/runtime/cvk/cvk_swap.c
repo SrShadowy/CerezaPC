@@ -6,6 +6,7 @@
  * aspect handling come from graphics.ini in milestone M7 (cvk_scale.c); until then the picture fills the window.
  */
 #include <stdlib.h>
+#include <string.h>
 
 #include "cvk_sh.h"
 #include "cvk_post.h"
@@ -56,6 +57,11 @@ static VkPresentModeKHR present_mode(void) {
     vkGetPhysicalDeviceSurfacePresentModesKHR(g_cvk.gpu, g_cvk.surface, &n, have);
     int opt = gfx_options()->present;
     if (opt < 0 || opt > 5) opt = 5;
+    /* Wayland: FIFO (vsync on / display) blocked vkAcquireNextImageKHR ~38 ms a frame on KWin at 144 Hz (20 fps for a
+     * 30 fps game, under g_cvk.lock); the compositor never tears, so MAILBOX is as synced and display.c's clock paces
+     * the frames (33.3 ms +-0.8 measured). Frame generation keeps FIFO: its second picture waits for a refresh. */
+    const char *video = SDL_GetCurrentVideoDriver();
+    if ((opt == 1 || opt == 4) && video && !strcmp(video, "wayland") && !gfx_options()->frame_gen_on) opt = 3;
     for (int k = 0; k < 2; k++) {
         for (uint32_t i = 0; i < n; i++) {
             if (have[i] == want[opt][k]) return want[opt][k];

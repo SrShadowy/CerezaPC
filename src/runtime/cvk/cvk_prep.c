@@ -5,6 +5,8 @@
  * At each present: when a batch of at least CVK_PREP_FROM stages is waiting for the workers (a cold cache), the window
  * shows pcmenu's screen with the batch's progress instead of the game's picture, until the workers are idle. With the
  * stages in the disk cache the batch is done before it gets that large and the screen does not appear.
+ * The batch counts the pipeline libraries made ahead for those stages too (cvk_gpl.c), so the game does not start
+ * compiling pipeline parts at its first draws; their own cache is the driver's (RADV: ~/.cache/mesa_shader_cache).
  * The screen's pixels (BGRA, the window's size) go through a host-visible buffer into an image that is blitted.
  */
 #include <stdlib.h>
@@ -96,8 +98,11 @@ static void barrier(VkCommandBuffer cmd, VkImage img, VkImageLayout from, VkImag
 
 /* the batch's numbers to pcmenu: 1 while the screen is to be shown */
 static int update(void) {
-    long done, total;
+    long done, total, lib_done, lib_total;
     cvk_shq_progress(&done, &total);
+    cvk_gpl_progress(&lib_done, &lib_total);     /* pipeline libraries made ahead (cvk_gpl.c): part of the batch */
+    done += lib_done;
+    total += lib_total;
     long waiting = total - done;
     if (!g_p.on && waiting >= CVK_PREP_FROM) {
         g_p.on = 1;
@@ -123,8 +128,11 @@ static int update(void) {
 static void shot(VkExtent2D ext) {
     static int taken;
     const char *path = getenv("CVK_PREP_SHOT");
-    long done, total;
+    long done, total, lib_done, lib_total;
     cvk_shq_progress(&done, &total);
+    cvk_gpl_progress(&lib_done, &lib_total);
+    done += lib_done;
+    total += lib_total;
     if (taken || !path || !path[0] || (done - g_p.base) * 2 < total - g_p.base) return;
     FILE *f = fopen(path, "wb");
     if (!f) return;

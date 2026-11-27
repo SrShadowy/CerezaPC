@@ -6,8 +6,10 @@
  *
  * A job is a function and its argument (cvk_pipe.c builds one pipeline per job). Whoever waits for a pipeline waits on
  * its state word: 0 while it is being made, 1 made, -1 failed (cvk_pipeq_done sets it and wakes the waiters).
- * Workers: a quarter of the CPU threads (at least 1, at most 4), below the game's threads in priority (nice), as the
- * shader workers (cvk_shq.c).
+ * Two queues: CVK_PIPEQ_NOW (a draw or dispatch waits for it) is always taken before CVK_PIPEQ_LATER (pipeline
+ * libraries made ahead, optimized links).
+ * Workers: half the CPU threads (at least 1, at most 8), below the game's threads in priority (nice), as the shader
+ * workers (cvk_shq.c), which are idle by the time most of this work comes.
  */
 #include <errno.h>
 #include <stdlib.h>
@@ -16,7 +18,7 @@
 
 #include "cvk_sh.h"
 
-#define CVK_PIPEQ_MAX_WORKERS 4
+#define CVK_PIPEQ_MAX_WORKERS 8
 
 typedef struct PJob {
     void (*fn)(void *);
@@ -26,9 +28,9 @@ typedef struct PJob {
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_work = PTHREAD_COND_INITIALIZER, g_done = PTHREAD_COND_INITIALIZER;
-static PJob *g_head, *g_tail;
+static PJob *g_head[2], *g_tail[2];        /* CVK_PIPEQ_NOW, CVK_PIPEQ_LATER */
 static int g_workers, g_busy;
-static long g_jobs;
+static long g_jobs[2];
 
 static pthread_once_t g_cache_once = PTHREAD_ONCE_INIT;
 static VkPipelineCache g_cache;
@@ -49,10 +51,11 @@ static void *worker(void *arg) {
     if (nice(5) == -1) { /* a lower priority is a wish: the workers run anyway */ }
     for (;;) {
         pthread_mutex_lock(&g_lock);
-        while (!g_head) pthread_cond_wait(&g_work, &g_lock);
-        PJob *j = g_head;
-        g_head = j->next;
-        if (!g_head) g_tail = NULL;
+        while (!g_head[0] && !g_head[1]) pthread_cond_wait(&g_work, &g_lock);
+        int q = g_head[CVK_PIPEQ_NOW] ? CVK_PIPEQ_NOW : CVK_PIPEQ_LATER;
+        PJob *j = g_head[q];
+        g_head[q] = j->next;
+        if (!g_head[q]) g_tail[q] = NULL;
         g_busy++;
         pthread_mutex_unlock(&g_lock);
         j->fn(j->arg);
@@ -65,7 +68,7 @@ static void *worker(void *arg) {
 }
 
 static void start_workers(void) {
-    long n = sysconf(_SC_NPROCESSORS_ONLN) / 4;
+    long n = sysconf(_SC_NPROCESSORS_ONLN) / 2;
     if (n < 1) n = 1;
     if (n > CVK_PIPEQ_MAX_WORKERS) n = CVK_PIPEQ_MAX_WORKERS;
     for (long i = 0; i < n; i++) {
@@ -79,7 +82,7 @@ static void start_workers(void) {
 }
 
 /* 0: no worker could be started (or no memory): the caller makes the pipeline itself */
-int cvk_pipeq_run(void (*fn)(void *), void *arg) {
+int cvk_pipeq_run(int queue, void (*fn)(void *), void *arg) {
     PJob *j = calloc(1, sizeof *j);
     if (!j) return 0;
     j->fn = fn;
@@ -91,9 +94,9 @@ int cvk_pipeq_run(void (*fn)(void *), void *arg) {
         free(j);
         return 0;
     }
-    if (g_tail) g_tail->next = j; else g_head = j;
-    g_tail = j;
-    g_jobs++;
+    if (g_tail[queue]) g_tail[queue]->next = j; else g_head[queue] = j;
+    g_tail[queue] = j;
+    g_jobs[queue]++;
     pthread_cond_signal(&g_work);
     pthread_mutex_unlock(&g_lock);
     return 1;
@@ -130,6 +133,7 @@ int cvk_pipeq_wait(volatile int *state, double ms) {
 
 void cvk_pipeq_report(FILE *out) {
     pthread_mutex_lock(&g_lock);
-    fprintf(out, "cvk: pipeline jobs %ld on %d workers (%d busy)\n", g_jobs, g_workers, g_busy);
+    fprintf(out, "cvk: pipeline jobs %ld now + %ld later on %d workers (%d busy)\n", g_jobs[0], g_jobs[1], g_workers,
+            g_busy);
     pthread_mutex_unlock(&g_lock);
 }

@@ -82,6 +82,11 @@ static void dynamic_state(VkCommandBuffer cmd, const CvkDrawState *s, VkExtent2D
                           zfail ? (VkStencilOp)(zfail - 1) : VK_STENCIL_OP_KEEP,
                           func ? (VkCompareOp)(func - 1) : VK_COMPARE_OP_ALWAYS);
     }
+    if (g_cvk.has_dyn_clamp) {                   /* VK_EXT_extended_dynamic_state3: not in the pipeline (cvk_pipe.c) */
+        static PFN_vkCmdSetDepthClampEnableEXT set_clamp;
+        if (!set_clamp) set_clamp = (PFN_vkCmdSetDepthClampEnableEXT)vkGetDeviceProcAddr(g_cvk.dev, "vkCmdSetDepthClampEnableEXT");
+        if (set_clamp) set_clamp(cmd, s->depth_clamp != 0);
+    }
     vkCmdSetCullMode(cmd, (VkCullModeFlags)(s->poly[0] & 3));
     vkCmdSetFrontFace(cmd, s->poly[1] == 0 ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
     uint32_t dfunc = (uint32_t)(s->ds >> 4) & 15;

@@ -127,6 +127,24 @@ static void query_sampler_features(VkPhysicalDeviceVulkan12Features *f12,
     g_cvk.has_border = border->customBorderColors && border->customBorderColorWithoutFormat;
 }
 
+/* VK_EXT_graphics_pipeline_library with fast linking (cvk_gpl.c); off with CVK_GPL=0 */
+static int query_gpl(void) {
+    const char *off = getenv("CVK_GPL");
+    if ((off && off[0] == '0') || !has_extension(VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME) ||
+        !has_extension(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME)) {
+        return 0;
+    }
+    VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT feat = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT};
+    VkPhysicalDeviceFeatures2 q = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &feat};
+    vkGetPhysicalDeviceFeatures2(g_cvk.gpu, &q);
+    VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT prop = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT};
+    VkPhysicalDeviceProperties2 p = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &prop};
+    vkGetPhysicalDeviceProperties2(g_cvk.gpu, &p);
+    return feat.graphicsPipelineLibrary && prop.graphicsPipelineLibraryFastLinking;   /* no fast link: no gain */
+}
+
 static int create_device(void) {
     VkPhysicalDeviceFeatures have;
     vkGetPhysicalDeviceFeatures(g_cvk.gpu, &have);
@@ -144,6 +162,28 @@ static int create_device(void) {
     if (g_cvk.has_clip_control) {
         clip.pNext = f12.pNext;
         f12.pNext = &clip;
+    }
+    VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT gpl = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT, .graphicsPipelineLibrary = VK_TRUE};
+    g_cvk.has_gpl = (uint8_t)query_gpl();
+    if (g_cvk.has_gpl) {
+        gpl.pNext = f12.pNext;
+        f12.pNext = &gpl;
+    }
+    /* depth clamp as dynamic state: one pre-rasterization library per vertex stage instead of two (cvk_gpl.c) */
+    VkPhysicalDeviceExtendedDynamicState3FeaturesEXT eds3 = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT,
+        .extendedDynamicState3DepthClampEnable = VK_TRUE};               /* only this one is enabled */
+    if (have.depthClamp && has_extension(VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME)) {
+        VkPhysicalDeviceExtendedDynamicState3FeaturesEXT q3 = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT};
+        VkPhysicalDeviceFeatures2 q = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &q3};
+        vkGetPhysicalDeviceFeatures2(g_cvk.gpu, &q);
+        g_cvk.has_dyn_clamp = q3.extendedDynamicState3DepthClampEnable != 0;
+    }
+    if (g_cvk.has_dyn_clamp) {
+        eds3.pNext = f12.pNext;
+        f12.pNext = &eds3;
     }
     VkPhysicalDeviceVulkan13Features f13 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
@@ -176,10 +216,17 @@ static int create_device(void) {
         .queueCount = 1,
         .pQueuePriorities = &prio,
     };
-    const char *exts[3] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    const char *exts[6] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     uint32_t next = 1;
     if (g_cvk.has_border) exts[next++] = VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME;
     if (g_cvk.has_clip_control) exts[next++] = VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME;
+    if (g_cvk.has_gpl) {
+        exts[next++] = VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME;
+        exts[next++] = VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME;
+    }
+    if (g_cvk.has_dyn_clamp) exts[next++] = VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME;
+    LOG_I("CVK", "graphics pipeline library: %s; depth clamp as dynamic state: %s", g_cvk.has_gpl ? "on (fast linking)" : "off",
+          g_cvk.has_dyn_clamp ? "yes" : "no");
     g_cvk.has_depth_bounds = have.depthBounds != 0;
     g_cvk.has_wide_lines = have.wideLines != 0;
     g_cvk.has_depth_clamp = have.depthClamp != 0;

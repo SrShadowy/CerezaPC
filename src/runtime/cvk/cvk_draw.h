@@ -62,7 +62,7 @@ typedef struct CvkLayout {
     const CvkShader *vs, *fs;
     VkPipelineLayout layout;
     VkDescriptorSetLayout set[CVK_SETS];
-    int nsets, nb[CVK_SETS];                /* nsets: CVK_SETS for a graphics pair, 2 for a compute module */
+    int nsets, lib, nb[CVK_SETS];           /* nsets: CVK_SETS graphics, 2 compute; lib: 1 / 2 a stage alone (cvk_gpl.c) */
     CvkBinding b[CVK_SETS][64];
     struct CvkLayout *next;
 } CvkLayout;

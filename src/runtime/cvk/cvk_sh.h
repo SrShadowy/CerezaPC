@@ -44,11 +44,14 @@ void cvk_shader_report(FILE *out);
 
 /* cvk_pipeq.c: pipeline workers and the run's pipeline cache; state words: 0 making, 1 made, -1 failed */
 VkPipelineCache cvk_pipeq_cache(void);
-int cvk_pipeq_run(void (*fn)(void *), void *arg);                /* 0: not queued, the caller makes it itself */
+enum { CVK_PIPEQ_NOW, CVK_PIPEQ_LATER };                         /* NOW is always taken first */
+int cvk_pipeq_run(int queue, void (*fn)(void *), void *arg);     /* 0: not queued, the caller makes it itself */
+void cvk_gpl_progress(long *done, long *total);                  /* cvk_gpl.c: libraries made ahead, since the start */
 void cvk_pipeq_done(volatile int *state, int value);
 int cvk_pipeq_wait(volatile int *state, double ms);              /* ms < 0: no limit; returns *state */
 void cvk_pipeq_report(FILE *out);
 void cvk_pipe_prewarm_compute(const CvkShader *cs);              /* cvk_pipe.c: a shader worker, as the stage is made */
+void cvk_gpl_prewarm(const CvkShader *sh);                        /* cvk_gpl.c: the same, for vertex and fragment stages */
 
 /* cvk_shq.c: nvnProgramSetShaders queues the program's stages to worker threads */
 void cvk_shq_submit(CvkProgram *p);

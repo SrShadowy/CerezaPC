@@ -1,39 +1,23 @@
 /*
- * CerezaPC cvk — graphics pipelines: descriptor layouts per stage pair, vertex input, the pipeline cache.
+ * CerezaPC cvk — pipelines by key: descriptor layouts per stage pair, vertex input, graphics and compute pipelines.
  * Linux First: POSIX / C11. Budget: <= 450 lines (engine).
  *
- * The pipeline holds what Vulkan 1.3 cannot set per draw: the two modules, vertex input, topology, polygon mode, depth
- * clamp, target formats and samples, blend, write masks, logic op, alpha to coverage, NVN's depth range (-1..1 through
- * VK_EXT_depth_clip_control). Everything else is dynamic state (cvk_draw.c). Orientation (lesson 4 of cvk.h): the
- * viewport is flipped by the draw and NVN's front face is used as it is.
- *
- * A new graphics pipeline is made by the pipeline workers (cvk_pipeq.c), not by the submitting thread: the draw waits
- * for it a little (a hit in the driver's cache takes well under a millisecond) and is skipped while it is still being
- * made, so a new area shows a missing object for a few frames instead of stopping the game. CVK_PIPE_ASYNC=0 makes
- * every pipeline at the draw, as before. Compute pipelines are never skipped: each is started as its compute stage is
- * made (cvk_shq.c), so the first dispatch rarely has to wait for it.
+ * A new graphics pipeline comes first from pipeline libraries made before the draw (cvk_gpl.c: a fast link, nothing
+ * skipped). Only when that cannot make it (a part still missing, no library support) is it made by the pipeline
+ * workers (cvk_pipeq.c), the fallback: the draw waits for it a little (a hit in the driver's cache takes well under a
+ * millisecond) and is skipped while it is still being made. CVK_PIPE_ASYNC=0 makes those at the draw instead.
+ * Compute pipelines are never skipped: each is started as its compute stage is made (cvk_shq.c). The create infos
+ * are in cvk_pipebuild.c.
  */
 #include <stdlib.h>
 #include <string.h>
 
-#include "cvk_draw.h"
+#include "cvk_pipekey.h"
 
 #define CVK_PIPE_BUCKETS 4096
 #define CVK_ZERO_BINDING 16         /* the vertex binding of the zero buffer: attributes the game left unbound */
 #define CVK_PIPE_WAIT_MS 4.0        /* waiting for new pipelines, at most this much ... */
 #define CVK_PIPE_WINDOW_MS 16.0     /* ... in this much time (about a frame); then their draws are skipped */
-
-typedef struct {
-    const CvkLayout *lay;
-    VkShaderModule vs, fs;
-    uint32_t nattr, nbind;
-    VkVertexInputAttributeDescription attr[16];
-    VkVertexInputBindingDescription bind[17];
-    uint32_t topology, polygon, depth_clamp, clip_neg, samples, a2c, logic_op, ncolor;
-    VkFormat color[8], depth, stencil;
-    uint8_t blend[8][8];
-    uint32_t blend_on, chanmask, sample_mask;
-} PipeKey;
 
 typedef struct PipeEntry {
     PipeKey key;
@@ -45,7 +29,7 @@ typedef struct PipeEntry {
 static PipeEntry *g_pipes[CVK_PIPE_BUCKETS];
 static CvkLayout *g_layouts[CVK_PIPE_BUCKETS];
 static pthread_mutex_t g_lay_lock = PTHREAD_MUTEX_INITIALIZER;   /* layouts: the submitting thread and the workers */
-static long g_npipes, g_nlayouts, g_failed, g_failed_layout, g_divisor, g_async_skips;
+static long g_npipes, g_nlayouts, g_failed_layout, g_divisor, g_async_skips;
 
 static uint64_t fnv(const void *p, size_t n) {
     const uint8_t *b = p;
@@ -101,29 +85,35 @@ static VkDescriptorSetLayout set_layout(const CvkLayout *l, int set) {
     return out;
 }
 
-/* one layout per (vertex, fragment) module pair, or per compute module (fs NULL); push constants: the MXPC block */
-static const CvkLayout *layout_get_locked(const CvkShader *vs, const CvkShader *fs) {
-    uint64_t h = (uint64_t)(uintptr_t)vs * 31u + (uint64_t)(uintptr_t)fs;
+/* one layout per (vertex, fragment) module pair, per compute module (fs NULL), or per graphics stage alone (lib 1
+ * vertex, 2 fragment: a pipeline library's, the other stage's sets left out); push constants: the MXPC block. With
+ * pipeline libraries every graphics layout has independent sets, so a pair's layout links the stages' libraries. */
+static const CvkLayout *layout_get_locked(const CvkShader *vs, const CvkShader *fs, int lib) {
+    uint64_t h = (uint64_t)(uintptr_t)vs * 31u + (uint64_t)(uintptr_t)fs + (uint64_t)lib;
     CvkLayout **bucket = &g_layouts[(h >> 4) % CVK_PIPE_BUCKETS];
     for (CvkLayout *l = *bucket; l; l = l->next) {
-        if (l->vs == vs && l->fs == fs) return l;
+        if (l->vs == vs && l->fs == fs && l->lib == lib) return l;
     }
     CvkLayout *l = calloc(1, sizeof *l);
     if (!l) return NULL;
     l->vs = vs;
     l->fs = fs;
-    layout_bindings(l, vs);
+    l->lib = lib;
+    if (vs) layout_bindings(l, vs);
     if (fs) layout_bindings(l, fs);
-    l->nsets = vs->stage == MX_COMPUTE ? 2 : CVK_SETS;   /* graphics: the fragment sets even without a fragment stage */
+    int compute = vs && vs->stage == MX_COMPUTE;
+    l->nsets = compute ? 2 : CVK_SETS;           /* graphics: the fragment sets even without a fragment stage */
     int sets_ok = 1;
     for (int i = 0; i < l->nsets; i++) {
-        l->set[i] = set_layout(l, i);
-        sets_ok = sets_ok && l->set[i];
+        int other = (lib == 1 && i >= 2) || (lib == 2 && i < 2);
+        l->set[i] = other ? VK_NULL_HANDLE : set_layout(l, i);
+        sets_ok = sets_ok && (other || l->set[i]);
     }
     VkPushConstantRange pc = {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 24};   /* MXPC with mx_fcs */
     VkPipelineLayoutCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                     .flags = !compute && g_cvk.has_gpl ? VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT : 0,
                                      .setLayoutCount = (uint32_t)l->nsets, .pSetLayouts = l->set,
-                                     .pushConstantRangeCount = vs->stage == MX_COMPUTE ? 0u : 1u, .pPushConstantRanges = &pc};
+                                     .pushConstantRangeCount = compute ? 0u : 1u, .pPushConstantRanges = &pc};
     if (!sets_ok || vkCreatePipelineLayout(g_cvk.dev, &ci, NULL, &l->layout) != VK_SUCCESS) {
         if (g_failed_layout++ < 4) {
             LOG_W("CVK", "pipeline layout of a stage pair failed (%d + %d + %d + %d bindings)", l->nb[0], l->nb[1], l->nb[2],
@@ -140,9 +130,20 @@ static const CvkLayout *layout_get_locked(const CvkShader *vs, const CvkShader *
 
 const CvkLayout *cvk_layout_get(const CvkShader *vs, const CvkShader *fs) {
     pthread_mutex_lock(&g_lay_lock);
-    const CvkLayout *l = layout_get_locked(vs, fs);
+    const CvkLayout *l = layout_get_locked(vs, fs, 0);
     pthread_mutex_unlock(&g_lay_lock);
     return l;
+}
+
+const CvkLayout *cvk_layout_lib(const CvkShader *sh, int stage) {
+    pthread_mutex_lock(&g_lay_lock);
+    const CvkLayout *l = stage == MX_VERTEX ? layout_get_locked(sh, NULL, 1) : layout_get_locked(NULL, sh, 2);
+    pthread_mutex_unlock(&g_lay_lock);
+    return l;
+}
+
+int cvk_pipe_clip_neg(void) {
+    return cvk_depth_mode() == 0 && g_cvk.has_clip_control;
 }
 
 int cvk_vertex_input(const CvkShader *vs, const CvkDrawState *s, VkVertexInputAttributeDescription *attr, uint32_t *nattr,
@@ -175,20 +176,6 @@ int cvk_vertex_input(const CvkShader *vs, const CvkDrawState *s, VkVertexInputAt
     return (int)used_streams;
 }
 
-static VkBlendFactor blend_factor(uint8_t f) {
-    static const uint8_t lo[12] = {0, VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_SRC_COLOR,
-                                   VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR, VK_BLEND_FACTOR_SRC_ALPHA,
-                                   VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_FACTOR_DST_ALPHA,
-                                   VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA, VK_BLEND_FACTOR_DST_COLOR,
-                                   VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR, VK_BLEND_FACTOR_SRC_ALPHA_SATURATE};
-    if (f >= 1 && f <= 11) return (VkBlendFactor)lo[f];
-    if (f >= 0x10 && f <= 0x13) return (VkBlendFactor)(VK_BLEND_FACTOR_SRC1_COLOR + (f - 0x10));
-    if (f >= 0x61 && f <= 0x64) return (VkBlendFactor)(VK_BLEND_FACTOR_CONSTANT_COLOR + (f - 0x61));
-    return VK_BLEND_FACTOR_ZERO;
-}
-
-static VkBlendOp blend_op(uint8_t op) { return op >= 1 && op <= 5 ? (VkBlendOp)(op - 1) : VK_BLEND_OP_ADD; }
-
 static VkPrimitiveTopology topology(uint32_t mode) {
     static const VkPrimitiveTopology t[15] = {
         VK_PRIMITIVE_TOPOLOGY_POINT_LIST, VK_PRIMITIVE_TOPOLOGY_LINE_LIST, VK_PRIMITIVE_TOPOLOGY_LINE_STRIP,
@@ -203,14 +190,16 @@ static VkPrimitiveTopology topology(uint32_t mode) {
 static void make_key(PipeKey *k, const CvkPipeIn *in, const CvkDrawState *s, const CvkLayout *lay) {
     memset(k, 0, sizeof *k);
     k->lay = lay;
+    k->vsh = in->vs;
+    k->fsh = in->fs;
     k->vs = in->vs->module;
     k->fs = in->fs ? in->fs->module : VK_NULL_HANDLE;
     uint32_t ia, sa;
     cvk_vertex_input(in->vs, s, k->attr, &k->nattr, k->bind, &k->nbind, &ia, &sa);
     k->topology = (uint32_t)topology(in->mode);
     k->polygon = s->poly[2] == 0 ? VK_POLYGON_MODE_POINT : s->poly[2] == 1 ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
-    k->depth_clamp = s->depth_clamp && g_cvk.has_depth_clamp;
-    k->clip_neg = cvk_depth_mode() == 0 && g_cvk.has_clip_control;
+    k->depth_clamp = s->depth_clamp && g_cvk.has_depth_clamp && !g_cvk.has_dyn_clamp;   /* dynamic: set by the draw */
+    k->clip_neg = (uint32_t)cvk_pipe_clip_neg();
     k->samples = (uint32_t)(in->samples > 0 ? in->samples : 1);
     k->a2c = s->ms[1] & 1;
     k->sample_mask = s->sample_mask;
@@ -226,73 +215,10 @@ static void make_key(PipeKey *k, const CvkPipeIn *in, const CvkDrawState *s, con
     k->chanmask = k->ncolor >= 8 ? s->chanmask : s->chanmask & ((1u << (4 * k->ncolor)) - 1u);
 }
 
-static VkPipeline build(const PipeKey *k) {
-    VkPipelineShaderStageCreateInfo st[2] = {
-        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = k->vs, .pName = "main"},
-        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = k->fs, .pName = "main"},
-    };
-    VkPipelineVertexInputStateCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-                                               .vertexBindingDescriptionCount = k->nbind, .pVertexBindingDescriptions = k->bind,
-                                               .vertexAttributeDescriptionCount = k->nattr, .pVertexAttributeDescriptions = k->attr};
-    VkPipelineInputAssemblyStateCreateInfo ia = {.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-                                                 .topology = (VkPrimitiveTopology)k->topology};
-    VkPipelineViewportDepthClipControlCreateInfoEXT clip = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_DEPTH_CLIP_CONTROL_CREATE_INFO_EXT,
-                                                            .negativeOneToOne = VK_TRUE};
-    VkPipelineViewportStateCreateInfo vp = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-                                            .pNext = k->clip_neg ? &clip : NULL};
-    VkPipelineRasterizationStateCreateInfo rs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-                                                 .depthClampEnable = k->depth_clamp, .polygonMode = (VkPolygonMode)k->polygon,
-                                                 .lineWidth = 1.0f};
-    VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-                                               .rasterizationSamples = (VkSampleCountFlagBits)k->samples,
-                                               .pSampleMask = &k->sample_mask, .alphaToCoverageEnable = k->a2c};
-    VkPipelineDepthStencilStateCreateInfo ds = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
-    VkPipelineColorBlendAttachmentState cb[8];
-    for (uint32_t i = 0; i < k->ncolor; i++) {
-        const uint8_t *b = k->blend[i];
-        cb[i] = (VkPipelineColorBlendAttachmentState){
-            .blendEnable = (k->blend_on >> i) & 1, .srcColorBlendFactor = blend_factor(b[1]),
-            .dstColorBlendFactor = blend_factor(b[2]), .colorBlendOp = blend_op(b[5]),
-            .srcAlphaBlendFactor = blend_factor(b[3]), .dstAlphaBlendFactor = blend_factor(b[4]),
-            .alphaBlendOp = blend_op(b[6]), .colorWriteMask = (k->chanmask >> (4 * i)) & 15};
-    }
-    VkPipelineColorBlendStateCreateInfo cbs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-                                               .logicOpEnable = k->logic_op != 3, .logicOp = (VkLogicOp)(k->logic_op & 15),
-                                               .attachmentCount = k->ncolor, .pAttachments = cb};
-    static const VkDynamicState dyn[] = {
-        VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT, VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT, VK_DYNAMIC_STATE_LINE_WIDTH,
-        VK_DYNAMIC_STATE_DEPTH_BIAS, VK_DYNAMIC_STATE_BLEND_CONSTANTS, VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK,
-        VK_DYNAMIC_STATE_STENCIL_WRITE_MASK, VK_DYNAMIC_STATE_STENCIL_REFERENCE, VK_DYNAMIC_STATE_CULL_MODE,
-        VK_DYNAMIC_STATE_FRONT_FACE, VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE,
-        VK_DYNAMIC_STATE_DEPTH_COMPARE_OP, VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE, VK_DYNAMIC_STATE_STENCIL_OP,
-        VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE, VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE, VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE,
-        VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE, VK_DYNAMIC_STATE_DEPTH_BOUNDS};
-    VkPipelineDynamicStateCreateInfo dy = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-                                           .dynamicStateCount = (uint32_t)(sizeof dyn / sizeof dyn[0]) - (g_cvk.has_depth_bounds ? 0u : 2u),
-                                           .pDynamicStates = dyn};
-    VkPipelineRenderingCreateInfo ri = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-                                        .colorAttachmentCount = k->ncolor, .pColorAttachmentFormats = k->color,
-                                        .depthAttachmentFormat = k->depth, .stencilAttachmentFormat = k->stencil};
-    VkGraphicsPipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri,
-                                       .stageCount = k->fs ? 2u : 1u, .pStages = st, .pVertexInputState = &vi,
-                                       .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs,
-                                       .pMultisampleState = &ms, .pDepthStencilState = &ds, .pColorBlendState = &cbs,
-                                       .pDynamicState = &dy, .layout = k->lay->layout};
-    VkPipeline p = VK_NULL_HANDLE;
-    VkResult r = vkCreateGraphicsPipelines(g_cvk.dev, cvk_pipeq_cache(), 1, &ci, NULL, &p);
-    if (r != VK_SUCCESS) {
-        if (__atomic_fetch_add(&g_failed, 1, __ATOMIC_RELAXED) < 8) {
-            LOG_W("CVK", "vkCreateGraphicsPipelines: %d (%u attributes, %u targets)", (int)r, k->nattr, k->ncolor);
-        }
-        return VK_NULL_HANDLE;
-    }
-    return p;
-}
-
 /* a pipeline worker: the key was copied into the entry, the modules and the layout are never destroyed */
 static void build_job(void *arg) {
     PipeEntry *e = arg;
-    e->p.pipe = build(&e->key);
+    e->p.pipe = cvk_pipe_build(&e->key);
     cvk_pipeq_done(&e->state, e->p.pipe ? 1 : -1);
 }
 
@@ -349,7 +275,8 @@ const CvkPipe *cvk_pipe_get(const CvkPipeIn *in, const CvkDrawState *s) {
     e->next = *bucket;
     *bucket = e;
     g_npipes++;
-    if (!async_on() || !cvk_pipeq_run(build_job, e)) {
+    if (cvk_gpl_pipeline(&e->key, &e->p.pipe, &e->state) >= 0) return ready_or_skip(e);
+    if (!async_on() || !cvk_pipeq_run(CVK_PIPEQ_NOW, build_job, e)) {
         double t0 = cvk_now_ms();
         build_job(e);                            /* at the draw, as before */
         cvk_stall_add(CVK_STALL_PIPE, cvk_now_ms() - t0);
@@ -358,13 +285,15 @@ const CvkPipe *cvk_pipe_get(const CvkPipeIn *in, const CvkDrawState *s) {
 }
 
 /* compute: one pipeline per module; entries are added by the submitting thread and by the shader workers (prewarm) */
-typedef struct CompEntry { const CvkShader *cs; CvkPipe p; volatile int state; struct CompEntry *next; } CompEntry;
+typedef struct CompEntry { const CvkShader *cs; CvkPipe p; volatile int state; int claimed; struct CompEntry *next; } CompEntry;
 static CompEntry *g_comp[256];
 static pthread_mutex_t g_comp_lock = PTHREAD_MUTEX_INITIALIZER;
 static long g_ncomp, g_failed_comp, g_comp_prewarmed;
 
+/* made by whoever claims it first: the prewarm job, or the dispatch itself when the job has not started yet */
 static void comp_job(void *arg) {
     CompEntry *e = arg;
+    if (__atomic_exchange_n(&e->claimed, 1, __ATOMIC_ACQ_REL)) return;
     VkPipeline p = VK_NULL_HANDLE;
     e->p.lay = cvk_layout_get(e->cs, NULL);
     if (e->p.lay) {
@@ -406,17 +335,18 @@ void cvk_pipe_prewarm_compute(const CvkShader *cs) {
     CompEntry *e = comp_entry(cs, &mine);
     if (!e || !mine) return;
     __atomic_fetch_add(&g_comp_prewarmed, 1, __ATOMIC_RELAXED);
-    if (!cvk_pipeq_run(comp_job, e)) comp_job(e);
+    if (!cvk_pipeq_run(CVK_PIPEQ_NOW, comp_job, e)) comp_job(e);
 }
 
-/* a dispatch is never skipped for its pipeline: it waits for one being made (usually started by the prewarm) */
+/* a dispatch is never skipped for its pipeline: it makes it if nobody has started, else waits for whoever is making
+ * it (never for a job still in the queue) */
 const CvkPipe *cvk_pipe_compute(const CvkShader *cs) {
     int mine;
     if (!cs || cs->state != CVK_SH_READY) return NULL;
     CompEntry *e = comp_entry(cs, &mine);
     if (!e) return NULL;
     double t0 = cvk_now_ms();
-    if (mine) comp_job(e);
+    comp_job(e);
     int st = cvk_pipeq_wait(&e->state, -1);
     cvk_stall_add(CVK_STALL_COMP, cvk_now_ms() - t0);
     return st == 1 ? &e->p : NULL;
@@ -425,8 +355,10 @@ const CvkPipe *cvk_pipe_compute(const CvkShader *cs) {
 void cvk_pipe_report(FILE *out) {
     fprintf(out, "cvk: compute pipelines %ld (%ld failed, %ld started as their stage was made)\n", g_ncomp, g_failed_comp,
             g_comp_prewarmed);
-    fprintf(out, "cvk: pipelines %ld (%ld failed), layouts %ld (%ld failed), instance divisors above 1: %ld\n", g_npipes,
-            g_failed, g_nlayouts, g_failed_layout, g_divisor);
+    fprintf(out, "cvk: pipelines %ld, layouts %ld (%ld failed), instance divisors above 1: %ld\n", g_npipes, g_nlayouts,
+            g_failed_layout, g_divisor);
+    cvk_pipebuild_report(out);
+    cvk_gpl_report(out);
     fprintf(out, "cvk: draws skipped while their pipeline was being made: %ld\n", g_async_skips);
     cvk_pipeq_report(out);
 }
