@@ -15,6 +15,22 @@ DLLEXPORT volatile int game_cutscene_fps = 0;
 static CerezaTimeBindings g_time_bindings;
 static int g_uncap_cached = -1;
 static int g_last_cut_logged = -1;
+static int g_steady_cached = -1;
+static CerezaSteadyStep g_steady = {1.0f, 0.0f, 0};
+
+/* A recorded or replayed route (tools/qa/route.sh: WT_REC, WT_PLAY) counts its input in polls, one per frame: the step
+ * of each frame must then not follow the wall clock, or a hitch moves a press to another moment of the game. */
+static int is_steady_step_run(void) {
+    if (g_steady_cached < 0) {
+        g_steady_cached = getenv("WT_PLAY") != NULL || getenv("WT_REC") != NULL;
+        if (g_steady_cached) {
+            printf("[INFO ] [HooksTiming] rota gravada/repetida (WT_REC / WT_PLAY): passo estável por quadro, "
+                   "não pelo relógio (picos de tempo não movem a entrada)\n");
+            fflush(stdout);
+        }
+    }
+    return g_steady_cached;
+}
 
 static int is_uncap_enabled(void) {
     if (g_uncap_cached < 0) {
@@ -71,6 +87,10 @@ void h_frame_clock(Ctx *c) {
         return;
     }
 
+    if (is_steady_step_run()) {
+        (void)cereza_sdk_time_apply_steady_step(tm_obj, &g_steady);
+        return;
+    }
     /* the step from the measured time; in the 60 fps mode of a 30 fps scene, step 1 until the clock has a measure
      * (the first frame would jump by 2) */
     (void)cereza_sdk_time_apply_real_step(tm_obj, force_smooth_cutscene);

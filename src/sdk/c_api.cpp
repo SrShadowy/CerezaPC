@@ -20,6 +20,18 @@ int cereza_sdk_time_apply_real_step(uint64_t time_manager_vaddr, int fallback_to
     return sdk::apply_real_time_frame_step(time_manager_vaddr, fallback_to_one != 0) ? 1 : 0;
 }
 
+int cereza_sdk_time_apply_steady_step(uint64_t time_manager_vaddr, CerezaSteadyStep* state) {
+    if (state == nullptr) {
+        return 0;
+    }
+    SteadyFrameStep s{state->held, state->candidate, state->run};
+    const bool written = sdk::apply_steady_frame_step(time_manager_vaddr, s);
+    state->held = s.held;
+    state->candidate = s.candidate;
+    state->run = s.run;
+    return written ? 1 : 0;
+}
+
 int cereza_sdk_time_in_30fps_mode(uint32_t fixed_rate_arg, float requested_step) {
     return sdk::game_in_30fps_mode(fixed_rate_arg, requested_step) ? 1 : 0;
 }

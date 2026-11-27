@@ -45,6 +45,14 @@ struct GuestTimeSnapshot {
     u8 reserved[3]{};
 };
 
+// The step of a recorded or replayed run (tools/qa/route.sh): the frame step that held, the one that differs from it and
+// for how many frames in a row it did.
+struct SteadyFrameStep {
+    f32 held{1.0f};
+    f32 candidate{0.0f};
+    u32 run{0};
+};
+
 namespace sdk {
 
 // Assinaturas de funções livres no namespace cereza::sdk
@@ -67,6 +75,11 @@ void set_target_draw_rate(TimeState& state, DrawFrameRateType rate) noexcept;
 // Writes that step into the TimeManager the frame clock was given (its x0) and clears the clock's carried step and
 // accumulated time; with fallback_to_one a frame with nothing measured gets step 1. True when written.
 [[nodiscard]] bool apply_real_time_frame_step(u64 time_manager_vaddr, bool fallback_to_one) noexcept;
+// Recorded and replayed runs: the real-time step rounded to 1/8, taken only once it held for 8 frames in a row, so a
+// hitch or a short frame does not move the game's time (the same input lands on the same game frame in every run).
+[[nodiscard]] f32 next_steady_frame_step(SteadyFrameStep& state, f32 real_step) noexcept;
+// Writes that step as apply_real_time_frame_step does (a frame with nothing measured keeps the held step).
+[[nodiscard]] bool apply_steady_frame_step(u64 time_manager_vaddr, SteadyFrameStep& state) noexcept;
 // The game's 30 fps mode (state flags bit 23); without the flags: requested step >= 1.5 and no fixed rate.
 [[nodiscard]] bool game_in_30fps_mode(u32 fixed_rate_arg, f32 requested_step) noexcept;
 [[nodiscard]] bool read_game_clock_override(f32& out_value) noexcept;     // >= 0: the game overrides the step itself

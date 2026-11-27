@@ -209,6 +209,46 @@ bool apply_real_time_frame_step(u64 time_manager_vaddr, bool fallback_to_one) no
            write_guest_f32(time_manager_vaddr + internal::TIME_ACCUM_MS_OFF, 0.0f);
 }
 
+f32 next_steady_frame_step(SteadyFrameStep& state, f32 real_step) noexcept {
+    f32 step = std::round(real_step * internal::TIME_STEADY_STEP_GRID) / internal::TIME_STEADY_STEP_GRID;
+    if (!std::isfinite(step) || step < internal::TIME_STEP_MIN) {
+        step = internal::TIME_STEP_MIN;
+    }
+    if (step > internal::TIME_STEP_MAX) {
+        step = internal::TIME_STEP_MAX;
+    }
+    if (step == state.held) {
+        state.run = 0;
+        return state.held;
+    }
+    if (step != state.candidate) {
+        state.candidate = step;
+        state.run = 0;
+    }
+    if (++state.run >= internal::TIME_STEADY_STEP_FRAMES) {
+        state.held = step;
+        state.run = 0;
+    }
+    return state.held;
+}
+
+bool apply_steady_frame_step(u64 time_manager_vaddr, SteadyFrameStep& state) noexcept {
+    f32 measured_ms = 0.0f;
+    f32 period_ms = 0.0f;
+    if (!read_guest_f32(time_manager_vaddr + internal::TIME_MEASURED_MS_OFF, measured_ms) ||
+        !read_guest_f32(time_manager_vaddr + internal::TIME_TARGET_PERIOD_MS_OFF, period_ms)) {
+        return false;
+    }
+    f32 real_step = 0.0f;
+    f32 step = state.held;
+    if (compute_real_time_frame_step(measured_ms, period_ms, real_step)) {
+        step = next_steady_frame_step(state, real_step);
+    }
+    return write_guest_f32(time_manager_vaddr + internal::TIME_FRAME_STEP_OFF, step) &&
+           write_guest_f32(time_manager_vaddr + internal::TIME_OWED_STEP_OFF, 0.0f) &&
+           write_guest_f32(time_manager_vaddr + internal::TIME_ACCUM_MS_OFF, 0.0f);
+}
+
 bool game_in_30fps_mode(u32 fixed_rate_arg, f32 requested_step) noexcept {
     u32 flags = 0;
     if (read_guest_u32(internal::GUEST_MAIN_MODULE_BASE + internal::TIME_STATE_FLAGS_OFFSET, flags)) {

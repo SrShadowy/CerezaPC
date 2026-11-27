@@ -333,6 +333,21 @@ int main() {
     assert(!cereza::sdk::apply_real_time_frame_step(SIM_TM, false));
     assert(cereza::sdk::apply_real_time_frame_step(SIM_TM, true) && tm_f32(0x110) == 1.0f);
 
+    // rota gravada / repetida: o passo só muda depois de 8 quadros iguais; um pico ou um quadro curto não move o tempo
+    cereza::SteadyFrameStep steady{};
+    assert(cereza::sdk::next_steady_frame_step(steady, 2.0f) == 1.0f);           // pico isolado
+    assert(cereza::sdk::next_steady_frame_step(steady, 0.874f) == 1.0f);         // quadro curto (14,6 ms)
+    for (int i = 0; i < 7; i++) {
+        assert(cereza::sdk::next_steady_frame_step(steady, 1.98f) == 1.0f);      // 30 fps: ainda segura 1
+    }
+    assert(cereza::sdk::next_steady_frame_step(steady, 2.01f) == 2.0f);          // 8.º quadro seguido: passa a 2
+    assert(cereza::sdk::next_steady_frame_step(steady, 1.0f) == 2.0f);
+    tm_set(0x120, 1000.0f / 60.0f);
+    tm_set(0x114, 0.5f);
+    assert(cereza::sdk::apply_steady_frame_step(SIM_TM, steady) && tm_f32(0x110) == 2.0f && tm_f32(0x114) == 0.0f);
+    tm_set(0x120, 0.0f);                                                          // nada medido: segura o passo
+    assert(cereza::sdk::apply_steady_frame_step(SIM_TM, steady) && tm_f32(0x110) == 2.0f);
+
     assert(cereza::sdk::game_in_30fps_mode(0, 2.0f));          // sem as flags: pela heurística
     assert(!cereza::sdk::game_in_30fps_mode(0, 1.0f));
     alignas(8) cereza::u32 sim_flags = 1u << 23;
@@ -341,7 +356,7 @@ int main() {
     sim_flags = 0;
     assert(!cereza::sdk::game_in_30fps_mode(0, 2.0f));
     cereza::sdk::clear_guest_regions();
-    std::cout << "  ✅ Seletor de LOD, gerente de modelos, passo por tempo real e modo 30 fps validados.\n\n";
+    std::cout << "  ✅ Seletor de LOD, gerente de modelos, passo por tempo real, passo estável de rota e modo 30 fps validados.\n\n";
 
     std::cout << "===================================================================\n";
     std::cout << "  🚀 100% DOS TESTES EMPÍRICOS PASSARAM! ZERO REGRESSÃO DETECTADA. \n";

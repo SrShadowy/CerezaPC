@@ -37,6 +37,8 @@ inline constexpr uint32_t TIME_STATE_FLAG_30FPS           = 1u << 23;
 inline constexpr float    TIME_STEP_MIN                   = 0.0625f;
 inline constexpr float    TIME_STEP_MAX                   = 2.0f;
 inline constexpr float    TIME_STEP_30FPS_THRESHOLD       = 1.5f;
+inline constexpr float    TIME_STEADY_STEP_GRID           = 8.0f;           // recorded / replayed runs: steps in 1/8
+inline constexpr uint32_t TIME_STEADY_STEP_FRAMES         = 8;              // frames a new step must hold to be taken
 
 inline constexpr uint64_t CEREZA_CONTROLLER_STR_OFFSET  = 0x19bb832ULL;
 inline constexpr uint64_t CEREZA_INIT_FN_OFFSET         = 0x0ad2894ULL;

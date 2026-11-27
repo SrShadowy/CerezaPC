@@ -15,7 +15,13 @@ int32_t cereza_sdk_model_lod_forced_level(uint32_t game_model_lod, int32_t game_
 uint64_t cereza_sdk_model_lod_selector(void);                                              /* find_model_lod_selector */
 
 /* core/time.hpp */
+typedef struct CerezaSteadyStep {      /* SteadyFrameStep; start it as {1.0f, 0.0f, 0} */
+    float held;
+    float candidate;
+    uint32_t run;
+} CerezaSteadyStep;
 int cereza_sdk_time_apply_real_step(uint64_t time_manager_vaddr, int fallback_to_one);     /* apply_real_time_frame_step */
+int cereza_sdk_time_apply_steady_step(uint64_t time_manager_vaddr, CerezaSteadyStep *state);  /* apply_steady_frame_step */
 int cereza_sdk_time_in_30fps_mode(uint32_t fixed_rate_arg, float requested_step);          /* game_in_30fps_mode */
 int cereza_sdk_time_clock_override(float *out_value);                                      /* read_game_clock_override */
 
