@@ -144,6 +144,7 @@
     "Profile": "Perfil",
     "Low power fixes the resolution, vsync and filter for weak GPUs.": "Baixo consumo fixa a resolução, a sincronia e o filtro para GPUs fracas.",
     "Custom": "Personalizado",
+    "Any frame rate from 60 to {max}. With FreeSync / VRR, a few below the monitor's refresh (141 on 144 Hz) stays in its range. Experimental above 60; applies at the next start.": "Qualquer taxa de 60 a {max}. Com FreeSync / VRR, alguns abaixo do refresh do monitor (141 em 144 Hz) ficam dentro da faixa dele. Experimental acima de 60; vale a partir do próximo início.",
     "Low power": "Baixo consumo",
     "Input devices": "Dispositivos de entrada",
     "Controller only ignores the keyboard and mouse; keyboard only ignores the controllers.": "Só controle ignora o teclado e o mouse; só teclado ignora os controles.",

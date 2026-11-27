@@ -127,7 +127,7 @@ static const char *const k_default_ini =
 ";   first pause after each start. always: at every pause. off: never.\r\n"
 "pause_hint = first\r\n"
 "\r\n"
-"; frame_rate = 60      (60 .. 120; EXPERIMENTAL above 60)\r\n"
+"; frame_rate = 60      (60 .. 240; EXPERIMENTAL above 60; the launcher's Custom sets any value)\r\n"
 ";   Above 60 the game's frame clock measures real time (src/hooks/hooks_timing.c h_frame_clock) and the runtime paces the\r\n"
 ";   game at this value. It works only together with cutscene_fps = 60 below: this game runs everything in its 30 fps\r\n"
 ";   mode, and frame_rate has no effect until cutscene_fps leaves it. The PC settings panel and the launcher set both\r\n"
@@ -200,13 +200,9 @@ static const char *const k_default_ini =
 "\r\n"
 "; frame_generation = off | on      (experimental)\r\n"
 ";   A generated picture is shown between every two frames of the game, so the screen gets twice the game's frame rate.\r\n"
-";   The engine builds it itself, from the depth and an optical flow between the two frames. It costs GPU time, adds\r\n"
-";   about half a frame of delay, and the HUD can smear on generated pictures. Menus and loading screens are shown as\r\n"
-";   they are. It needs vsync = on or display (a FIFO swapchain): the generated picture goes into the refresh between\r\n"
-";   two of the game's. Game at 30 (cutscene_fps = 30): 60 on screen. Game at 60 (cutscene_fps = 60, frame_rate = 60):\r\n"
-";   the clock runs at 120 from the next start, 120 on screen; smooth on a 120 Hz display or with adaptive sync (VRR),\r\n"
-";   at 144 Hz without it the pictures are not shown for equal times (WT_FG_CLOCK=0 keeps the 60 Hz clock).\r\n"
-";   Turning it on or off applies while the game runs; the 120 Hz clock only at the next start.\r\n"
+";   The engine builds it itself, from depth and optical flow between the two frames. It costs GPU time, adds about\r\n"
+";   half a frame of delay, and the HUD can smear on generated pictures. Menus and loading screens are shown as they are.\r\n"
+";   Applies while the game runs.\r\n"
 "frame_generation = off\r\n"
 "\r\n"
 "; frame_generator = fsr | dlss      (kept for older files: the engine's own frame generation does not use it)\r\n"
@@ -359,7 +355,7 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
         else if (!_stricmp(key, "frame_generator")) { int k = framegen_of(val); if (k == 1 || k == 2) o->frame_gen_kind = k; }
         else if (!_stricmp(key, "aspect")) o->aspect_stretch = !_stricmp(val, "stretch");      /* [Recomps#1] */
         else if (!_stricmp(key, "shader_prepare")) o->shader_prepare = !_stricmp(val, "background") ? 1 : !_stricmp(val, "off") ? 2 : 0;
-        else if (!_stricmp(key, "frame_rate")) { int v = atoi(val); o->frame_rate = v < 60 ? 60 : v > 120 ? 120 : v; }      /* [Recomps#1] */
+        else if (!_stricmp(key, "frame_rate")) { int v = atoi(val); o->frame_rate = v < 60 ? 60 : v > 240 ? 240 : v; }      /* [Recomps#1] */
         else if (!_stricmp(key, "hdr")) o->hdr = !_stricmp(val, "off") ? 1 : !_stricmp(val, "on") ? 2 : 0;      /* [Recomps#1] finding 147 */
         else if (!_stricmp(key, "hdr_format")) o->hdr_scrgb = !_stricmp(val, "scrgb");
         else if (!_stricmp(key, "hdr_paper_white")) { float v = (float)atof(val); o->hdr_paper_white = v >= 80.0f && v <= 1000.0f ? v : 0.0f; }      /* auto, or a value out of range */
@@ -422,23 +418,22 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
     /* [Recomps#1] frame_rate above 60: switch on the game library's uncapped clock (hooks_timing.c h_frame_clock), which reads
      * RECOMPS_UNCAP with getenv the first time the game's clock runs (after this, at the first frame).
      * The UCRT environment is one per process, so game.dll sees what is set here. Set variables (test runs) win. */
-    /* Frame rate 60 + frame generation (docs/framegen_120hz.md): the clock runs at 120, the game takes 2 ticks a frame
-     * (display.c eff_interval) and the generated picture the tick between: 60 > 120 on screen. Decided once, at start. */
     {   const char *e = getenv("WT_FG_CLOCK");
         g_fg_clock = o->frame_gen && o->cutscene_fps == 60 && o->frame_rate <= 60 && !(e && !atoi(e));
-        if (g_fg_clock) {
-            o->frame_rate = 120;
+        if (g_fg_clock && o == &g_opt) {
             printf("graphics options: frame rate 60 + frame generation: a 120 Hz clock, the game at 60 and a generated picture between (WT_FG_CLOCK=0: off)\n");
         }
     }
-    if (o->frame_rate > 60 && !getenv("RECOMPS_UNCAP")) {
-        char n[16]; snprintf(n, sizeof n, "%d", o->frame_rate);
-        const char *pe = getenv("WT_PACE_120");      /* [Recomps#1] long frames at 120: the runtime paces (gfx_pace_rate below), not the lifted limiter */
-        int paced = !(pe && !atoi(pe));
-        _putenv_s("RECOMPS_UNCAP", "1");
-        if (!getenv("RECOMPS_UNCAP_FPS")) _putenv_s("RECOMPS_UNCAP_FPS", paced ? "0" : n);
-        printf("graphics options: frame_rate=%d: the game's clock measures real time, %s %d fps (experimental; docs/STATUS.md, \"Frame rates above 60\")\n", o->frame_rate,
-               paced ? "the game released and its pictures presented on a steady tick of" : "NOT capped (WT_PACE_120=0), not paced at", o->frame_rate);
+    {   int eff_rate = g_fg_clock ? 120 : o->frame_rate;
+        if (o == &g_opt && eff_rate > 60 && !getenv("RECOMPS_UNCAP")) {
+            char n[16]; snprintf(n, sizeof n, "%d", eff_rate);
+            const char *pe = getenv("WT_PACE_120");      /* [Recomps#1] long frames at 120: the runtime paces (gfx_pace_rate below), not the lifted limiter */
+            int paced = !(pe && !atoi(pe));
+            _putenv_s("RECOMPS_UNCAP", "1");
+            if (!getenv("RECOMPS_UNCAP_FPS")) _putenv_s("RECOMPS_UNCAP_FPS", paced ? "0" : n);
+            printf("graphics options: frame_rate=%d: the game's clock measures real time, %s %d fps (experimental; docs/STATUS.md, \"Frame rates above 60\")\n", eff_rate,
+                   paced ? "the game released and its pictures presented on a steady tick of" : "NOT capped (WT_PACE_120=0), not paced at", eff_rate);
+        }
     }
     if (o->profile == 1) {       /* the low-end profile wins over the three keys it sets, wherever they stand in the file (values: O1_options.md, ) */
         o->scale = GFX_LOW_SCALE; o->aniso = 0; o->texture_lod_bias = 0.0f; o->present = 0;
@@ -471,13 +466,11 @@ int gfx_fg_clock(void) {
     return g_fg_clock;
 }
 int gfx_pace_rate(void) {
-    static int r = -1;
-    if (r < 0) {
-        const GfxOptions *o = gfx_options();
-        const char *e = getenv("WT_PACE_120"), *u = getenv("RECOMPS_UNCAP_FPS");
-        r = o->frame_rate > 60 && !(e && !atoi(e)) && u && !atoi(u) ? o->frame_rate : 60;      /* a test's own limiter rate (RECOMPS_UNCAP_FPS) keeps the old way */
-    }
-    return r;
+    const GfxOptions *o = gfx_options();
+    const char *e = getenv("WT_PACE_120"), *u = getenv("RECOMPS_UNCAP_FPS");
+    if ((e && !atoi(e)) || (u && atoi(u))) return 60;      /* a test's own limiter rate (RECOMPS_UNCAP_FPS) keeps the old way */
+    int rate = g_fg_clock ? 120 : o->frame_rate;
+    return rate > 60 ? rate : 60;
 }
 
 /* The PC settings menu (pcmenu.c) changes graphics.ini while the game runs. gfx_ini_get reads one key as the reader
@@ -618,7 +611,7 @@ int gfx_option_set(const char *key, const char *val) {
     opt_load(NULL, &t, NULL);
     /* the keys that apply while the game runs (each is acted on by pcmenu.c); a key added later that applies live: one line here */
     g_opt.window_mode = t.window_mode; g_opt.width = t.width; g_opt.height = t.height;
-    g_opt.present = t.present; g_opt.aniso = t.aniso; g_opt.aspect_stretch = t.aspect_stretch; g_opt.cutscene_fps = t.cutscene_fps;
+    g_opt.present = t.present; g_opt.aniso = t.aniso; g_opt.aspect_stretch = t.aspect_stretch; g_opt.cutscene_fps = t.cutscene_fps; g_opt.frame_rate = t.frame_rate;
     g_opt.texture_lod_bias = t.texture_lod_bias; g_opt.scale = t.scale; g_opt.hud_centre = t.hud_centre;
     g_opt.model_lod_high = t.model_lod_high; g_opt.no_film_grain = t.no_film_grain; g_opt.upscaler = t.upscaler; g_opt.sharpness = t.sharpness; g_opt.frame_gen = t.frame_gen; g_opt.frame_gen_on = t.frame_gen_on; g_opt.frame_gen_kind = t.frame_gen_kind; g_opt.frame_gen_no_hud = t.frame_gen_no_hud;
     g_opt.hdr = t.hdr; g_opt.hdr_paper_white = t.hdr_paper_white; g_opt.hdr_peak = t.hdr_peak;      /* nvn_vk_draw.c reads them at every present */

@@ -209,7 +209,7 @@ static int init_fg(void) {
 }
 
 void cvk_fg_track_camera(CvkTex *depth, const float ubo0[64]) {
-    if (!depth || !ubo0 || !cvk_fg_active()) return;
+    if (!depth || !ubo0 || cvk_swap_fg_state() != CVK_FGS_ON) return;
     if (depth->samples > 1 || depth->width < 640 || depth->width == depth->height) return;
     if (fabsf(ubo0[31]) > 0.01f || fabsf(ubo0[30] + 1.0f) > 0.05f) return;
     g_cam.depth = depth;
@@ -222,7 +222,7 @@ void cvk_fg_track_camera(CvkTex *depth, const float ubo0[64]) {
 }
 
 int cvk_fg_needs_depth_copy(const CvkTex *depth) {
-    return depth && cvk_fg_active() && g_cam.has_cam && depth == g_cam.depth && g_cam.draws >= 10 && !g_cam.depth_copied;
+    return depth && cvk_swap_fg_state() == CVK_FGS_ON && g_cam.has_cam && depth == g_cam.depth && g_cam.draws >= 10 && !g_cam.depth_copied;
 }
 
 void cvk_fg_copy_depth(VkCommandBuffer cmd, CvkTex *depth) {

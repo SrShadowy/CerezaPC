@@ -7,6 +7,7 @@
  */
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "cvk_sh.h"
 #include "cvk_post.h"
@@ -57,11 +58,9 @@ static VkPresentModeKHR present_mode(void) {
     vkGetPhysicalDeviceSurfacePresentModesKHR(g_cvk.gpu, g_cvk.surface, &n, have);
     int opt = gfx_options()->present;
     if (opt < 0 || opt > 5) opt = 5;
-    /* Wayland: FIFO (vsync on / display) blocked vkAcquireNextImageKHR ~38 ms a frame on KWin at 144 Hz (20 fps for a
-     * 30 fps game, under g_cvk.lock); the compositor never tears, so MAILBOX is as synced and display.c's clock paces
-     * the frames (33.3 ms +-0.8 measured). Frame generation keeps FIFO: its second picture waits for a refresh. */
+    /* Wayland: KWin FIFO blocks vkAcquireNextImageKHR (~38 ms at 144 Hz); MAILBOX is tear-free and paced by display.c. */
     const char *video = SDL_GetCurrentVideoDriver();
-    if ((opt == 1 || opt == 4) && video && !strcmp(video, "wayland") && !gfx_options()->frame_gen_on) opt = 3;
+    if ((opt == 1 || opt == 4) && video && !strcmp(video, "wayland")) opt = 3;
     for (int k = 0; k < 2; k++) {
         for (uint32_t i = 0; i < n; i++) {
             if (have[i] == want[opt][k]) return want[opt][k];
@@ -250,27 +249,38 @@ static void present_image(CvkTex *t) {
 int display_interval_effective(void);                /* display.c */
 void cvk_diag_generated(int on);                     /* cvk_diag.c: name captures of the generated picture apart */
 
-/* Frame generation (cvk_fg.c, graphics.ini frame_generation = on): a picture between the last frame and this one is
- * presented first, then this one. Only while the game presents every second refresh or less often (its 30 fps mode;
- * at 60 on a 60 Hz display there is no refresh to put it in) and with a FIFO swapchain, where the second picture waits
- * for the next refresh; MAILBOX would replace the generated one at once. */
-static int fg_wanted(void) {
-    int fifo = g_present_mode == VK_PRESENT_MODE_FIFO_KHR || g_present_mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR;
-    return cvk_fg_active() && fifo && display_interval_effective() >= 2;
+static int is_fifo_mode(void) {
+    return g_present_mode == VK_PRESENT_MODE_FIFO_KHR || g_present_mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR;
 }
 
-/* What frame generation does now, for the info overlay (cvk_stats.c): the same tests as fg_wanted, one by one. */
+/* Frame generation (cvk_fg.c): presents an interpolated picture before each real frame at any frame rate. */
+static int fg_wanted(void) {
+    return cvk_fg_active();
+}
+
 int cvk_swap_fg_state(void) {
     if (!gfx_options()->frame_gen) return CVK_FGS_OFF;
-    if (!cvk_fg_active()) return CVK_FGS_PAUSED;                   /* the PC menu or the first-start screen */
-    if (g_present_mode != VK_PRESENT_MODE_FIFO_KHR && g_present_mode != VK_PRESENT_MODE_FIFO_RELAXED_KHR) return CVK_FGS_NEEDS_FIFO;
-    if (display_interval_effective() < 2) return CVK_FGS_NO_ROOM;  /* the game takes every refresh of the clock */
+    if (!cvk_fg_active()) return CVK_FGS_PAUSED;
     return CVK_FGS_ON;
+}
+
+static void fg_pace_gap(double last_t_ms) {
+    const GfxOptions *o = gfx_options();
+    int base_hz = o->cutscene_fps == 60 ? (o->frame_rate > 60 ? o->frame_rate : 60) : 30;
+    double period = 1000.0 / (double)base_hz;
+    double now = cvk_now_ms();
+    double wait_ms = last_t_ms > 0.0 ? (last_t_ms + period - 1.2 - now) : (0.5 * period);
+    if (wait_ms > 0.5 * period) wait_ms = 0.5 * period;
+    if (wait_ms >= 0.5) {
+        struct timespec ts = {0, (long)(wait_ms * 1e6)};
+        nanosleep(&ts, NULL);
+    }
 }
 
 /* Called with g_cvk.lock held (cvk_obj.c queue_present). */
 void cvk_swap_present(CvkTex *t) {
     if (!t || !cvk_tex_image(t)) return;
+    static double last_t_ms;
     g_last_tex = t;
     cvk_stats_game_frame();
     CvkTex *mid = NULL;
@@ -278,8 +288,10 @@ void cvk_swap_present(CvkTex *t) {
         cvk_diag_generated(1);
         present_image(mid);
         cvk_diag_generated(0);
+        if (!is_fifo_mode()) fg_pace_gap(last_t_ms);
     }
     present_image(t);
+    last_t_ms = cvk_now_ms();
 }
 
 /* The PC menu is open and the game is held, so nothing of the game presents: pcmenu's menu thread asks for the panel

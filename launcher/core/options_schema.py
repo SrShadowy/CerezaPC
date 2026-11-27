@@ -70,7 +70,7 @@ OPTIONS: Tuple[Option, ...] = (
     Option("antialiasing", "Anti-aliasing", "graphics", _c(("off", "Off"), ("fxaa", "FXAA"), ("smaa", "SMAA 1x")), "off",
            "Smooths jagged edges at the game's resolution, before scaling. FXAA is light; SMAA is sharper."),
     Option("frame_generation", "Frame generation", "graphics", _c(("off", "Off"), ("on", "On")), "off",
-           "Experimental: a generated picture between two frames. Frame rate 30: 60 on screen. Frame rate 60: 120 on screen, from the next start, smooth on a 120 Hz display or with adaptive sync. Needs Vertical sync On or Display. Adds about half a frame of delay."),
+           "Experimental: a generated picture between two frames, doubling the game's frame rate (30, 60, 90, 120 or custom). Adds about half a frame of delay."),
     Option("info_overlay", "Info overlay", "graphics", _c(("off", "Off"), ("fps", "FPS only"), ("full", "Full")), "off",
            "A box over the game: the frame rate, or also the frame time, resolution, filter and anti-aliasing in use, frame generation, sync and GPU."),
     Option("model_lod", "Model detail", "graphics", _c(("game", "Game"), ("highest", "Highest")), "game",

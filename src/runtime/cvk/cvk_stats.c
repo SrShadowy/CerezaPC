@@ -77,7 +77,7 @@ static void image_text(const GfxOptions *o, char *out, size_t n) {
 static const char *fg_text(int generated) {
     switch (cvk_swap_fg_state()) {
     case CVK_FGS_ON: return generated ? "on, generating" : "on";
-    case CVK_FGS_NO_ROOM: return "on, idle: no free refresh (30 fps only)";
+    case CVK_FGS_NO_ROOM: return "on, idle: no free refresh (frame rate 30 or 60)";
     case CVK_FGS_NEEDS_FIFO: return "on, idle: needs vsync On or Display";
     case CVK_FGS_PAUSED: return "on, paused";
     default: return "off";

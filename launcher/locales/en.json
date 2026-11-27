@@ -182,6 +182,7 @@
     "Profile": "Profile",
     "Low power fixes the resolution, vsync and filter for weak GPUs.": "Low power fixes the resolution, vsync and filter for weak GPUs.",
     "Custom": "Custom",
+    "Any frame rate from 60 to {max}. With FreeSync / VRR, a few below the monitor's refresh (141 on 144 Hz) stays in its range. Experimental above 60; applies at the next start.": "Any frame rate from 60 to {max}. With FreeSync / VRR, a few below the monitor's refresh (141 on 144 Hz) stays in its range. Experimental above 60; applies at the next start.",
     "Low power": "Low power",
     "Input devices": "Input devices",
     "Controller only ignores the keyboard and mouse; keyboard only ignores the controllers.": "Controller only ignores the keyboard and mouse; keyboard only ignores the controllers.",

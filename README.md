@@ -59,7 +59,7 @@ flowchart TD
   * O primeiro início leva ~30 s com cache frio; os seguintes, 0,5–2 s. O que a library não cobre é compilado em segundo plano, sem travar o quadro.
 * **Ritmo de Quadros Estável no Wayland**: 30 / 60 FPS cravados também em monitores de 144 Hz (o vsync usa MAILBOX no Wayland, sem rasgar a imagem).
 * **Vigilância Contínua de Memória e Leaks**: Scripts sentinelas em `tools/qa/leak_check.sh` e `tools/qa/perf_monitor.sh` monitoram a integridade da alocação de VRAM e RAM.
-* **Rotas de QA Determinísticas**: `tools/qa/route.sh record|play <nome>` grava uma partida (controle, analógicos e câmera do mouse) sobre uma cópia do save e a repete igual, para medir travadas e comparar capturas antes e depois de cada mudança.
+* **Rotas de QA Determinísticas**: `tools/qa/route.sh record|play <nome>` grava uma partida (controle, analógicos e câmera do mouse) sobre uma cópia do save e a repete igual, para medir travadas e comparar capturas antes e depois de cada mudança. As variáveis de ambiente de teste e diagnóstico (capturas, traces, dumps, ritmo) estão em [docs/env_vars.md](docs/env_vars.md).
 * **mini-SDK Nativo (`cereza_sdk`)**: Engenharia reversa estruturada "de fora para dentro" ([docs/roadmap-cereza-sdk.md](docs/roadmap-cereza-sdk.md)) para permitir manipulação limpa de entidades, câmera e time-step dinâmico.
 * **Controle Bimanual Ergonômico**: Suporte total para a mecânica de controle independente de **Cereza** (lado esquerdo) e **Cheshire** (lado direito), tanto para Gamepads modernos quanto para Teclado e Mouse.
 

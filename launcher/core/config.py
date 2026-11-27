@@ -75,6 +75,9 @@ def set_general_value(lines: List[str], key: str, value: str, section_name: str 
     return out
 
 
+FRAME_RATE_MAX = 240                                # o mesmo teto do jogo (gfx_options.c, frame_rate)
+
+
 def fps_from_keys(cutscene_fps: str, frame_rate: str) -> str:
     """The Frame rate option from its two keys: cutscene_fps leaves the game's 30 fps mode, frame_rate goes above 60."""
     if cutscene_fps.strip() != "60":
@@ -83,12 +86,18 @@ def fps_from_keys(cutscene_fps: str, frame_rate: str) -> str:
         fr = int(float(frame_rate))
     except ValueError:
         fr = 60
-    return ("120" if fr >= 105 else "90") if fr > 60 else "60"
+    return str(min(fr, FRAME_RATE_MAX)) if fr > 60 else "60"   # 90, 120 ou um valor personalizado (Custom), como está
 
 
 def keys_from_fps(fps: str) -> Dict[str, str]:
     """The two keys of the file for a Frame rate value (frame_rate alone does nothing in the 30 fps mode)."""
-    return {"cutscene_fps": "30" if fps == "30" else "60", "frame_rate": fps if fps in ("90", "120") else "60"}
+    if fps == "30":
+        return {"cutscene_fps": "30", "frame_rate": "60"}
+    try:
+        fr = max(60, min(int(float(fps)), FRAME_RATE_MAX))
+    except ValueError:
+        fr = 60
+    return {"cutscene_fps": "60", "frame_rate": str(fr)}
 
 
 class ConfigManager:

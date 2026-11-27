@@ -109,7 +109,7 @@ static const Row k_rows[] = {
      {"0", "20", "40", "60", "80", "100"}, {"Off", "20 %", "40 %", "60 %", "80 %", "100 %"}},      /* (nvn_vk_fsr.c fsr_run) */
     {"antialiasing", "Anti-aliasing", "Smooths jagged edges at the game's resolution, before it is scaled. FXAA is fast and soft; SMAA 1x is sharper and costs a little more.", "WT_AA", "off", A_LIVE, 0,
      {"off", "fxaa", "smaa"}, {"Off", "FXAA", "SMAA 1x"}},
-    {"frame_generation", "Frame generation", "Experimental: a generated picture between two frames. Frame rate 30: 60 on screen. Frame rate 60: 120 on screen (from the next start; a 120 Hz display or adaptive sync). Needs Vertical sync On or Display; adds half a frame of delay.", NULL, "off", A_LIVE, 0,
+    {"frame_generation", "Frame generation", "Experimental: a generated picture between two frames, doubling the game's frame rate (30, 60, 90, 120 or custom). Adds about half a frame of delay.", NULL, "off", A_LIVE, 0,
      {"off", "on"}, {"Off", "On"}},
     {"info_overlay", "Info overlay", "A box over the game with the frame rate. Full adds the frame time, the resolution, the anti-aliasing and scaling filter in use, frame generation, sync and the GPU.", NULL, "off", A_LIVE, 0,
      {"off", "fps", "full"}, {"Off", "FPS", "Full"}},
@@ -207,7 +207,7 @@ static int fps_from_file(void) {                           /* the Frame rate row
     gfx_ini_get("frame_rate", f, sizeof f);
     if (atoi(c) != 60) return 30;                          /* frame_rate does nothing in the 30 fps mode (measured: 30 fps with frame_rate = 120) */
     int fr = atoi(f);
-    return fr > 60 ? (fr >= 105 ? 120 : 90) : 60;
+    return fr > 60 ? fr : 60;
 }
 static int find_val(int i, const char *v) {
     for (int k = 0; k < row_count(i); k++) {
@@ -501,11 +501,16 @@ static const char *row_label(int i) {                      /* the words of the g
 static const char *val_name(int i) {
     if (i == g_cap) return "Press a button\xE2\x80\xA6";
     if (k_rows[i].apply == A_BIND) return pad_name(g_cur[i]);
+    if (k_rows[i].apply == A_FPS && g_cur[i] < 0) {
+        static char custom[48];
+        snprintf(custom, sizeof custom, "%s fps (custom)", g_raw[i]);
+        return custom;
+    }
     return g_cur[i] >= 0 ? k_rows[i].name[g_cur[i]] : g_raw[i];
 }
 static int row_restart(int i) {                            /* a value that is not the running one yet */
     if (g_cur[i] == g_start[i]) return 0;
-    if (k_rows[i].apply == A_FPS) return g_cur[i] >= 2 || g_start[i] >= 2;      /* 30 <-> 60 at once; 90 and 120 are read at the start */
+    if (k_rows[i].apply == A_FPS) return g_cur[i] >= 2 && g_start[i] >= 0 && g_start[i] < 2;
     return k_rows[i].apply == A_RESTART || (k_rows[i].apply == A_SCALE && g_open) || ((k_rows[i].apply == A_WINDOW || k_rows[i].apply == A_SIZE) && g_nowin);
 }
 /* a button hint on the pale band: the button that acts as Pro button b (0 = A, 1 = B) on player 1's pad, drawn as the
@@ -1013,10 +1018,11 @@ static void set_value(int i, int k) {                    /* value k of row i: wr
     g_cur[i] = k;
     switch (r->apply) {
     case A_CUT: game_cutscene_fps = atoi(r->val[k]) == 60 ? 60 : 30; break;
-    case A_FPS: game_cutscene_fps = k ? 60 : 30; break;
+    case A_FPS: game_cutscene_fps = k ? 60 : 30; display_vsync_apply(); break;
     case A_MODEL: game_model_lod = k + 1; break;
     case A_HUD: game_hud_centre = !strcmp(r->val[k], "16:9"); break;
     case A_VSYNC: display_vsync_apply(); add_work(2); break;
+    case A_LIVE: if (!strcmp(r->key, "frame_generation")) display_vsync_apply(); break;
     case A_WINDOW: case A_SIZE: if (!display_window_apply()) g_nowin = 1; break;
     case A_SCALE: if (!g_open) add_work(4); break;         /* (the panel: when it closes) */
     default: break;

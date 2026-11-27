@@ -19,10 +19,11 @@ static void pace_options(void) {
     g_hold_on = h ? atoi(h) != 0 : opt != 1 && opt != 2;               /* fifo: the swapchain holds the presents itself; off: at once, by request */
     { int latency_mode(void); if (!h && latency_mode() >= 2) g_hold_on = 0; }      /* L1: latency = lowest: the frame goes to the window as soon as it is ready */
     if (p && atof(p) > 0.02 && atof(p) < 0.98) g_lock_phase = atof(p);
-    g_pace_hz = gfx_pace_rate();
+    int hz = gfx_pace_rate();
+    __atomic_store_n(&g_pace_hz, hz, __ATOMIC_RELEASE);
     printf("display: pacing: %s %d Hz%s; a finished frame is presented %s%s%c", g_pace_want ? "locked to the display when its refresh rate is k x" : "our own clock at",
-           g_pace_hz, g_pace_want ? " within 1.1 % (vsync = display / auto), else our own clock" : " (vsync = clock)", g_hold_on ? "at the next tick (steady cadence)" : "as soon as it is ready",
-           g_pace_hz > 60 ? "; frame_rate above 60: the game is released on these ticks and its interval 0 is one tick, the guest's vsync event stays at 60 Hz" : "", 10);
+           hz, g_pace_want ? " within 1.1 % (vsync = display / auto), else our own clock" : " (vsync = clock)", g_hold_on ? "at the next tick (steady cadence)" : "as soon as it is ready",
+           hz > 60 ? "; frame_rate above 60: the game is released on these ticks and its interval 0 is one tick, the guest's vsync event stays at 60 Hz" : "", 10);
 }
 /* vsync changed in the PC menu (pcmenu.c): the pacing is chosen again (nvn_vk makes the swapchain again for the present
  * mode). A display lock is let go when it is no longer wanted; one is taken while the game runs only if none was tried yet. */
@@ -67,9 +68,19 @@ static DWORD WINAPI vsync_thread(LPVOID arg) {
         double lock_hz = 0;
         LONG drift_k = 0;                                                      /* the lock drift took away, to be taken again */
         int drift_said = 0;
+        LONG64 sig60 = -1;
+        int last_hz = 0;
         pace_options();
         display_perf_thread();
         for (;;) {
+            int cur_hz = __atomic_load_n(&g_pace_hz, __ATOMIC_ACQUIRE);
+            if (cur_hz != last_hz) {
+                last_hz = cur_hz;
+                t0.QuadPart = 0;
+                lock_tried = 0;
+                InterlockedExchange(&g_lock_k, 0);
+                sig60 = cur_hz > 60 ? n * 60 / cur_hz : n;
+            }
             if (g_pace_want && !lock_tried && g_vb_state == 2) {                  /* the refresh is measured: lock to it or not */
                 lock_tried = 1;
                 int k = pace_try_lock();
@@ -122,11 +133,11 @@ static DWORD WINAPI vsync_thread(LPVOID arg) {
                     }
                 }
             } else {
-            if (!t0.QuadPart) { QueryPerformanceCounter(&now); t0.QuadPart = now.QuadPart - n * g_freq.QuadPart / g_pace_hz; }
-            LONGLONG target = t0.QuadPart + (n + 1) * g_freq.QuadPart / g_pace_hz;       /* no accumulated rounding */
+            if (!t0.QuadPart) { QueryPerformanceCounter(&now); t0.QuadPart = now.QuadPart - n * g_freq.QuadPart / cur_hz; }
+            LONGLONG target = t0.QuadPart + (n + 1) * g_freq.QuadPart / cur_hz;       /* no accumulated rounding */
             precise_wait_until(target, timer);
             QueryPerformanceCounter(&now);
-            LONG64 passed = (now.QuadPart - t0.QuadPart) * g_pace_hz / g_freq.QuadPart;   /* >= n + 1; more when this thread was kept off the CPU */
+            LONG64 passed = (now.QuadPart - t0.QuadPart) * cur_hz / g_freq.QuadPart;   /* >= n + 1; more when this thread was kept off the CPU */
             if (passed < n + 1) passed = n + 1;
             if (passed > n + 1) InterlockedExchangeAdd64(&g_vsync_late, passed - (n + 1));
             n = passed;
@@ -161,8 +172,7 @@ static DWORD WINAPI vsync_thread(LPVOID arg) {
             }
             }
             {   /* [Recomps#1] the guest's vsync event at 60 per second whatever the tick rate (its VSync Count Thread counts them) */
-                static LONG64 sig60 = -1;
-                LONG64 c60 = g_pace_hz > 60 ? n * 60 / g_pace_hz : n;
+                LONG64 c60 = cur_hz > 60 ? n * 60 / cur_hz : n;
                 if (g_vsync_event && c60 != sig60) { os_signal_event(g_vsync_event); InterlockedIncrement64(&g_vsync_signals); }
                 sig60 = c60;
             }

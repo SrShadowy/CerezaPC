@@ -32,7 +32,7 @@ height = 1080
 ;   on:      the swapchain's own vertical sync (FIFO) next to the program's clock: two clocks, not recommended. (auto,
 ;            display and clock use FIFO too on a GPU without mailbox, e.g. AMD on Windows.)
 ;   mailbox: as clock; FIFO when the GPU has no mailbox.
-vsync = display
+vsync = on
 
 ; latency = normal | low | lowest      (track L1, input latency; Vulkan)
 ;   normal:  the game is let go at the tick. (The game's picture is shown one frame sooner than before 2026-10-14 in
@@ -110,7 +110,7 @@ pause_hint = first
 ;   mode, and frame_rate has no effect until cutscene_fps leaves it. The PC settings panel and the launcher set both
 ;   with one "Frame rate" row: 30 (the game as made), 60, 90 or 120. Some effects, input windows and countdowns may
 ;   still run faster than at 30.
-frame_rate = 60
+frame_rate = 144
 
 ; cutscene_fps = 30 | 60
 ;   30: the game's own 30 fps mode, as on the console. In this game it covers the title, menus, gameplay and cutscenes
@@ -179,9 +179,11 @@ sharpness = 40
 ;   A generated picture is shown between every two frames of the game, so the screen gets twice the game's frame rate.
 ;   The engine builds it itself, from the depth and an optical flow between the two frames. It costs GPU time, adds
 ;   about half a frame of delay, and the HUD can smear on generated pictures. Menus and loading screens are shown as
-;   they are. It needs the game at 30 fps (frame rate 30, cutscene_fps = 30) and vsync = on or display (a FIFO
-;   swapchain): the generated picture goes into the refresh between two of the game's. At 60 the runtime's 60 Hz clock
-;   has no refresh left and it waits; the info overlay says so. Applies while the game runs.
+;   they are. It needs vsync = on or display (a FIFO swapchain): the generated picture goes into the refresh between
+;   two of the game's. Game at 30 (cutscene_fps = 30): 60 on screen. Game at 60 (cutscene_fps = 60, frame_rate = 60):
+;   the clock runs at 120 from the next start, 120 on screen; smooth on a 120 Hz display or with adaptive sync (VRR),
+;   at 144 Hz without it the pictures are not shown for equal times (WT_FG_CLOCK=0 keeps the 60 Hz clock).
+;   Turning it on or off applies while the game runs; the 120 Hz clock only at the next start.
 frame_generation = on
 
 ; frame_generator = fsr | dlss      (kept for older files: the engine's own frame generation does not use it)
