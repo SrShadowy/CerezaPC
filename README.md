@@ -53,8 +53,13 @@ flowchart TD
 * **Perfil Low-VRAM (Suporte a GPUs de 2 GB como GTX 1050)**:
   * Transcodificação em tempo real de texturas compactadas **ASTC** para formatos nativos de desktop (**BC7 / BC1 / BC3**).
   * Redução da pegada de VRAM de ~2.2 GB para apenas **450 MB a 650 MB**, garantindo 60 FPS cravados sem travamentos por estouro de memória física.
-* **Pipeline State Sem Stutter & Warm-up AOT**: Cache pré-compilado de shaders SPIR-V gerado antes de entrar no jogo para eliminar completamente engasgos de compilação em tempo real.
+* **Shaders e Pipelines Sem Compilação Durante o Jogo**:
+  * Cache em disco dos shaders traduzidos para SPIR-V e uma tela de preparação no primeiro início.
+  * **Pipeline library** (`VK_EXT_graphics_pipeline_library`): as partes caras de cada pipeline são compiladas nessa tela; durante o jogo só um *fast link* (< 1 ms), e a versão otimizada entra em segundo plano.
+  * O primeiro início leva ~30 s com cache frio; os seguintes, 0,5–2 s. O que a library não cobre é compilado em segundo plano, sem travar o quadro.
+* **Ritmo de Quadros Estável no Wayland**: 30 / 60 FPS cravados também em monitores de 144 Hz (o vsync usa MAILBOX no Wayland, sem rasgar a imagem).
 * **Vigilância Contínua de Memória e Leaks**: Scripts sentinelas em `tools/qa/leak_check.sh` e `tools/qa/perf_monitor.sh` monitoram a integridade da alocação de VRAM e RAM.
+* **Rotas de QA Determinísticas**: `tools/qa/route.sh record|play <nome>` grava uma partida (controle, analógicos e câmera do mouse) sobre uma cópia do save e a repete igual, para medir travadas e comparar capturas antes e depois de cada mudança.
 * **mini-SDK Nativo (`cereza_sdk`)**: Engenharia reversa estruturada "de fora para dentro" ([docs/roadmap-cereza-sdk.md](docs/roadmap-cereza-sdk.md)) para permitir manipulação limpa de entidades, câmera e time-step dinâmico.
 * **Controle Bimanual Ergonômico**: Suporte total para a mecânica de controle independente de **Cereza** (lado esquerdo) e **Cheshire** (lado direito), tanto para Gamepads modernos quanto para Teclado e Mouse.
 
@@ -74,18 +79,27 @@ Consulte o documento completo em **[ROADMAP.md](ROADMAP.md)** para o detalhament
 | Fase | Descrição | Status |
 |:---:|---|:---:|
 | **0** | Infraestrutura, Governança e Sala Limpa | 🟢 Concluído |
-| **1** | Inspeção Estática, NSO2ELF e Mapeamento de Símbolos | 🟢 Concluído |
-| **2** | Pipeline de Elevação (AArch64 → C) | 🟡 Em andamento |
-| **3** | Runtime Horizon OS HLE (Linux First / SDL3) | ⚪ Não iniciado |
-| **4** | Camada Gráfica NVN sobre Vulkan 1.3 & Perfil Low-VRAM | ⚪ Não iniciado |
-| **5** | Entrada Bimanual (Cereza & Cheshire) | ⚪ Não iniciado |
-| **6** | Áudio, Vídeo, Pacing 60/120 FPS e Launcher | ⚪ Não iniciado |
+| **1** | Análise Estática do Dump, NSO2ELF e Mapeamento de Símbolos | 🟢 Concluído |
+| **2** | Pipeline de Tradução Estática (AArch64 → C) | 🟢 Concluído |
+| **3** | Runtime Horizon OS HLE (Linux First / POSIX / SDL3) | 🟢 Concluído |
+| **4** | Camada Gráfica NVN sobre Vulkan 1.3 & Perfil Low-VRAM | 🟢 Concluído |
+| **5** | Mini-SDK (`cereza_sdk`) & Validação Empírica | 🟢 Concluído |
+| **6** | Launcher Gráfico e Experiência do Jogador | 🟢 Concluído |
+
+O jogo roda do início ao gameplay. O que ainda falta está na seção **Pendências Conhecidas** do [ROADMAP.md](ROADMAP.md); os principais pontos são o engasgo de texturas ao entrar numa área nova, a geração de quadros no Wayland, os upscalers FSR 4 / DLSS (não testados) e testes em GPUs NVIDIA.
 
 ---
 
 ## 4. Como Executar o Launcher
 
-O projeto conta com um **Launcher gráfico moderno em Python/PyQt6** com tema escuro integrado, suporte a perfis gráficos, mapeamento de controles bimanual e atalhos para ferramentas de QA:
+O projeto conta com um **Launcher gráfico em Python/PyQt6** com tema de livro de histórias, em português e inglês:
+
+* **Jogar**: estado da instalação, conversão do dump (NSO → ELF) e o botão Iniciar.
+* **Gráficos** e **Controles**: as opções do `graphics.ini` e do `controllers.ini` (teclas, mouse na câmera, imagens dos botões).
+* **Preparativos**: MangoHud, GameMode, Gamescope, variáveis de ambiente e idioma.
+* **Crônica do Jogo** e **Diário**: o `logs/game.log` em tempo real e o registro do próprio launcher.
+* **Ferramentas**: testes do SDK, auditoria e monitor de hardware.
+* **Desenvolvimento**: lista as rotas de QA gravadas, grava uma nova com nome e repete uma existente.
 
 * **No Linux**:
   ```bash
@@ -140,6 +154,27 @@ As imagens e ilustrações utilizadas neste repositório e na documentação sã
 Ainda assim, fica registrado um agradecimento imenso à **PlatinumGames** pela criação de *Bayonetta Origins: Cereza and the Lost Demon* — uma obra única em direção de arte, narrativa e jogabilidade que inspirou este esforço de preservação digital.
 
 
+### Utilização de Inteligência Artificial
+
+A inteligência artificial foi utilizada como ferramenta de apoio durante o desenvolvimento do projeto.
+
+Parte do código de teste foi desenvolvida com auxílio de IA. Atividades de QA, análise de código e testes automatizados também contaram com o apoio de **Claude Opus, Gemini 3.8 Flash e Hydrogen**.
+
+No código principal, a IA é utilizada principalmente para:
+
+- Documentação e comentários técnicos;
+- Refatoração e reorganização de código;
+- Análise de código e apoio à engenharia reversa;
+- Revisão de implementações e identificação de possíveis problemas.
+
+As contribuições geradas por IA são revisadas e validadas durante o processo de desenvolvimento, não sendo consideradas automaticamente corretas ou livres de erros.
+
+A IA também é utilizada na criação de recursos visuais. Sempre que possível, priorizo a utilização de fanarts e outras obras existentes, respeitando seus autores e fornecendo os devidos créditos e referências.
+
 ### fan art
 * [AriaHope](https://x.com/SilentxDespair) -> arte do launcher ([SpeedPaint](https://www.youtube.com/watch?v=M-tAFjG3QS0))
 * [Gloom](https://x.com/GloomVTuber) -> [arte da tela de shaders](https://x.com/GloomVTuber/status/1767530773731475828/photo/1)
+
+
+
+
