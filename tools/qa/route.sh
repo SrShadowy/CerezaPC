@@ -11,7 +11,10 @@
 #                                                   controle (WT_PLAY); log em build/routes/<nome>/play.log
 #
 # O save real (../userdata) nunca é escrito. A repetição segue âncoras (filme de abertura, telas de
-# carregamento), então cargas mais lentas não desalinham os comandos. Exemplo:
+# carregamento), então cargas mais lentas não desalinham os comandos. Ao gravar e ao repetir, o passo de
+# cada quadro do jogo é estável (hooks_timing.c, WT_REC / WT_PLAY): picos de tempo não adiantam o jogo, e
+# o mesmo comando cai no mesmo quadro em toda repetição. Rotas gravadas antes disso (passo pelo relógio)
+# podem ter toques no limite de um menu que precisam ser atrasados alguns polls. Exemplo:
 #   tools/qa/route.sh play ponte CEREZA_EXIT_FRAME=3000 CEREZA_SHOT_EVERY=300
 # Linux First: bash + systemd-run (limite de memória de 8 GB para o jogo).
 # ==============================================================================
