@@ -138,7 +138,7 @@ int cvk_draw(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const Cv
         return 0;
     }
     CvkProgram *const prog[6] = {vp, fp};
-    VkDescriptorSet sets[2];
+    VkDescriptorSet sets[CVK_SETS];
     if (!cvk_bind_sets(pp->lay, s, prog, sh, &b, sets)) return 0;
     for (uint32_t i = 0; i < nbind; i++) {
         uint32_t st = bind[i].binding;
@@ -157,7 +157,7 @@ int cvk_draw(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const Cv
         vkCmdBindVertexBuffers(cmd, st, 1, &sp.buf, &sp.off);
     }
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pp->pipe);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pp->lay->layout, 0, 2, sets, 0, NULL);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pp->lay->layout, 0, (uint32_t)pp->lay->nsets, sets, 0, NULL);
     float sx, sy;
     cvk_pass_scale(pass, &sx, &sy);
     /* the translator's MXPC block: alpha test, point size, then game pixels per image pixel (gl_FragCoord, screen_scale) */

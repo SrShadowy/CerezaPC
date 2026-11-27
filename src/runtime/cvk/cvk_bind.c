@@ -24,21 +24,21 @@ static VkDescriptorPool pool_make(void) {
     VkDescriptorPoolSize sz[3] = {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, CVK_DESC_SETS * 12},
                                   {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, CVK_DESC_SETS * 12},
                                   {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, CVK_DESC_SETS}};
-    VkDescriptorPoolCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = CVK_DESC_SETS,
+    VkDescriptorPoolCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = CVK_DESC_SETS * 2,
                                      .poolSizeCount = 3, .pPoolSizes = sz};
     VkDescriptorPool p = VK_NULL_HANDLE;
     vkCreateDescriptorPool(g_cvk.dev, &ci, NULL, &p);
     return p;
 }
 
-static int sets_alloc(const CvkLayout *l, VkDescriptorSet out[2]) {
+static int sets_alloc(const CvkLayout *l, VkDescriptorSet out[CVK_SETS]) {
     for (;;) {
         if (g_curpool == g_npool) {
             if (g_npool == 64 || !(g_pool[g_npool] = pool_make())) return 0;
             g_npool++;
         }
         VkDescriptorSetAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-                                          .descriptorPool = g_pool[g_curpool], .descriptorSetCount = 2, .pSetLayouts = l->set};
+                                          .descriptorPool = g_pool[g_curpool], .descriptorSetCount = (uint32_t)l->nsets, .pSetLayouts = l->set};
         if (vkAllocateDescriptorSets(g_cvk.dev, &ai, out) == VK_SUCCESS) return 1;
         g_curpool++;
     }
@@ -114,25 +114,31 @@ static void need_layout(VkCommandBuffer cmd, CvkPass *pass, CvkTex *t, VkImageLa
     cvk_tex_layout(cmd, t, layout);
 }
 
+/* the texture and image sets: 1 and 3 (cvk_sh.h CVK_SET_OF) */
 void cvk_bind_prepare(VkCommandBuffer cmd, CvkPass *pass, const CvkLayout *l, CvkBound *b) {
-    for (int i = 0; i < l->nb[1]; i++) {
-        const CvkBinding *x = &l->b[1][i];
-        CvkTexBind *tb = x->kind == CVK_B_TEX ? &b->tex[x->stage][x->index] : &b->img[x->stage][x->index];
-        if (!tb->t) continue;
-        if (cvk_pass_uses(pass, tb->t)) {
-            tb->t = NULL;
-            g_feedback++;
-            continue;
+    for (int set = 1; set < l->nsets; set += 2) {
+        for (int i = 0; i < l->nb[set]; i++) {
+            const CvkBinding *x = &l->b[set][i];
+            CvkTexBind *tb = x->kind == CVK_B_TEX ? &b->tex[x->stage][x->index] : &b->img[x->stage][x->index];
+            if (!tb->t) continue;
+            if (cvk_pass_uses(pass, tb->t)) {
+                tb->t = NULL;
+                g_feedback++;
+                continue;
+            }
+            VkImageLayout want = x->kind == CVK_B_TEX ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
+            need_layout(cmd, pass, tb->t, want);
         }
-        need_layout(cmd, pass, tb->t, x->kind == CVK_B_TEX ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL);
     }
 }
 
 void cvk_bind_done(const CvkLayout *l, const CvkShader *const sh[6], CvkBound *b) {
-    for (int i = 0; i < l->nb[1]; i++) {
-        const CvkBinding *x = &l->b[1][i];
-        if (x->kind != CVK_B_IMAGE || !(sh[x->stage]->meta.images_written >> x->index & 1)) continue;
-        if (b->img[x->stage][x->index].t) cvk_tex_drawn(b->img[x->stage][x->index].t);
+    for (int set = 1; set < l->nsets; set += 2) {
+        for (int i = 0; i < l->nb[set]; i++) {
+            const CvkBinding *x = &l->b[set][i];
+            if (x->kind != CVK_B_IMAGE || !(sh[x->stage]->meta.images_written >> x->index & 1)) continue;
+            if (b->img[x->stage][x->index].t) cvk_tex_drawn(b->img[x->stage][x->index].t);
+        }
     }
 }
 
@@ -186,34 +192,38 @@ static VkDescriptorImageInfo image_info(const CvkBinding *x, const CvkShader *sh
     return (VkDescriptorImageInfo){smp, v, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 }
 
+/* sets of kind 0 (even) hold buffers, kind 1 (odd) textures and images (cvk_sh.h CVK_SET_OF) */
 int cvk_bind_sets(const CvkLayout *l, const CvkDrawState *s, CvkProgram *const prog[6], const CvkShader *const sh[6],
-                  CvkBound *b, VkDescriptorSet sets[2]) {
+                  CvkBound *b, VkDescriptorSet sets[CVK_SETS]) {
     if (!sets_alloc(l, sets)) return 0;
-    VkWriteDescriptorSet w[128];
-    VkDescriptorBufferInfo bi[64];
-    VkDescriptorImageInfo ii[64];
+    VkWriteDescriptorSet w[CVK_SETS * 64];
+    VkDescriptorBufferInfo bi[CVK_SETS * 64];
+    VkDescriptorImageInfo ii[CVK_SETS * 64];
     uint32_t n = 0;
-    for (int i = 0; i < l->nb[0]; i++) {
-        const CvkBinding *x = &l->b[0][i];
-        CvkSpan sp;
-        if (!buffer_of(s, prog[x->stage], sh[x->stage], x, &sp)) {
-            cvk_buf_dummy(&sp);
-            g_no_buffer++;
+    for (int set = 0; set < l->nsets; set++) {
+        for (int i = 0; i < l->nb[set]; i++) {
+            const CvkBinding *x = &l->b[set][i];
+            VkWriteDescriptorSet *wr = &w[n];
+            *wr = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sets[set],
+                                         .dstBinding = x->binding, .descriptorCount = 1};
+            if (!(set & 1)) {
+                CvkSpan sp;
+                if (!buffer_of(s, prog[x->stage], sh[x->stage], x, &sp)) {
+                    cvk_buf_dummy(&sp);
+                    g_no_buffer++;
+                }
+                bi[n] = (VkDescriptorBufferInfo){sp.buf, sp.off, sp.size ? sp.size : 256};
+                wr->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+                wr->pBufferInfo = &bi[n];
+            } else {
+                ii[n] = image_info(x, sh[x->stage], b);
+                if (!ii[n].imageView) continue;
+                wr->descriptorType = x->kind == CVK_B_IMAGE ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                                            : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                wr->pImageInfo = &ii[n];
+            }
+            n++;
         }
-        bi[i] = (VkDescriptorBufferInfo){sp.buf, sp.off, sp.size ? sp.size : 256};
-        w[n++] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sets[0],
-                                        .dstBinding = x->binding, .descriptorCount = 1,
-                                        .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi[i]};
-    }
-    for (int i = 0; i < l->nb[1]; i++) {
-        const CvkBinding *x = &l->b[1][i];
-        ii[i] = image_info(x, sh[x->stage], b);
-        if (!ii[i].imageView) continue;
-        w[n++] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sets[1],
-                                        .dstBinding = x->binding, .descriptorCount = 1,
-                                        .descriptorType = x->kind == CVK_B_IMAGE ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
-                                                                                 : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                                        .pImageInfo = &ii[i]};
     }
     vkUpdateDescriptorSets(g_cvk.dev, n, w, 0, NULL);
     return 1;

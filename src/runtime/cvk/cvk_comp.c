@@ -36,10 +36,10 @@ int cvk_dispatch(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, cons
     CvkProgram *const prog[6] = {NULL, NULL, NULL, NULL, NULL, p};
     cvk_pass_end(cmd, pass);
     cvk_bind_prepare(cmd, pass, pp->lay, &b);
-    VkDescriptorSet sets[2];
+    VkDescriptorSet sets[CVK_SETS];
     if (!cvk_bind_sets(pp->lay, s, prog, sh, &b, sets)) return 0;
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pp->pipe);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pp->lay->layout, 0, 2, sets, 0, NULL);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pp->lay->layout, 0, (uint32_t)pp->lay->nsets, sets, 0, NULL);
     vkCmdDispatch(cmd, groups[0], groups[1], groups[2]);
     VkMemoryBarrier mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
                           .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};

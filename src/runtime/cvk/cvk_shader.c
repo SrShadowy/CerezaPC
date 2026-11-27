@@ -243,6 +243,18 @@ static int translate(CvkShader *sh, const MxIn *in, uint32_t **words, uint32_t *
     return *words != NULL;
 }
 
+/* the fragment stage's sets 0 and 1 become 2 and 3 (cvk_sh.h): every OpDecorate <id> DescriptorSet <n> gets n + 2.
+ * Done on the words given to the driver, so the disk cache keeps the translator's words. */
+static void fragment_sets(uint32_t *words, uint32_t nwords) {
+    enum { OP_DECORATE = 71, DECORATION_DESCRIPTOR_SET = 34, SPIRV_HEADER = 5 };
+    for (uint32_t i = SPIRV_HEADER; i < nwords;) {
+        uint32_t op = words[i] & 0xffffu, len = words[i] >> 16;
+        if (len == 0 || i + len > nwords) return;            /* not well formed: leave the rest as it is */
+        if (op == OP_DECORATE && len >= 4 && words[i + 2] == DECORATION_DESCRIPTOR_SET) words[i + 3] += 2;
+        i += len;
+    }
+}
+
 void cvk_shader_build(CvkShader *sh, const MxIn *in) {
     uint32_t *words = NULL, nwords = 0;
     int from_cache = cache_load(sh, &words, &nwords);
@@ -256,6 +268,7 @@ void cvk_shader_build(CvkShader *sh, const MxIn *in) {
         finish(sh, CVK_SH_FAILED);
         return;
     }
+    if (sh->stage == MX_FRAGMENT) fragment_sets(words, nwords);
     VkShaderModuleCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = (size_t)nwords * 4,
                                    .pCode = words};
     VkResult r = vkCreateShaderModule(g_cvk.dev, &ci, NULL, &sh->module);

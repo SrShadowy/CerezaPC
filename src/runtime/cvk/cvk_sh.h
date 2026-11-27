@@ -6,6 +6,8 @@
  * module so a pipeline layout can hold all of them:
  *   set 0: constant buffer n at 40*s + n (n < 18), storage buffer k at 40*s + 20 + k (k < 16)
  *   set 1: texture unit u at 40*s + u (a second sampler type on the unit: 40*s + 240 + u), image k at 40*s + 32 + k
+ * The fragment stage's module is moved to sets 2 and 3 as it is made (its SPIR-V decorations), so each graphics stage
+ * has sets of its own (a pipeline library of one stage needs no other stage's sets): CVK_SET_OF(kind, stage).
  */
 #ifndef CEREZA_CVK_SH_H
 #define CEREZA_CVK_SH_H
@@ -16,6 +18,8 @@
 #define CVK_SH_STRIDE 40u
 #define CVK_SH_SSBO 20u
 #define CVK_SH_IMAGE 32u
+#define CVK_SETS 4                                               /* graphics: vertex 0, 1; fragment 2, 3 (compute: 0, 1) */
+#define CVK_SET_OF(kind, stage) ((kind) + ((stage) == MX_FRAGMENT ? 2 : 0))    /* kind 0 buffers, 1 textures and images */
 
 enum { CVK_SH_BUILDING = 0, CVK_SH_READY = 1, CVK_SH_FAILED = -1 };
 
@@ -37,6 +41,14 @@ void cvk_shader_wait(CvkShader *sh);                             /* until it is 
 CvkShader *cvk_shader_variant(const CvkProgram *p, int s, uint32_t int_attrs, uint32_t sint_attrs, uint32_t int_tex,
                               uint32_t sint_tex, uint32_t force_out);
 void cvk_shader_report(FILE *out);
+
+/* cvk_pipeq.c: pipeline workers and the run's pipeline cache; state words: 0 making, 1 made, -1 failed */
+VkPipelineCache cvk_pipeq_cache(void);
+int cvk_pipeq_run(void (*fn)(void *), void *arg);                /* 0: not queued, the caller makes it itself */
+void cvk_pipeq_done(volatile int *state, int value);
+int cvk_pipeq_wait(volatile int *state, double ms);              /* ms < 0: no limit; returns *state */
+void cvk_pipeq_report(FILE *out);
+void cvk_pipe_prewarm_compute(const CvkShader *cs);              /* cvk_pipe.c: a shader worker, as the stage is made */
 
 /* cvk_shq.c: nvnProgramSetShaders queues the program's stages to worker threads */
 void cvk_shq_submit(CvkProgram *p);

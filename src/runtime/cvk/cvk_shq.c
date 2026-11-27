@@ -68,6 +68,7 @@ static void run_job(Job *j) {
         if (!j->has[s]) continue;
         uint32_t frag_in = made[MX_FRAGMENT] && made[MX_FRAGMENT]->state == CVK_SH_READY ? made[MX_FRAGMENT]->meta.in_attr : 0;
         made[s] = make_stage(j, s, frag_in);
+        if (s == MX_COMPUTE) cvk_pipe_prewarm_compute(made[s]);   /* its pipeline needs no draw state: start it now */
         __atomic_fetch_add(&g_stages_done, 1, __ATOMIC_RELAXED);
     }
     pthread_mutex_lock(&g_q_lock);

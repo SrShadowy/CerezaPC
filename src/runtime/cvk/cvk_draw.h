@@ -61,9 +61,9 @@ typedef struct { uint16_t binding; uint8_t stage, kind, index, smp; } CvkBinding
 typedef struct CvkLayout {
     const CvkShader *vs, *fs;
     VkPipelineLayout layout;
-    VkDescriptorSetLayout set[2];
-    int nb[2];
-    CvkBinding b[2][64];
+    VkDescriptorSetLayout set[CVK_SETS];
+    int nsets, nb[CVK_SETS];                /* nsets: CVK_SETS for a graphics pair, 2 for a compute module */
+    CvkBinding b[CVK_SETS][64];
     struct CvkLayout *next;
 } CvkLayout;
 typedef struct CvkPipe { VkPipeline pipe; const CvkLayout *lay; } CvkPipe;
@@ -87,7 +87,7 @@ typedef struct { CvkTexBind tex[6][32], img[6][8]; } CvkBound;
 void cvk_bind_resolve(const CvkDrawState *s, int stage, CvkBound *b, uint32_t *int_tex, uint32_t *sint_tex);
 void cvk_bind_prepare(VkCommandBuffer cmd, CvkPass *pass, const CvkLayout *l, CvkBound *b);
 int cvk_bind_sets(const CvkLayout *l, const CvkDrawState *s, CvkProgram *const prog[6], const CvkShader *const sh[6],
-                  CvkBound *b, VkDescriptorSet sets[2]);
+                  CvkBound *b, VkDescriptorSet sets[CVK_SETS]);
 void cvk_bind_done(const CvkLayout *l, const CvkShader *const sh[6], CvkBound *b);
 void cvk_bind_reset(void);
 void cvk_bind_report(FILE *out);
