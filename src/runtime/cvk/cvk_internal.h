@@ -85,6 +85,7 @@ int cvk_device_init(SDL_Window *window);
 uint32_t cvk_memory_type(uint32_t bits, VkMemoryPropertyFlags want);
 int cvk_swap_init(void);
 void cvk_swap_present(CvkTex *t);
+void cvk_swap_flush(void);
 int cvk_diag_read_window(CvkTex *t, uint8_t **bgra, int *w, int *h);   /* cvk_diag.c: the window texture as BGRA pixels, malloc'd (the caller frees); 1 = read */
 /* cvk_stats.c: the info overlay (graphics.ini info_overlay): the present counts the game's frames and the pictures shown; the box's pixels
  * (BGRA) and where they go, 0 when the overlay is off. */

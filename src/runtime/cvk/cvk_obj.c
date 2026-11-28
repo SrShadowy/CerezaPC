@@ -88,6 +88,7 @@ static void queue_submit(Ctx *c) {                       /* (queue, count, const
 
 static void queue_finish(Ctx *c) {
     (void)c;
+    cvk_swap_flush();
     pthread_mutex_lock(&g_cvk.lock);
     vkQueueWaitIdle(g_cvk.queue);
     pthread_mutex_unlock(&g_cvk.lock);
@@ -98,11 +99,13 @@ static void queue_present(Ctx *c) {                      /* (queue, window, text
     int i = (int)A2;
     display_present_plan(1);
     if (w && i >= 0 && i < w->count && w->tex[i]) {
+        cvk_swap_flush();
         pthread_mutex_lock(&g_cvk.lock);
         cvk_swap_present(w->tex[i]);
         cvk_diag_present(w->tex[i]);
         cvk_stall_frame();
         pthread_mutex_unlock(&g_cvk.lock);
+        if (w->count <= 1) cvk_swap_flush();
     }
     display_pace();
     display_present_done(0);

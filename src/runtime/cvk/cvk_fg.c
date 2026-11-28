@@ -363,9 +363,9 @@ int cvk_fg_step(CvkTex *curr, CvkTex **out_interp) {
 
     uint32_t w = (uint32_t)curr->iw, h = (uint32_t)curr->ih;
     uint32_t cw = (w + 3u) / 4u, ch = (h + 3u) / 4u;
-    if (!w || !h || !ensure_targets(w, h)) return 0;
-
+    if (!w || !h) return 0;
     vkWaitForFences(g_cvk.dev, 1, &g.fence, VK_TRUE, UINT64_MAX);
+    if (!ensure_targets(w, h)) return 0;
     vkResetFences(g_cvk.dev, 1, &g.fence);
     vkResetCommandBuffer(g.cmd, 0);
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -454,8 +454,12 @@ int cvk_fg_step(CvkTex *curr, CvkTex **out_interp) {
     copy_tex_to_img(g.cmd, curr, &g.prev);
     vkEndCommandBuffer(g.cmd);
     VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &g.cmd};
-    if (vkQueueSubmit(g_cvk.queue, 1, &si, g.fence) == VK_SUCCESS) {
-        vkWaitForFences(g_cvk.dev, 1, &g.fence, VK_TRUE, UINT64_MAX);
+    if (vkQueueSubmit(g_cvk.queue, 1, &si, g.fence) != VK_SUCCESS) {
+        vkQueueWaitIdle(g_cvk.queue);
+        vkDestroyFence(g_cvk.dev, g.fence, NULL);
+        VkFenceCreateInfo fi = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
+        vkCreateFence(g_cvk.dev, &fi, NULL, &g.fence);
+        ready_out = 0;
     }
 
     g.has_prev = 1;

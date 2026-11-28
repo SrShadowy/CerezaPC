@@ -264,40 +264,111 @@ int cvk_swap_fg_state(void) {
     return CVK_FGS_ON;
 }
 
-static void fg_pace_gap(double last_t_ms) {
-    const GfxOptions *o = gfx_options();
-    int base_hz = o->cutscene_fps == 60 ? (o->frame_rate > 60 ? o->frame_rate : 60) : 30;
-    double period = 1000.0 / (double)base_hz;
-    double now = cvk_now_ms();
-    double wait_ms = last_t_ms > 0.0 ? (last_t_ms + period - 1.2 - now) : (0.5 * period);
-    if (wait_ms > 0.5 * period) wait_ms = 0.5 * period;
-    if (wait_ms >= 0.5) {
-        struct timespec ts = {0, (long)(wait_ms * 1e6)};
-        nanosleep(&ts, NULL);
+static pthread_mutex_t g_fg_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_fg_cv, g_fg_done_cv = PTHREAD_COND_INITIALIZER;
+static pthread_once_t g_fg_once = PTHREAD_ONCE_INIT;
+static CvkTex *g_fg_tex;
+static uint64_t g_fg_target_ns;
+static int g_fg_pending, g_fg_flush_req;
+
+static void *fg_present_worker(void *arg) {
+    (void)arg;
+    for (;;) {
+        pthread_mutex_lock(&g_fg_lock);
+        while (!g_fg_pending) pthread_cond_wait(&g_fg_cv, &g_fg_lock);
+        while (g_fg_pending && !g_fg_flush_req) {
+            struct timespec ts;
+            clock_gettime(CLOCK_MONOTONIC, &ts);
+            uint64_t now_ns = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+            if (now_ns >= g_fg_target_ns) break;
+            ts.tv_sec = (time_t)(g_fg_target_ns / 1000000000ull);
+            ts.tv_nsec = (long)(g_fg_target_ns % 1000000000ull);
+            pthread_cond_timedwait(&g_fg_cv, &g_fg_lock, &ts);
+        }
+        CvkTex *tex = g_fg_tex;
+        pthread_mutex_unlock(&g_fg_lock);
+
+        if (tex) {
+            pthread_mutex_lock(&g_cvk.lock);
+            if (g_cvk.swapchain) present_image(tex);
+            pthread_mutex_unlock(&g_cvk.lock);
+        }
+
+        pthread_mutex_lock(&g_fg_lock);
+        g_fg_tex = NULL;
+        g_fg_pending = 0;
+        pthread_cond_broadcast(&g_fg_done_cv);
+        pthread_mutex_unlock(&g_fg_lock);
     }
+    return NULL;
+}
+
+static void fg_worker_init(void) {
+    pthread_condattr_t attr;
+    pthread_condattr_init(&attr);
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    pthread_cond_init(&g_fg_cv, &attr);
+    pthread_condattr_destroy(&attr);
+    pthread_t th;
+    if (pthread_create(&th, NULL, fg_present_worker, NULL) == 0) pthread_detach(th);
+}
+
+void cvk_swap_flush(void) {
+    pthread_mutex_lock(&g_fg_lock);
+    if (g_fg_pending) {
+        g_fg_flush_req = 1;
+        pthread_cond_signal(&g_fg_cv);
+        while (g_fg_pending) pthread_cond_wait(&g_fg_done_cv, &g_fg_lock);
+        g_fg_flush_req = 0;
+    }
+    pthread_mutex_unlock(&g_fg_lock);
+}
+
+/* the real frame half the game's measured frame interval after the generated one (cvk_fg.c keeps its average): the
+ * period of frame_rate was wrong whenever the game runs slower than it (11 ms frames at 120: the real picture went out
+ * 0.08 ms after the generated one, and MAILBOX threw the generated one away every time) */
+static uint64_t fg_target_time_ns(double *out_wait_ms) {
+    double wait_ms = cvk_fg_half_wait_ms();
+    *out_wait_ms = wait_ms;
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t ns = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+    return ns + (uint64_t)(wait_ms * 1e6);
 }
 
 /* Called with g_cvk.lock held (cvk_obj.c queue_present). */
 void cvk_swap_present(CvkTex *t) {
     if (!t || !cvk_tex_image(t)) return;
-    static double last_t_ms;
     g_last_tex = t;
     cvk_stats_game_frame();
     CvkTex *mid = NULL;
     if (fg_wanted() && cvk_fg_step(t, &mid)) {
+        double wait_ms = 0.0;
+        uint64_t target_ns = fg_target_time_ns(&wait_ms);      /* from now: presenting it can wait a few ms */
         cvk_diag_generated(1);
         present_image(mid);
         cvk_diag_generated(0);
-        if (!is_fifo_mode()) fg_pace_gap(last_t_ms);
+        if (!is_fifo_mode()) {
+            if (wait_ms >= 0.5) {
+                pthread_once(&g_fg_once, fg_worker_init);
+                pthread_mutex_lock(&g_fg_lock);
+                g_fg_tex = t;
+                g_fg_target_ns = target_ns;
+                g_fg_pending = 1;
+                pthread_cond_signal(&g_fg_cv);
+                pthread_mutex_unlock(&g_fg_lock);
+                return;
+            }
+        }
     }
     present_image(t);
-    last_t_ms = cvk_now_ms();
 }
 
 /* The PC menu is open and the game is held, so nothing of the game presents: pcmenu's menu thread asks for the panel
  * alone, about 60 times a second (nvn_front_post_pcmenu). 1 = presented. */
 int cvk_swap_present_menu(void) {
     int work = pcmenu_take_work();                  /* first: it frees the menu thread's job slot, or it never posts again */
+    cvk_swap_flush();
     pthread_mutex_lock(&g_cvk.lock);
     if ((work & 2) && g_cvk.swapchain) create_swapchain();     /* vsync changed in the menu: the new present mode */
     if (pcmenu_wants_backdrop()) {                  /* the menu just opened: the game's last picture, for its left side */
