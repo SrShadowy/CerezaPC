@@ -31,10 +31,18 @@ static CvkLayout *g_layouts[CVK_PIPE_BUCKETS];
 static pthread_mutex_t g_lay_lock = PTHREAD_MUTEX_INITIALIZER;   /* layouts: the submitting thread and the workers */
 static long g_npipes, g_nlayouts, g_failed_layout, g_divisor, g_async_skips;
 
-static uint64_t fnv(const void *p, size_t n) {
+/* the key's hash, 8 bytes a step (the key is ~650 bytes, hashed at every draw: byte by byte it cost ~0.6 us a draw) */
+static uint64_t key_hash(const void *p, size_t n) {
     const uint8_t *b = p;
-    uint64_t h = 0xcbf29ce484222325ull;
-    for (size_t i = 0; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull;
+    uint64_t h = 0x9e3779b97f4a7c15ull;
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t w;
+        memcpy(&w, b + i, 8);
+        h = (h ^ w) * 0xff51afd7ed558ccdull;
+        h ^= h >> 32;
+    }
+    for (; i < n; i++) h = (h ^ b[i]) * 0x100000001b3ull;
     return h;
 }
 
@@ -272,9 +280,14 @@ const CvkPipe *cvk_pipe_get(const CvkPipeIn *in, const CvkDrawState *s) {
     make_key(&k, in, s, lay);
     if (in->depth != VK_FORMAT_UNDEFINED && (cvk_aspect(in->depth) & VK_IMAGE_ASPECT_STENCIL_BIT)) k.stencil = in->depth;
     if (in->depth != VK_FORMAT_UNDEFINED && !(cvk_aspect(in->depth) & VK_IMAGE_ASPECT_DEPTH_BIT)) k.depth = VK_FORMAT_UNDEFINED;
-    PipeEntry **bucket = &g_pipes[fnv(&k, sizeof k) % CVK_PIPE_BUCKETS];
+    static PipeEntry *last;                      /* the draws in a row often keep one state: one compare, no hash */
+    if (last && memcmp(&last->key, &k, sizeof k) == 0) return ready_or_skip(last);
+    PipeEntry **bucket = &g_pipes[key_hash(&k, sizeof k) % CVK_PIPE_BUCKETS];
     for (PipeEntry *e = *bucket; e; e = e->next) {
-        if (memcmp(&e->key, &k, sizeof k) == 0) return ready_or_skip(e);
+        if (memcmp(&e->key, &k, sizeof k) == 0) {
+            last = e;
+            return ready_or_skip(e);
+        }
     }
     PipeEntry *e = calloc(1, sizeof *e);
     if (!e) return NULL;

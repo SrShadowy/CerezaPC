@@ -16,13 +16,23 @@
 #define CVK_DESC_SETS 2048
 
 typedef struct {
+    const CvkTexPool *tpool;
+    uint32_t mask, gen;
+    uint64_t handles[32];
+    CvkSpan span;
+} C2Cache;
+
+typedef struct {
     VkDescriptorPool pool[64];
     int npool, curpool;
+    uint32_t c2_gen;
+    C2Cache c2[6];
 } BindSlot;
 
 static BindSlot g_slot[CVK_EXEC_SLOTS];
 static int g_bslot;
 static long g_dummy_tex, g_dummy_img, g_feedback, g_no_buffer;
+static long g_c2_hits, g_c2_miss;
 
 /* ---- descriptor pools: reset after the submit's wait */
 static VkDescriptorPool pool_make(void) {
@@ -36,15 +46,15 @@ static VkDescriptorPool pool_make(void) {
     return p;
 }
 
-static int sets_alloc(const CvkLayout *l, VkDescriptorSet out[CVK_SETS]) {
-    BindSlot *bs = &g_slot[g_bslot];
+static int sets_alloc_n(BindSlot *bs, uint32_t count, const VkDescriptorSetLayout *dsls, VkDescriptorSet *out) {
     for (;;) {
         if (bs->curpool == bs->npool) {
             if (bs->npool == 64 || !(bs->pool[bs->npool] = pool_make())) return 0;
             bs->npool++;
         }
         VkDescriptorSetAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-                                          .descriptorPool = bs->pool[bs->curpool], .descriptorSetCount = (uint32_t)l->nsets, .pSetLayouts = l->set};
+                                          .descriptorPool = bs->pool[bs->curpool], .descriptorSetCount = count,
+                                          .pSetLayouts = dsls};
         if (vkAllocateDescriptorSets(g_cvk.dev, &ai, out) == VK_SUCCESS) return 1;
         bs->curpool++;
     }
@@ -52,6 +62,7 @@ static int sets_alloc(const CvkLayout *l, VkDescriptorSet out[CVK_SETS]) {
 
 void cvk_bind_slot(int slot) {
     g_bslot = slot >= 0 && slot < CVK_EXEC_SLOTS ? slot : 0;
+    if (!g_slot[g_bslot].c2_gen) g_slot[g_bslot].c2_gen = 1;
 }
 
 void cvk_bind_reset_slot(int slot) {
@@ -59,6 +70,9 @@ void cvk_bind_reset_slot(int slot) {
     BindSlot *bs = &g_slot[slot];
     for (int i = 0; i < bs->npool; i++) vkResetDescriptorPool(g_cvk.dev, bs->pool[i], 0);
     bs->curpool = 0;
+    bs->c2_gen++;
+    if (!bs->c2_gen) bs->c2_gen = 1;
+    cvk_setcache_reset(slot);
 }
 
 void cvk_bind_reset(void) {
@@ -130,11 +144,14 @@ static VkImageView tex_view(CvkTexBind *b, const char *type) {
     return cvk_tex_view(b->t, &v);
 }
 
-/* uploads and layout changes, which cannot run inside a pass: the pass is ended first when one is needed */
-static void need_layout(VkCommandBuffer cmd, CvkPass *pass, CvkTex *t, VkImageLayout layout) {
+/* uploads and layout changes, which cannot run inside a pass: only sync texels when watch/filled is stale */
+static inline void need_layout(VkCommandBuffer cmd, CvkPass *pass, CvkTex *t, VkImageLayout layout) {
     uint32_t gen = cvk_buf_submit_gen();
-    if (t->layout == layout && t->filled && (t->watch_gen == gen || !cvk_watch_written(t->addr, t->size, t->seen))) {
+    if (t->filled && (t->watch_gen == gen || !cvk_watch_written(t->addr, t->size, t->seen))) {
         t->watch_gen = gen;
+        if (t->layout == layout) return;
+        cvk_pass_end(cmd, pass);
+        cvk_tex_layout(cmd, t, layout);
         return;
     }
     cvk_pass_end(cmd, pass);
@@ -170,23 +187,47 @@ void cvk_bind_done(const CvkLayout *l, const CvkShader *const sh[6], CvkBound *b
     }
 }
 
-static void c2_table(const CvkDrawState *s, int st, uint32_t tex_mask, uint32_t *w) {
+static inline int c2_table_cached(BindSlot *bs, const CvkDrawState *s, int st, uint32_t tex_mask, CvkSpan *out) {
+    C2Cache *c2 = &bs->c2[st];
+    uint32_t gen = bs->c2_gen;
+    if (c2->gen == gen && c2->tpool == s->tpool && c2->mask == tex_mask) {
+        int same = 1;
+        for (uint32_t m = tex_mask; m; m &= m - 1) {
+            int u = __builtin_ctz(m);
+            if (c2->handles[u] != s->tex[st][u]) { same = 0; break; }
+        }
+        if (same) {
+            *out = c2->span;
+            g_c2_hits++;
+            return 1;
+        }
+    }
+    uint32_t *w = cvk_buf_alloc(224 * 4, out);
+    if (!w) return 0;
     memset(w, 0, 224 * 4);
     for (uint32_t m = tex_mask; m; m &= m - 1) {
         int u = __builtin_ctz(m);
-        CvkTexBind b;
-        if (!resolve(s, s->tex[st][u], &b)) continue;
-        int l0 = b.has_v && (b.v.set & 1) && b.v.lvl0 > 0 && b.v.lvl0 < b.t->levels ? b.v.lvl0 : 0;   /* the view's base */
-        int nl = b.has_v && (b.v.set & 1) && b.v.nlvl > 0 ? b.v.nlvl : b.t->levels - l0;
+        c2->handles[u] = s->tex[st][u];
+        CvkTexBind tb;
+        if (!resolve(s, s->tex[st][u], &tb)) continue;
+        int l0 = tb.has_v && (tb.v.set & 1) && tb.v.lvl0 > 0 && tb.v.lvl0 < tb.t->levels ? tb.v.lvl0 : 0;
+        int nl = tb.has_v && (tb.v.set & 1) && tb.v.nlvl > 0 ? tb.v.nlvl : tb.t->levels - l0;
         w[8 + 2 * u] = (uint32_t)s->tex[st][u];
-        w[96 + 4 * u] = (uint32_t)(b.t->width >> l0 ? b.t->width >> l0 : 1);
-        w[97 + 4 * u] = (uint32_t)(b.t->height >> l0 ? b.t->height >> l0 : 1);
-        w[98 + 4 * u] = (uint32_t)(b.t->target == 2 ? b.t->depth : b.t->L.layers);
-        w[99 + 4 * u] = (uint32_t)nl | (b.t->target == 2 ? 1u << 16 : 0u);
+        w[96 + 4 * u] = (uint32_t)(tb.t->width >> l0 ? tb.t->width >> l0 : 1);
+        w[97 + 4 * u] = (uint32_t)(tb.t->height >> l0 ? tb.t->height >> l0 : 1);
+        w[98 + 4 * u] = (uint32_t)(tb.t->target == 2 ? tb.t->depth : tb.t->L.layers);
+        w[99 + 4 * u] = (uint32_t)nl | (tb.t->target == 2 ? 1u << 16 : 0u);
     }
+    c2->tpool = s->tpool;
+    c2->mask = tex_mask;
+    c2->gen = gen;
+    c2->span = *out;
+    g_c2_miss++;
+    return 1;
 }
 
-static int buffer_of(const CvkDrawState *s, const CvkProgram *p, const CvkShader *sh, const CvkBinding *x, CvkSpan *out) {
+static inline int buffer_of(BindSlot *bs, const CvkDrawState *s, const CvkProgram *p, const CvkShader *sh,
+                            const CvkBinding *x, CvkSpan *out) {
     int st = x->stage;
     if (x->kind == CVK_B_SSBO) {
         const CvkRange *r = &s->ssbo[st][x->index];
@@ -194,11 +235,7 @@ static int buffer_of(const CvkDrawState *s, const CvkProgram *p, const CvkShader
     }
     if (x->index == 0) return cvk_buf_dummy(out);
     if (x->index == 1) return p && p->st[st].cdata && cvk_buf_copy(p->st[st].cdata, p->st[st].cdata_size, out);
-    if (x->index == 2) {
-        uint32_t *w = cvk_buf_alloc(224 * 4, out);
-        if (w) c2_table(s, st, sh ? sh->meta.tex_units : 0xffffffffu, w);
-        return w != NULL;
-    }
+    if (x->index == 2) return c2_table_cached(bs, s, st, sh ? sh->meta.tex_units : 0xffffffffu, out);
     if (x->index >= 3 && x->index < 17) return cvk_buf_copy(s->ubo[st][x->index - 3].addr, s->ubo[st][x->index - 3].size, out);
     return 0;
 }
@@ -224,20 +261,27 @@ static VkDescriptorImageInfo image_info(const CvkBinding *x, const CvkShader *sh
 /* sets of kind 0 (even) hold buffers, kind 1 (odd) textures and images (cvk_sh.h CVK_SET_OF) */
 int cvk_bind_sets(const CvkLayout *l, const CvkDrawState *s, CvkProgram *const prog[6], const CvkShader *const sh[6],
                   CvkBound *b, VkDescriptorSet sets[CVK_SETS]) {
-    if (!sets_alloc(l, sets)) return 0;
+    BindSlot *bs = &g_slot[g_bslot];
+    if (!bs->c2_gen) bs->c2_gen = 1;
     VkWriteDescriptorSet w[CVK_SETS * 64];
     VkDescriptorBufferInfo bi[CVK_SETS * 64];
     VkDescriptorImageInfo ii[CVK_SETS * 64];
-    uint32_t n = 0;
+    VkDescriptorSetLayout miss_dsl[CVK_SETS];
+    VkDescriptorSet miss_ds[CVK_SETS];
+    const uint8_t *miss_ptr[CVK_SETS];
+    uint64_t miss_key[CVK_SETS], miss_mask[CVK_SETS];
+    uint32_t n = 0, miss_n = 0, miss_pos[CVK_SETS], miss_w0[CVK_SETS], miss_wn[CVK_SETS];
     for (int set = 0; set < l->nsets; set++) {
+        uint32_t w0 = n;
+        uint64_t valid_mask = 0;
         for (int i = 0; i < l->nb[set]; i++) {
             const CvkBinding *x = &l->b[set][i];
             VkWriteDescriptorSet *wr = &w[n];
-            *wr = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = sets[set],
+            *wr = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                                          .dstBinding = x->binding, .descriptorCount = 1};
             if (!(set & 1)) {
                 CvkSpan sp;
-                if (!buffer_of(s, prog[x->stage], sh[x->stage], x, &sp)) {
+                if (!buffer_of(bs, s, prog[x->stage], sh[x->stage], x, &sp)) {
                     cvk_buf_dummy(&sp);
                     g_no_buffer++;
                 }
@@ -251,16 +295,43 @@ int cvk_bind_sets(const CvkLayout *l, const CvkDrawState *s, CvkProgram *const p
                                                             : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
                 wr->pImageInfo = &ii[n];
             }
+            valid_mask |= 1ull << (i & 63);
             n++;
         }
+        uint32_t nw = n - w0;
+        const uint8_t *raw = !(set & 1) ? (const uint8_t *)&bi[w0] : (const uint8_t *)&ii[w0];
+        uint64_t key = 0;
+        VkDescriptorSet cached = cvk_setcache_find(g_bslot, l->set[set], valid_mask, raw, nw, &key);
+        if (cached) {
+            sets[set] = cached;
+            n = w0;
+            continue;
+        }
+        miss_pos[miss_n] = (uint32_t)set;
+        miss_w0[miss_n] = w0;
+        miss_wn[miss_n] = nw;
+        miss_dsl[miss_n] = l->set[set];
+        miss_key[miss_n] = key;
+        miss_mask[miss_n] = valid_mask;
+        miss_ptr[miss_n++] = raw;
     }
-    vkUpdateDescriptorSets(g_cvk.dev, n, w, 0, NULL);
+    if (!miss_n) return 1;
+    if (!sets_alloc_n(bs, miss_n, miss_dsl, miss_ds)) return 0;
+    for (uint32_t m = 0; m < miss_n; m++) {
+        sets[miss_pos[m]] = miss_ds[m];
+        for (uint32_t k = 0; k < miss_wn[m]; k++) w[miss_w0[m] + k].dstSet = miss_ds[m];
+        cvk_setcache_put(g_bslot, miss_key[m], miss_dsl[m], miss_ds[m], miss_mask[m], miss_ptr[m], miss_wn[m]);
+    }
+    if (n) vkUpdateDescriptorSets(g_cvk.dev, n, w, 0, NULL);
     return 1;
 }
 
 void cvk_bind_report(FILE *out) {
     int pools = 0;
+    long sc_hits = 0, sc_miss = 0;
     for (int i = 0; i < CVK_EXEC_SLOTS; i++) pools += g_slot[i].npool;
+    cvk_setcache_report(&sc_hits, &sc_miss);
     fprintf(out, "cvk: bindings: stand-in textures %ld, images without a view %ld, texture also a target %ld, "
-                 "unbound buffers %ld; descriptor pools %d\n", g_dummy_tex, g_dummy_img, g_feedback, g_no_buffer, pools);
+                 "unbound buffers %ld; descriptor pools %d (set cache %ld hits / %ld miss, c2 %ld hits / %ld miss)\n",
+            g_dummy_tex, g_dummy_img, g_feedback, g_no_buffer, pools, sc_hits, sc_miss, g_c2_hits, g_c2_miss);
 }

@@ -17,6 +17,35 @@ int cvk_uitrace_armed(void);
 
 static long g_draws, g_skipped_prog, g_skipped_pipe, g_skipped_pass;
 
+typedef struct {
+    int valid, const_vb_ok;
+    CvkSpan const_vb;
+    VkPipeline pipe;
+    VkPipelineLayout pipe_lay;
+    int nsets;
+    VkDescriptorSet sets[CVK_SETS];
+    uint32_t vb_mask;
+    VkBuffer vb_buf[17];
+    VkDeviceSize vb_off[17], vb_size[17];
+    VkViewport vp;
+    VkRect2D sc;
+    float line_width, poly_offset[3], blend_color[4], depth_bounds[2];
+    uint32_t stencil_vmask[2], stencil_mask[2], stencil_ref[2];
+    uint32_t st_fail[2], st_pass[2], st_dfail[2], st_cmp[2];
+    uint32_t cull, front_face, dfunc;
+    uint8_t bias_en, dclamp, dtest, dwrite, stest, prestart, rdiscard, db_on;
+} DrawCache;
+
+static DrawCache g_dc;
+
+void cvk_draw_submit_begin(void) {
+    g_dc.valid = 0;
+    g_dc.const_vb_ok = 0;
+    g_dc.pipe = VK_NULL_HANDLE;
+    g_dc.pipe_lay = VK_NULL_HANDLE;
+    g_dc.vb_mask = 0;
+}
+
 long cvk_draw_total(void) { return g_draws; }
 
 static int index_data(const CvkDrawArgs *a, CvkSpan *out, VkIndexType *type, uint32_t *count) {
@@ -43,8 +72,9 @@ static int index_data(const CvkDrawArgs *a, CvkSpan *out, VkIndexType *type, uin
     return 1;
 }
 
-static void dynamic_state(VkCommandBuffer cmd, const CvkDrawState *s, VkExtent2D ext, uint32_t topo_mode, float sx,
-                          float sy) {
+static inline void apply_dynamic_state(VkCommandBuffer cmd, const CvkDrawState *s, VkExtent2D ext,
+                                       uint32_t topo_mode, float sx, float sy) {
+    int force = !g_dc.valid;
     float x = s->vp[0][0] * sx, y = s->vp[0][1] * sy, w = s->vp[0][2] * sx, h = s->vp[0][3] * sy;   /* game -> image pixels */
     if (w <= 0 || h <= 0) {
         x = y = 0;
@@ -52,7 +82,10 @@ static void dynamic_state(VkCommandBuffer cmd, const CvkDrawState *s, VkExtent2D
         h = (float)ext.height;
     }
     VkViewport vp = {x, y + h, w, -h, s->dr[0][0], s->dr[0][1]};
-    vkCmdSetViewportWithCount(cmd, 1, &vp);
+    if (force || memcmp(&g_dc.vp, &vp, sizeof vp) != 0) {
+        vkCmdSetViewportWithCount(cmd, 1, &vp);
+        g_dc.vp = vp;
+    }
     VkRect2D sc = {{0, 0}, ext};
     if (s->sc[0][2] > 0 && s->sc[0][3] > 0) {
         int32_t gx0 = s->sc[0][0] > 0 ? s->sc[0][0] : 0, gy0 = s->sc[0][1] > 0 ? s->sc[0][1] : 0;
@@ -64,43 +97,175 @@ static void dynamic_state(VkCommandBuffer cmd, const CvkDrawState *s, VkExtent2D
         sc.offset = (VkOffset2D){x0, y0};
         sc.extent = (VkExtent2D){x1 > x0 ? (uint32_t)(x1 - x0) : 0, y1 > y0 ? (uint32_t)(y1 - y0) : 0};
     }
-    vkCmdSetScissorWithCount(cmd, 1, &sc);
-    vkCmdSetLineWidth(cmd, g_cvk.has_wide_lines && s->line_width > 0 ? s->line_width : 1.0f);
-    vkCmdSetDepthBias(cmd, s->poly_offset[1], s->poly_offset[2], s->poly_offset[0]);
+    if (force || memcmp(&g_dc.sc, &sc, sizeof sc) != 0) {
+        vkCmdSetScissorWithCount(cmd, 1, &sc);
+        g_dc.sc = sc;
+    }
+    float lw = g_cvk.has_wide_lines && s->line_width > 0 ? s->line_width : 1.0f;
+    if (force || memcmp(&g_dc.line_width, &lw, sizeof lw) != 0) {
+        vkCmdSetLineWidth(cmd, lw);
+        g_dc.line_width = lw;
+    }
+    if (force || memcmp(g_dc.poly_offset, s->poly_offset, sizeof g_dc.poly_offset) != 0) {
+        vkCmdSetDepthBias(cmd, s->poly_offset[1], s->poly_offset[2], s->poly_offset[0]);
+        memcpy(g_dc.poly_offset, s->poly_offset, sizeof g_dc.poly_offset);
+    }
     int bias_bit = s->poly[2] == 0 ? 1 : s->poly[2] == 1 ? 2 : 4;
-    vkCmdSetDepthBiasEnable(cmd, (s->poly[3] & bias_bit) != 0);
-    vkCmdSetBlendConstants(cmd, s->blend_color);
+    uint8_t bias_en = (s->poly[3] & bias_bit) != 0;
+    if (force || g_dc.bias_en != bias_en) {
+        vkCmdSetDepthBiasEnable(cmd, bias_en);
+        g_dc.bias_en = bias_en;
+    }
+    if (force || memcmp(g_dc.blend_color, s->blend_color, sizeof g_dc.blend_color) != 0) {
+        vkCmdSetBlendConstants(cmd, s->blend_color);
+        memcpy(g_dc.blend_color, s->blend_color, sizeof g_dc.blend_color);
+    }
     for (int f = 0; f < 2; f++) {
         VkStencilFaceFlags face = f ? VK_STENCIL_FACE_BACK_BIT : VK_STENCIL_FACE_FRONT_BIT;
-        vkCmdSetStencilCompareMask(cmd, face, s->stencil_vmask[f]);
-        vkCmdSetStencilWriteMask(cmd, face, s->stencil_mask[f]);
-        vkCmdSetStencilReference(cmd, face, s->stencil_ref[f]);
+        if (force || g_dc.stencil_vmask[f] != s->stencil_vmask[f]) {
+            vkCmdSetStencilCompareMask(cmd, face, s->stencil_vmask[f]);
+            g_dc.stencil_vmask[f] = s->stencil_vmask[f];
+        }
+        if (force || g_dc.stencil_mask[f] != s->stencil_mask[f]) {
+            vkCmdSetStencilWriteMask(cmd, face, s->stencil_mask[f]);
+            g_dc.stencil_mask[f] = s->stencil_mask[f];
+        }
+        if (force || g_dc.stencil_ref[f] != s->stencil_ref[f]) {
+            vkCmdSetStencilReference(cmd, face, s->stencil_ref[f]);
+            g_dc.stencil_ref[f] = s->stencil_ref[f];
+        }
         uint64_t d = s->ds;
         uint32_t func = (uint32_t)(d >> (f ? 12 : 8)) & 15, base = f ? 28 : 16;
-        uint32_t fail = (uint32_t)(d >> base) & 15, zfail = (uint32_t)(d >> (base + 4)) & 15, zpass = (uint32_t)(d >> (base + 8)) & 15;
-        vkCmdSetStencilOp(cmd, face, fail ? (VkStencilOp)(fail - 1) : VK_STENCIL_OP_KEEP,
-                          zpass ? (VkStencilOp)(zpass - 1) : VK_STENCIL_OP_KEEP,
-                          zfail ? (VkStencilOp)(zfail - 1) : VK_STENCIL_OP_KEEP,
-                          func ? (VkCompareOp)(func - 1) : VK_COMPARE_OP_ALWAYS);
+        uint32_t fail = (uint32_t)(d >> base) & 15, zfail = (uint32_t)(d >> (base + 4)) & 15;
+        uint32_t zpass = (uint32_t)(d >> (base + 8)) & 15;
+        if (force || g_dc.st_fail[f] != fail || g_dc.st_pass[f] != zpass ||
+            g_dc.st_dfail[f] != zfail || g_dc.st_cmp[f] != func) {
+            vkCmdSetStencilOp(cmd, face, fail ? (VkStencilOp)(fail - 1) : VK_STENCIL_OP_KEEP,
+                              zpass ? (VkStencilOp)(zpass - 1) : VK_STENCIL_OP_KEEP,
+                              zfail ? (VkStencilOp)(zfail - 1) : VK_STENCIL_OP_KEEP,
+                              func ? (VkCompareOp)(func - 1) : VK_COMPARE_OP_ALWAYS);
+            g_dc.st_fail[f] = fail;
+            g_dc.st_pass[f] = zpass;
+            g_dc.st_dfail[f] = zfail;
+            g_dc.st_cmp[f] = func;
+        }
     }
     if (g_cvk.has_dyn_clamp) {                   /* VK_EXT_extended_dynamic_state3: not in the pipeline (cvk_pipe.c) */
         static PFN_vkCmdSetDepthClampEnableEXT set_clamp;
         if (!set_clamp) set_clamp = (PFN_vkCmdSetDepthClampEnableEXT)vkGetDeviceProcAddr(g_cvk.dev, "vkCmdSetDepthClampEnableEXT");
-        if (set_clamp) set_clamp(cmd, s->depth_clamp != 0);
+        uint8_t dclamp = s->depth_clamp != 0;
+        if (set_clamp && (force || g_dc.dclamp != dclamp)) {
+            set_clamp(cmd, dclamp);
+            g_dc.dclamp = dclamp;
+        }
     }
-    vkCmdSetCullMode(cmd, (VkCullModeFlags)(s->poly[0] & 3));
-    vkCmdSetFrontFace(cmd, s->poly[1] == 0 ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE);
+    uint32_t cull = s->poly[0] & 3, ff = s->poly[1] == 0 ? VK_FRONT_FACE_CLOCKWISE : VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    if (force || g_dc.cull != cull) {
+        vkCmdSetCullMode(cmd, (VkCullModeFlags)cull);
+        g_dc.cull = cull;
+    }
+    if (force || g_dc.front_face != ff) {
+        vkCmdSetFrontFace(cmd, (VkFrontFace)ff);
+        g_dc.front_face = ff;
+    }
     uint32_t dfunc = (uint32_t)(s->ds >> 4) & 15;
-    vkCmdSetDepthTestEnable(cmd, s->ds & 1);
-    vkCmdSetDepthWriteEnable(cmd, (s->ds >> 1) & 1);
-    vkCmdSetDepthCompareOp(cmd, dfunc ? (VkCompareOp)(dfunc - 1) : VK_COMPARE_OP_LESS);
-    vkCmdSetStencilTestEnable(cmd, (s->ds >> 2) & 1);
+    uint8_t dtest = (uint8_t)(s->ds & 1), dwrite = (uint8_t)((s->ds >> 1) & 1), stest = (uint8_t)((s->ds >> 2) & 1);
+    if (force || g_dc.dtest != dtest) {
+        vkCmdSetDepthTestEnable(cmd, dtest);
+        g_dc.dtest = dtest;
+    }
+    if (force || g_dc.dwrite != dwrite) {
+        vkCmdSetDepthWriteEnable(cmd, dwrite);
+        g_dc.dwrite = dwrite;
+    }
+    if (force || g_dc.dfunc != dfunc) {
+        vkCmdSetDepthCompareOp(cmd, dfunc ? (VkCompareOp)(dfunc - 1) : VK_COMPARE_OP_LESS);
+        g_dc.dfunc = dfunc;
+    }
+    if (force || g_dc.stest != stest) {
+        vkCmdSetStencilTestEnable(cmd, stest);
+        g_dc.stest = stest;
+    }
     int strip = topo_mode == 3 || topo_mode == 5 || topo_mode == 6 || topo_mode == 8 || topo_mode == 9;
-    vkCmdSetPrimitiveRestartEnable(cmd, strip && s->prim_restart_on);
-    vkCmdSetRasterizerDiscardEnable(cmd, s->rasterizer_discard != 0);
+    uint8_t prestart = (uint8_t)(strip && s->prim_restart_on), rdiscard = (uint8_t)(s->rasterizer_discard != 0);
+    if (force || g_dc.prestart != prestart) {
+        vkCmdSetPrimitiveRestartEnable(cmd, prestart);
+        g_dc.prestart = prestart;
+    }
+    if (force || g_dc.rdiscard != rdiscard) {
+        vkCmdSetRasterizerDiscardEnable(cmd, rdiscard);
+        g_dc.rdiscard = rdiscard;
+    }
     if (g_cvk.has_depth_bounds) {
-        vkCmdSetDepthBoundsTestEnable(cmd, s->depth_bounds_on);
-        vkCmdSetDepthBounds(cmd, s->depth_bounds[0], s->depth_bounds[1]);
+        uint8_t db_on = (uint8_t)(s->depth_bounds_on != 0);
+        if (force || g_dc.db_on != db_on) {
+            vkCmdSetDepthBoundsTestEnable(cmd, db_on);
+            g_dc.db_on = db_on;
+        }
+        if (force || memcmp(g_dc.depth_bounds, s->depth_bounds, sizeof g_dc.depth_bounds) != 0) {
+            vkCmdSetDepthBounds(cmd, s->depth_bounds[0], s->depth_bounds[1]);
+            memcpy(g_dc.depth_bounds, s->depth_bounds, sizeof g_dc.depth_bounds);
+        }
+    }
+    g_dc.valid = 1;
+}
+
+static inline void bind_vertex_buffers(VkCommandBuffer cmd, const CvkDrawState *s,
+                                       const VkVertexInputBindingDescription *bind, uint32_t nbind) {
+    uint32_t dirty_mask = 0;
+    for (uint32_t i = 0; i < nbind; i++) {
+        uint32_t st = bind[i].binding;
+        CvkSpan sp;
+        VkDeviceSize size = VK_WHOLE_SIZE;
+        if (st >= 16) {                                  /* unbound attributes read (0, 0, 0, 1), as Maxwell's constant */
+            if (!g_dc.const_vb_ok) {
+                float *one = cvk_buf_alloc(16, &g_dc.const_vb);
+                if (one) {
+                    one[0] = one[1] = one[2] = 0.0f;
+                    one[3] = 1.0f;
+                    g_dc.const_vb_ok = 1;
+                } else {
+                    cvk_buf_dummy(&g_dc.const_vb);
+                }
+            }
+            sp = g_dc.const_vb;
+        } else if (!cvk_buf_copy(s->vb[st].addr, s->vb[st].size, &sp)) {
+            cvk_buf_dummy(&sp);
+        } else {
+            size = s->vb[st].size;                       /* a vertex past it reads zero (robustBufferAccess), as on Maxwell */
+        }
+        if ((g_dc.vb_mask & (1u << st)) && g_dc.vb_buf[st] == sp.buf && g_dc.vb_off[st] == sp.off &&
+            g_dc.vb_size[st] == size) {
+            continue;
+        }
+        g_dc.vb_buf[st] = sp.buf;
+        g_dc.vb_off[st] = sp.off;
+        g_dc.vb_size[st] = size;
+        g_dc.vb_mask |= 1u << st;
+        dirty_mask |= 1u << st;
+    }
+    while (dirty_mask) {
+        uint32_t first = (uint32_t)__builtin_ctz(dirty_mask), count = 0;
+        while (first + count < 17 && (dirty_mask & (1u << (first + count)))) {
+            dirty_mask &= ~(1u << (first + count));
+            count++;
+        }
+        vkCmdBindVertexBuffers2(cmd, first, count, &g_dc.vb_buf[first], &g_dc.vb_off[first], &g_dc.vb_size[first], NULL);
+    }
+}
+
+static inline void bind_pipe_and_sets(VkCommandBuffer cmd, const CvkPipe *pp, const VkDescriptorSet *sets) {
+    if (g_dc.pipe != pp->pipe) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pp->pipe);
+        g_dc.pipe = pp->pipe;
+    }
+    int ns = pp->lay->nsets;
+    if (g_dc.pipe_lay != pp->lay->layout || g_dc.nsets != ns ||
+        memcmp(g_dc.sets, sets, (size_t)ns * sizeof(VkDescriptorSet)) != 0) {
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pp->lay->layout, 0, (uint32_t)ns, sets, 0, NULL);
+        g_dc.pipe_lay = pp->lay->layout;
+        g_dc.nsets = ns;
+        memcpy(g_dc.sets, sets, (size_t)ns * sizeof(VkDescriptorSet));
     }
 }
 
@@ -147,27 +312,8 @@ int cvk_draw(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const Cv
     CvkProgram *const prog[6] = {vp, fp};
     VkDescriptorSet sets[CVK_SETS];
     if (!cvk_bind_sets(pp->lay, s, prog, sh, &b, sets)) return 0;
-    for (uint32_t i = 0; i < nbind; i++) {
-        uint32_t st = bind[i].binding;
-        CvkSpan sp;
-        VkDeviceSize size = VK_WHOLE_SIZE;
-        if (st >= 16) {                                  /* unbound attributes read (0, 0, 0, 1), as Maxwell's constant */
-            float *one = cvk_buf_alloc(16, &sp);
-            if (one) {
-                one[0] = one[1] = one[2] = 0.0f;
-                one[3] = 1.0f;
-            } else {
-                cvk_buf_dummy(&sp);
-            }
-        } else if (!cvk_buf_copy(s->vb[st].addr, s->vb[st].size, &sp)) {
-            cvk_buf_dummy(&sp);
-        } else {
-            size = s->vb[st].size;                       /* a vertex past it reads zero (robustBufferAccess), as on Maxwell */
-        }
-        vkCmdBindVertexBuffers2(cmd, st, 1, &sp.buf, &sp.off, &size, NULL);
-    }
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pp->pipe);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pp->lay->layout, 0, (uint32_t)pp->lay->nsets, sets, 0, NULL);
+    bind_vertex_buffers(cmd, s, bind, nbind);
+    bind_pipe_and_sets(cmd, pp, sets);
     float sx, sy;
     cvk_pass_scale(pass, &sx, &sy);
     /* the translator's MXPC block: alpha test, point size, then game pixels per image pixel (gl_FragCoord, screen_scale) */
@@ -175,7 +321,7 @@ int cvk_draw(VkCommandBuffer cmd, CvkPass *pass, const CvkDrawState *s, const Cv
                                                                            1.0f / sx, 1.0f / sy, 0};
     memcpy(&pc.alpha[1], &s->alpha_ref, 4);
     vkCmdPushConstants(cmd, pp->lay->layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, &pc);
-    dynamic_state(cmd, s, cvk_pass_extent(pass), a->mode, sx, sy);
+    apply_dynamic_state(cmd, s, cvk_pass_extent(pass), a->mode, sx, sy);
     if (a->index_addr || a->mode == 7 || a->mode == 2) {
         CvkSpan ib;
         VkIndexType it;

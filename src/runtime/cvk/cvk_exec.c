@@ -312,6 +312,7 @@ void cvk_exec_submit(CvkCmdBuf *cb) {
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                    .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     vkBeginCommandBuffer(cmd, &bi);
+    cvk_draw_submit_begin();
     g_pass.in_pass = 0;                                  /* a submit starts with no pass; targets and state stay bound */
     if (!g_submits) cvk_draw_state_reset(&g_pass.st);
     double t0 = cvk_now_ms();

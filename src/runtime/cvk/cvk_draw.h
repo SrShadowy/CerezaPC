@@ -115,6 +115,6 @@ int cvk_pass_uses(const CvkPass *pass, const CvkTex *t);                   /* t 
 VkExtent2D cvk_pass_extent(const CvkPass *pass);
 void cvk_pass_scale(const CvkPass *pass, float *sx, float *sy);            /* image / game pixels of the targets */
 CvkTex *cvk_pass_target(const CvkPass *pass);
-
+void cvk_draw_submit_begin(void);
 
 #endif /* CEREZA_CVK_DRAW_H */

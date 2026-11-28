@@ -6,10 +6,7 @@
  * are replayed, which is when NVN's GPU would read them. Cached system memory, not VRAM through resizable BAR: what a
  * shader writes is read back by the CPU after the submit (cvk_buf_reset), and the CPU reads VRAM uncached, slowly (the
  * dialogue of the first level: about 420 ms per frame copying back from VRAM, 0-1 ms from cached memory). A range is copied once
- * per submit (cvk_buf_invalidate forgets the copies when guest memory changes inside the submit:
- * UpdateUniformBuffer). The chunks are reused after the submit's wait (cvk_buf_reset).
- * shortcut: every range is copied at every submit; a cache with the write watch replaces it if the copies are measured
- * to cost (cvk_buf_report: bytes per submit).
+ * per submit (cvk_buf_invalidate: UpdateUniformBuffer); a large read-only one is kept across submits (cvk_bufcache.c).
  */
 #include <stdlib.h>
 #include <string.h>
@@ -271,7 +268,8 @@ static int inside_resident(uint64_t addr, uint64_t size, CvkSpan *out, uint8_t *
     return r ? res_subspan(r, addr, size, 0, out, host) : 0;
 }
 
-static int copy(uint64_t addr, uint64_t size, CvkSpan *out, uint8_t **host) {
+/* read_only: no shader writes the range in this submit, so a large one may come from the cache (cvk_bufcache.c) */
+static int copy(uint64_t addr, uint64_t size, CvkSpan *out, uint8_t **host, int read_only) {
     if (addr < 0x1000 || !size || size > (1ull << 30)) return 0;
     uint32_t h = (uint32_t)(((addr >> 4) ^ (size * 0x9e3779b97f4a7c15ull)) & (CVK_DEDUPE - 1));
     Copy *slot = NULL;
@@ -287,6 +285,7 @@ static int copy(uint64_t addr, uint64_t size, CvkSpan *out, uint8_t **host) {
     }
     wait_other_written(addr, size);
     if (inside_written(addr, size, out, host) || inside_resident(addr, size, out, host)) return 1;
+    if (read_only && cvk_bufcache_get(addr, size, g_bslot, g_gen, out, host)) return 1;
     uint8_t *dst = cvk_buf_alloc(size, out);
     if (!dst) return 0;
     memcpy(dst, (const void *)(uintptr_t)addr, (size_t)size);
@@ -299,7 +298,7 @@ static int copy(uint64_t addr, uint64_t size, CvkSpan *out, uint8_t **host) {
 
 int cvk_buf_copy(uint64_t addr, uint64_t size, CvkSpan *out) {
     uint8_t *host;
-    return copy(addr, size, out, &host);
+    return copy(addr, size, out, &host, 1);
 }
 
 /* a range a shader writes: copied like any other, and back into guest memory after the submit (cvk_buf_reset_slot) */
@@ -349,7 +348,7 @@ int cvk_buf_copy_w(uint64_t addr, uint64_t size, CvkSpan *out) {
         }
     }
     uint8_t *host;
-    if (!copy(addr, size, out, &host)) return 0;
+    if (!copy(addr, size, out, &host, 0)) return 0;
     BufSlot *s = &g_slot[g_bslot];
     for (int i = 0; i < s->nw; i++) {
         if (s->w[i].addr == addr && s->w[i].size == size && s->w[i].host == host) return 1;
@@ -415,6 +414,7 @@ void cvk_buf_reset_slot(int slot) {
     s->w_hi = 0;
     g_submit_seq++;
     for (int i = 0; i < CVK_RESIDENTS; i++) g_res[i].used[slot] = 0;
+    cvk_bufcache_slot_done(slot);
     uint64_t used = 0;
     for (int i = 0; i < s->nchunk; i++) {
         used += s->chunk[i].used;
@@ -440,4 +440,11 @@ void cvk_buf_report(FILE *out) {
     if (g_snap_full) fprintf(out, "cvk: written buffers copied back whole (no room for their snapshot): %ld\n", g_snap_full);
     fprintf(out, "cvk: resident written buffers: %ld copied in, %ld kept (no CPU write since the last submit), %ld evicted\n",
             g_res_fresh, g_res_kept, g_res_evict);
+    cvk_bufcache_report(out);
+}
+
+void *cvk_buf_persistent(VkDeviceSize cap, VkBuffer *buf) {     /* cvk_bufcache.c: a host-cached buffer, its map */
+    Chunk c;
+    *buf = chunk_make(&c, cap) ? c.buf : VK_NULL_HANDLE;
+    return *buf ? c.map : NULL;
 }

@@ -278,9 +278,14 @@ static int upload_level(VkCommandBuffer cmd, CvkTex *t, int kind, int layer, int
 
 int cvk_tex_sync(VkCommandBuffer cmd, CvkTex *t) {
     if (!t || !t->addr || !cvk_tex_image(t)) return 0;
+    uint32_t sgen = cvk_buf_submit_gen();
+    if (t->filled && t->watch_gen == sgen) return 1;
     int written = cvk_watch_written(t->addr, t->size, t->seen);      /* always asked: it takes the pending writes */
-    if (t->filled && !written) return 1;
-    uint32_t epoch = cvk_watch_epoch(), sgen = cvk_buf_submit_gen();
+    if (t->filled && !written) {
+        t->watch_gen = sgen;
+        return 1;
+    }
+    uint32_t epoch = cvk_watch_epoch();
     if (t->scale != 1.0f) {                              /* a scaled target: the game only draws into it (cvk_scale.c) */
         if (t->filled) g_scaled_writes++;
         t->filled = 1;
@@ -319,10 +324,11 @@ int cvk_tex_sync(VkCommandBuffer cmd, CvkTex *t) {
 
 void cvk_tex_drawn(CvkTex *t) {
     if (!t) return;
-    if (t->addr) cvk_watch_written(t->addr, t->size, t->seen);      /* writes before the draw are superseded */
+    uint32_t sgen = cvk_buf_submit_gen();
+    if (t->addr && t->watch_gen != sgen) cvk_watch_written(t->addr, t->size, t->seen);   /* writes before draw are superseded */
     t->filled = 1;
     t->seen = cvk_watch_epoch();
-    t->watch_gen = cvk_buf_submit_gen();
+    t->watch_gen = sgen;
 }
 
 void cvk_up_report(FILE *out) {

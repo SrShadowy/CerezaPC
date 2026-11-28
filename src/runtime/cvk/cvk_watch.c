@@ -77,6 +77,11 @@ int cvk_watch_written(uint64_t addr, uint64_t size, uint32_t since) {
     return 0;
 }
 
+/* the range is inside the watched memory: a question about it is answered by the watch, not "written" by default */
+int cvk_watch_covers(uint64_t addr, uint64_t size) {
+    return size && in_range(addr, size);
+}
+
 void cvk_watch_mark(uint64_t addr, uint64_t size) {
     if (!size || !table() || !in_range(addr, size)) return;
     uint32_t e = __atomic_add_fetch(&g_now, 1, __ATOMIC_ACQ_REL);

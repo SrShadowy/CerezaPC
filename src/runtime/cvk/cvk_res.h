@@ -63,6 +63,7 @@ void cvk_texdiag_reupload(const CvkTex *t, int again);   /* cvk_up.c: first uplo
 uint32_t cvk_watch_epoch(void);
 int cvk_watch_written(uint64_t addr, uint64_t size, uint32_t since);   /* 1: a page of the range changed after `since` */
 void cvk_watch_mark(uint64_t addr, uint64_t size);                     /* written by a path the watch may not see */
+int cvk_watch_covers(uint64_t addr, uint64_t size);                     /* the range is in the watched memory */
 void cvk_watch_report(FILE *out);
 
 VkSampler cvk_sampler(const NvnVkSamplerParams *p);  /* deduplicated; never destroyed (the game has a few hundred) */
@@ -80,6 +81,11 @@ void cvk_buf_reset_slot(int slot);
 void cvk_buf_reset(void);
 uint32_t cvk_buf_submit_gen(void);
 void cvk_buf_report(FILE *out);
+void *cvk_buf_persistent(VkDeviceSize cap, VkBuffer *buf);                  /* a host-cached buffer of its own: its map */
+/* cvk_bufcache.c: large read-only copies kept across submits while the write watch says they are unchanged */
+int cvk_bufcache_get(uint64_t addr, uint64_t size, int slot, uint32_t gen, CvkSpan *out, uint8_t **host);
+void cvk_bufcache_slot_done(int slot);
+void cvk_bufcache_report(FILE *out);
 
 /* cvk_dummy.c: 1x1 stand-ins for a texture slot the game left empty or bound with another shape */
 VkImageView cvk_dummy_view(const char *glsl_type);                        /* MxOut.smp type, e.g. "usampler2DArray" */
@@ -102,5 +108,10 @@ void cvk_astc_slot(int slot);
 void cvk_astc_reset_slot(int slot);
 void cvk_astc_reset(void);
 void cvk_astc_report(FILE *out);
+
+VkDescriptorSet cvk_setcache_find(int slot, VkDescriptorSetLayout dsl, uint64_t mask, const void *data, uint32_t nw, uint64_t *out_key);
+void cvk_setcache_put(int slot, uint64_t key, VkDescriptorSetLayout dsl, VkDescriptorSet ds, uint64_t mask, const void *data, uint32_t nw);
+void cvk_setcache_reset(int slot);
+void cvk_setcache_report(long *hits, long *miss);
 
 #endif /* CEREZA_CVK_RES_H */
