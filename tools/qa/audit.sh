@@ -57,7 +57,7 @@ while IFS= read -r file; do
 done < <(find "${ROOT_DIR}/src/sdk" -type f -name "*.cpp")
 
 # 3. Verifica orquestradores e contratos de runtime
-ORCHESTRATORS=("src/runtime/core/boot.c" "src/runtime/core/game_shim.c" "src/runtime/fs/nnfs.c" "src/runtime/nvn/nvn_sdk.c" "src/runtime/nvn/mx_translate.c" "src/runtime/hid/nnhid.c" "src/runtime/movie/nnmovie_mf.c" "src/runtime/display.c" "src/runtime/nvn_vk/nvn_vk_bridge.c")
+ORCHESTRATORS=("src/runtime/core/boot.c" "src/runtime/core/game_shim.c" "src/runtime/fs/nnfs.c" "src/runtime/nvn/nvn_sdk.c" "src/runtime/nvn/mx_translate.c" "src/runtime/ui/pcmenu.c" "src/runtime/hid/nnhid.c" "src/runtime/movie/nnmovie_mf.c" "src/runtime/display.c" "src/runtime/nvn_vk/nvn_vk_bridge.c")
 for rel_path in "${ORCHESTRATORS[@]}"; do
     target_file="${ROOT_DIR}/${rel_path}"
     if [[ -f "${target_file}" ]]; then
@@ -69,7 +69,7 @@ for rel_path in "${ORCHESTRATORS[@]}"; do
     fi
 done
 
-RUNTIME_CONTRACTS=("src/runtime/core/runtime_abi.h" "src/runtime/core/guest_mem.h" "src/runtime/core/boot_diag.h" "src/runtime/fs/nnfs_internal.h" "src/runtime/tex/tex_internal.h" "src/runtime/nvn/mx_internal.h" "src/runtime/nvn/mx_translate.h" "src/runtime/hid/nnhid_internal.h" "src/runtime/hid/nnpad_internal.h" "src/runtime/movie/nnmovie_internal.h" "src/runtime/movie/nnmovie_dec.h" "src/runtime/nvn_vk/nvn_vk_ctx.h" "src/runtime/display_internal.h")
+RUNTIME_CONTRACTS=("src/runtime/core/runtime_abi.h" "src/runtime/core/guest_mem.h" "src/runtime/core/boot_diag.h" "src/runtime/fs/nnfs_internal.h" "src/runtime/tex/tex_internal.h" "src/runtime/nvn/mx_internal.h" "src/runtime/nvn/mx_translate.h" "src/runtime/ui/pcmenu_internal.h" "src/runtime/hid/nnhid_internal.h" "src/runtime/hid/nnpad_internal.h" "src/runtime/movie/nnmovie_internal.h" "src/runtime/movie/nnmovie_dec.h" "src/runtime/nvn_vk/nvn_vk_ctx.h" "src/runtime/display_internal.h")
 for rel_path in "${RUNTIME_CONTRACTS[@]}"; do
     target_file="${ROOT_DIR}/${rel_path}"
     if [[ -f "${target_file}" ]]; then
