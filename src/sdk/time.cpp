@@ -267,4 +267,17 @@ bool read_game_clock_override(f32& out_value) noexcept {
     return read_guest_f32(get_clock_override_vaddr(), out_value);
 }
 
+bool read_time_probe(u64 time_manager_vaddr, f32& out_measured_ms, f32& out_period_ms,
+                     f32& out_frame_step, f32& out_clock_override) noexcept {
+    if (!read_guest_f32(time_manager_vaddr + internal::TIME_MEASURED_MS_OFF, out_measured_ms) ||
+        !read_guest_f32(time_manager_vaddr + internal::TIME_TARGET_PERIOD_MS_OFF, out_period_ms) ||
+        !read_guest_f32(time_manager_vaddr + internal::TIME_FRAME_STEP_OFF, out_frame_step)) {
+        return false;
+    }
+    if (!read_guest_f32(get_clock_override_vaddr(), out_clock_override)) {
+        out_clock_override = -1.0f;
+    }
+    return true;
+}
+
 } // namespace cereza::sdk

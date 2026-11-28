@@ -250,11 +250,64 @@ static void replay(VkCommandBuffer cmd, CvkPass *p, const CvkCmdBuf *cb, int dep
 
 static long g_submits;
 static CvkPass g_pass;
+static int g_pending[CVK_EXEC_SLOTS];    /* submits the GPU may still run: their rings and copy back wait for them */
+static int g_cur_slot;
+
+/* CVK_ASYNC (on unless CVK_ASYNC=0): 2 command/ring slots in flight; a submit waits only on the slot from 2 submits
+ * ago (so CPU recording overlaps GPU work), or drains earlier where the game reads results (nvnSyncWait, nvnQueueFinish). */
+static int async_on(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("CVK_ASYNC");
+        on = !(e && e[0] == '0');
+        LOG_I("CVK", "submits: %s", on ? "asynchronous (2 slots in flight; CVK_ASYNC=0: wait at each)"
+                                       : "synchronous (CVK_ASYNC=0)");
+    }
+    return on;
+}
+
+/* with g_cvk.lock held: one slot's pending submit finished, shader writes merged back, its rings free */
+static void finish_slot(int slot) {
+    if (slot < 0 || slot >= CVK_EXEC_SLOTS || !g_pending[slot]) return;
+    double t1 = cvk_now_ms();
+    vkWaitForFences(g_cvk.dev, 1, &g_cvk.xfence[slot], VK_TRUE, UINT64_MAX);
+    vkResetFences(g_cvk.dev, 1, &g_cvk.xfence[slot]);
+    double t2 = cvk_now_ms();
+    cvk_up_reset_slot(slot);                             /* GPU finished reading staging, buffers and descriptors of this slot */
+    cvk_buf_reset_slot(slot);
+    cvk_bind_reset_slot(slot);
+    cvk_stall_add(CVK_STALL_GPU, t2 - t1);
+    cvk_stall_add(CVK_STALL_AFTER, cvk_now_ms() - t2);
+    g_pending[slot] = 0;
+}
+
+void cvk_exec_wait_slot(int slot) {
+    finish_slot(slot);
+}
+
+void cvk_exec_drain_locked(void) {
+    finish_slot(g_cur_slot);                             /* older submit first, then newer, preserving copy-back order */
+    finish_slot(g_cur_slot ^ 1);
+}
+
+/* the game is about to read what the GPU wrote (a sync wait, a queue finish): drain pending submits first */
+void cvk_exec_drain(void) {
+    if (!g_cvk.dev) return;
+    pthread_mutex_lock(&g_cvk.lock);
+    cvk_exec_drain_locked();
+    pthread_mutex_unlock(&g_cvk.lock);
+}
 
 void cvk_exec_submit(CvkCmdBuf *cb) {
     if (!cb || !cb->len || !g_cvk.dev) return;
     pthread_mutex_lock(&g_cvk.lock);
-    VkCommandBuffer cmd = g_cvk.xcmd;
+    int s = g_cur_slot;
+    finish_slot(s);                                      /* recycle slot from 2 submits ago */
+    if (!async_on()) finish_slot(s ^ 1);
+    cvk_up_slot(s);
+    cvk_buf_slot(s);
+    cvk_bind_slot(s);
+    VkCommandBuffer cmd = g_cvk.xcmd[s];
     vkResetCommandBuffer(cmd, 0);
     VkCommandBufferBeginInfo bi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                    .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
@@ -267,20 +320,19 @@ void cvk_exec_submit(CvkCmdBuf *cb) {
     VkMemoryBarrier host = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
                             .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
     vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, NULL, 0, NULL);
-    vkEndCommandBuffer(cmd);                             /* the barrier above: shader writes visible to cvk_buf_reset */
+    vkEndCommandBuffer(cmd);                             /* the barrier above: shader writes visible to cvk_buf_reset_slot */
     VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd};
     double t1 = cvk_now_ms();
-    if (vkQueueSubmit(g_cvk.queue, 1, &si, g_cvk.xfence) == VK_SUCCESS) {
-        vkWaitForFences(g_cvk.dev, 1, &g_cvk.xfence, VK_TRUE, UINT64_MAX);
-        vkResetFences(g_cvk.dev, 1, &g_cvk.xfence);
-    }
-    double t2 = cvk_now_ms();
-    cvk_up_reset();                                      /* the GPU has read the staging ring, the buffers and descriptors */
-    cvk_buf_reset();
-    cvk_bind_reset();
     cvk_stall_add(CVK_STALL_RECORD, t1 - t0);
-    cvk_stall_add(CVK_STALL_GPU, t2 - t1);
-    cvk_stall_add(CVK_STALL_AFTER, cvk_now_ms() - t2);
+    if (vkQueueSubmit(g_cvk.queue, 1, &si, g_cvk.xfence[s]) == VK_SUCCESS) {
+        g_pending[s] = 1;
+        g_cur_slot = s ^ 1;
+        if (!async_on()) finish_slot(s);
+    } else {
+        cvk_up_reset_slot(s);                            /* nothing went to the GPU: this slot's rings are free now */
+        cvk_buf_reset_slot(s);
+        cvk_bind_reset_slot(s);
+    }
     g_submits++;
     pthread_mutex_unlock(&g_cvk.lock);
 }

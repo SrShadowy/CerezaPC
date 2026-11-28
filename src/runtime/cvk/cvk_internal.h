@@ -25,6 +25,8 @@ enum { CVK_K_DEV = 0x6476636bu, CVK_K_TEX = 0x7476636bu, CVK_K_WIN = 0x7776636bu
        CVK_K_SYNC = 0x7376636bu, CVK_K_CMD = 0x6376636bu, CVK_K_PROG = 0x7076636bu, CVK_K_TPOOL = 0x5476636bu,
        CVK_K_SPOOL = 0x5376636bu, CVK_K_EVENT = 0x4576636bu };
 
+#define CVK_EXEC_SLOTS 2
+
 typedef struct {
     SDL_Window *window;
     VkInstance inst;
@@ -35,8 +37,8 @@ typedef struct {
     VkPhysicalDeviceProperties props;
     VkPhysicalDeviceMemoryProperties memp;
     VkCommandPool pool;
-    VkCommandBuffer xcmd;
-    VkFence xfence;
+    VkCommandBuffer xcmd[CVK_EXEC_SLOTS];
+    VkFence xfence[CVK_EXEC_SLOTS];
     pthread_mutex_t lock;           /* one submit / present at a time */
     VkSurfaceKHR surface;
     VkSwapchainKHR swapchain;
@@ -108,12 +110,15 @@ ImportFn cvk_pick_cmd(const char *name);
 ImportFn cvk_pick_get(const char *name);                  /* cvk_get.c: queries, events, entries without effect */
 CvkCmdBuf *cvk_cmd_of(uint64_t guest);
 void cvk_exec_submit(CvkCmdBuf *cb);
+void cvk_exec_drain(void);                  /* the pending submit done and copied back (nvnSyncWait, nvnQueueFinish) */
+void cvk_exec_drain_locked(void);           /* same, with g_cvk.lock held */
+void cvk_exec_wait_slot(int slot);          /* wait and copy back one slot, with g_cvk.lock held (cvk_buf.c) */
 void cvk_pending_report(FILE *out);
 ImportFn cvk_pick_pending(const char *name);
 void cvk_diag_present(CvkTex *t);
 void cvk_diag_window(VkImage img, VkExtent2D ext, VkFormat fmt);   /* CEREZA_SHOT_WINDOW: before vkQueuePresentKHR */
 void cvk_diag_texture(CvkTex *t, const NvnVkTexView *v);   /* CVK_DUMP_TEX: at its registration in a texture pool */
-enum { CVK_STALL_WAIT, CVK_STALL_VARIANT, CVK_STALL_PIPE, CVK_STALL_COMP, CVK_STALL_TEX, CVK_STALL_RECORD, CVK_STALL_GPU, CVK_STALL_AFTER, CVK_STALL_COUNT };   /* cvk_stall.c */
+enum { CVK_STALL_WAIT, CVK_STALL_VARIANT, CVK_STALL_PIPE, CVK_STALL_COMP, CVK_STALL_TEX, CVK_STALL_RECORD, CVK_STALL_GPU, CVK_STALL_AFTER, CVK_STALL_FLUSH, CVK_STALL_PRESENT, CVK_STALL_PACE, CVK_STALL_DRAIN, CVK_STALL_COUNT };   /* cvk_stall.c */
 double cvk_now_ms(void);
 void cvk_stall_add(int kind, double ms);
 void cvk_stall_frame(void);

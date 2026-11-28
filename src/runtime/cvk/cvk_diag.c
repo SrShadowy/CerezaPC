@@ -269,6 +269,7 @@ void cvk_diag_texture(CvkTex *t, const NvnVkTexView *v) {
     diag_options();
     if (!g_dump_dir[0] || !t || !t->addr || g_dumped >= g_dump_max || t->filled) return;
     pthread_mutex_lock(&g_cvk.lock);
+    cvk_exec_drain_locked();
     dump(t, v);
     pthread_mutex_unlock(&g_cvk.lock);
 }

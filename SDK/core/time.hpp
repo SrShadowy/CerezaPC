@@ -86,6 +86,8 @@ void set_target_draw_rate(TimeState& state, DrawFrameRateType rate) noexcept;
 // The game's 30 fps mode (state flags bit 23); without the flags: requested step >= 1.5 and no fixed rate.
 [[nodiscard]] bool game_in_30fps_mode(u32 fixed_rate_arg, f32 requested_step) noexcept;
 [[nodiscard]] bool read_game_clock_override(f32& out_value) noexcept;     // >= 0: the game overrides the step itself
+[[nodiscard]] bool read_time_probe(u64 time_manager_vaddr, f32& out_measured_ms, f32& out_period_ms,
+                                   f32& out_frame_step, f32& out_clock_override) noexcept;
 
 // Endereços virtuais encapsulados (para diagnóstico e mapeamento de testes)
 [[nodiscard]] u64 get_time_manager_vaddr() noexcept;

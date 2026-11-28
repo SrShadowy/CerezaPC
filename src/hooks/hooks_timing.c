@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "hooks_common.h"
 #include "hooks_resolve.h"
 #include "hooks_timing.h"
@@ -17,6 +18,83 @@ static int g_uncap_cached = -1;
 static int g_last_cut_logged = -1;
 static int g_steady_cached = -1;
 
+typedef struct {
+    double win_start_ms, last_warn_ms;
+    double sum_ms, sum_step, max_ms, min_step, max_step;
+    long samples, clamps, warns;
+    int last_override;
+    const char *last_mode;
+} TimingLogState;
+
+static TimingLogState g_tlog;
+
+static int game_fps(void);
+
+static double timing_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
+static void log_timing_probe(uint64_t tm_obj, int scene_30fps, const char *mode) {
+    CerezaTimeProbe p;
+    if (!cereza_sdk_time_probe(tm_obj, &p)) return;
+    double now = timing_now_ms();
+    if (g_tlog.win_start_ms <= 0.0) {
+        g_tlog.win_start_ms = now;
+        g_tlog.min_step = p.frame_step;
+        g_tlog.max_step = p.frame_step;
+    }
+    if (g_tlog.last_mode != mode) {
+        g_tlog.last_mode = mode;
+        printf("[INFO ] [HooksTiming] modo=%s cena=%s period=%.2f ms (game_fps=%d)\n",
+               mode, scene_30fps ? "30fps" : "60fps", p.target_period_ms, game_fps());
+        fflush(stdout);
+    }
+    int ov_on = p.clock_override > 0.0f;
+    if (ov_on != g_tlog.last_override) {
+        g_tlog.last_override = ov_on;
+        printf("[INFO ] [HooksTiming] clock_override=%s (%.3f)\n", ov_on ? "ativo" : "inativo", p.clock_override);
+        fflush(stdout);
+    }
+    int clamped = p.frame_step >= 1.99f && p.target_period_ms > 0.0f && (p.measured_ms / p.target_period_ms) > 2.02f;
+    if (clamped) g_tlog.clamps++;
+    if ((clamped || p.measured_ms >= 35.0f) && g_tlog.warns < 40 && now - g_tlog.last_warn_ms >= 2000.0) {
+        double fps = p.measured_ms > 0.01 ? 1000.0 / p.measured_ms : 0.0;
+        g_tlog.last_warn_ms = now;
+        g_tlog.warns++;
+        printf("[WARN ] [HooksTiming] queda/slowdown: mode=%s cena=%s fps=%.1f measured=%.2f ms period=%.2f ms "
+               "step=%.3f%s\n",
+               mode, scene_30fps ? "30fps" : "60fps", fps, p.measured_ms, p.target_period_ms, p.frame_step,
+               clamped ? " (CLAMP TIME_STEP_MAX=2.0)" : "");
+        fflush(stdout);
+    }
+    g_tlog.samples++;
+    g_tlog.sum_ms += p.measured_ms;
+    g_tlog.sum_step += p.frame_step;
+    if (p.measured_ms > g_tlog.max_ms) g_tlog.max_ms = p.measured_ms;
+    if (p.frame_step < g_tlog.min_step) g_tlog.min_step = p.frame_step;
+    if (p.frame_step > g_tlog.max_step) g_tlog.max_step = p.frame_step;
+    if (now - g_tlog.win_start_ms >= 10000.0 && g_tlog.samples > 0) {
+        double avg_ms = g_tlog.sum_ms / (double)g_tlog.samples;
+        double avg_step = g_tlog.sum_step / (double)g_tlog.samples;
+        double avg_fps = avg_ms > 0.01 ? 1000.0 / avg_ms : 0.0;
+        printf("[INFO ] [HooksTiming] resumo 10s: mode=%s cena=%s samples=%ld fps=%.1f "
+               "measured=%.2f ms (max %.2f ms) period=%.2f ms step=%.3f (%.3f..%.3f) clamps=%ld\n",
+               mode, scene_30fps ? "30fps" : "60fps", g_tlog.samples, avg_fps, avg_ms, g_tlog.max_ms,
+               p.target_period_ms, avg_step, g_tlog.min_step, g_tlog.max_step, g_tlog.clamps);
+        fflush(stdout);
+        g_tlog.win_start_ms = now;
+        g_tlog.sum_ms = 0.0;
+        g_tlog.sum_step = 0.0;
+        g_tlog.max_ms = 0.0;
+        g_tlog.min_step = p.frame_step;
+        g_tlog.max_step = p.frame_step;
+        g_tlog.samples = 0;
+        g_tlog.clamps = 0;
+    }
+}
+
 /* A recorded or replayed route (tools/qa/route.sh: WT_REC, WT_PLAY) counts its input in polls, one per frame: the step
  * of each frame must then not follow the wall clock, or a hitch moves a press to another moment of the game. */
 static int is_steady_step_run(void) {
@@ -29,6 +107,15 @@ static int is_steady_step_run(void) {
         }
     }
     return g_steady_cached;
+}
+
+static int game_fps(void) {                     /* frames the game presents a second: 60, or frame_rate above it */
+    static int fps;
+    if (!fps) {
+        const char *env = getenv("WT_GAME_FPS");
+        fps = env && atoi(env) > 60 ? atoi(env) : 60;
+    }
+    return fps;
 }
 
 static int is_uncap_enabled(void) {
@@ -77,21 +164,27 @@ void h_frame_clock(Ctx *c) {
 
     float clk_override = 0.0f;
     if (cereza_sdk_time_clock_override(&clk_override) && clk_override > 0.0f) {
+        log_timing_probe(tm_obj, scene_30fps, "override");
         return;                                    /* the game overrides the step itself */
     }
 
     int force_smooth_cutscene = (scene_30fps && cut_fps == 60);
     int scale_gameplay_uncap = (!scene_30fps && uncap);
     if (is_steady_step_run()) {
-        /* one game frame per poll in every scene (gameplay too: the game's own clock catches up after a hitch);
-         * a 30 fps scene shown at 60 advances half a frame per poll */
-        (void)cereza_sdk_time_apply_fixed_step(tm_obj, force_smooth_cutscene ? 0.5f : 1.0f);
+        /* one presented frame's worth of game time per poll in every scene (gameplay too: the game's own clock catches
+         * up after a hitch): the step is the scene's rate over the game's frame rate (gfx_options.c: WT_GAME_FPS above
+         * 60), so the game keeps its speed at 120 (0.25 in a 30 fps scene) and a slow frame stays a slow frame */
+        float step = scene_30fps && !force_smooth_cutscene ? 1.0f : (scene_30fps ? 30.0f : 60.0f) / (float)game_fps();
+        (void)cereza_sdk_time_apply_fixed_step(tm_obj, step);
+        log_timing_probe(tm_obj, scene_30fps, "fixed_step");
         return;
     }
     if (!force_smooth_cutscene && !scale_gameplay_uncap) {
+        log_timing_probe(tm_obj, scene_30fps, "native");
         return;
     }
     /* the step from the measured time; in the 60 fps mode of a 30 fps scene, step 1 until the clock has a measure
      * (the first frame would jump by 2) */
     (void)cereza_sdk_time_apply_real_step(tm_obj, force_smooth_cutscene);
+    log_timing_probe(tm_obj, scene_30fps, "real_step");
 }

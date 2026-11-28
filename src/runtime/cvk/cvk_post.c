@@ -83,6 +83,7 @@ static void img_to(VkCommandBuffer cmd, PImg *p, VkImageLayout to) {
 
 /* the SMAA tables, once: through a host-visible buffer (one-off submit; the caller holds g_cvk.lock) */
 static int upload(PImg *p, VkFormat fmt, uint32_t w, uint32_t h, const uint8_t *data, size_t bytes) {
+    cvk_exec_drain_locked();
     if (!img_make(p, fmt, w, h, VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return 0;
     CvkSpan sp;
     void *dst = cvk_buf_alloc(bytes, &sp);               /* the ring: free again after this one-off wait */

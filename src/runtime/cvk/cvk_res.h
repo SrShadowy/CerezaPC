@@ -44,6 +44,8 @@ void cvk_tex_report(FILE *out);
 /* cvk_up.c: guest texels -> image (deswizzle, ASTC decode), through a staging ring reset after each waited submit */
 int cvk_tex_sync(VkCommandBuffer cmd, CvkTex *t);   /* 1: the image holds the current texels */
 void cvk_tex_drawn(CvkTex *t);                      /* the GPU wrote the image: CPU writes before this are superseded */
+void cvk_up_slot(int slot);
+void cvk_up_reset_slot(int slot);
 void cvk_up_reset(void);
 int cvk_up_kind(const CvkTex *t);                   /* 0 bytes as stored, 1 ASTC decoded to RGBA8, -1 not uploaded */
 void cvk_up_report(FILE *out);
@@ -73,6 +75,8 @@ int cvk_buf_copy_w(uint64_t addr, uint64_t size, CvkSpan *out);            /* wr
 void *cvk_buf_alloc(VkDeviceSize size, CvkSpan *out);                       /* fresh space to fill */
 int cvk_buf_dummy(CvkSpan *out);                                           /* 64 KiB of zeros */
 void cvk_buf_invalidate(void);                                             /* guest memory changed inside the submit */
+void cvk_buf_slot(int slot);
+void cvk_buf_reset_slot(int slot);
 void cvk_buf_reset(void);
 uint32_t cvk_buf_submit_gen(void);
 void cvk_buf_report(FILE *out);
@@ -94,6 +98,8 @@ int cvk_astc_ready(void);
 int cvk_astc_decode(VkCommandBuffer cmd, int fmt, VkBuffer in, VkDeviceSize in_off, VkBuffer out, VkDeviceSize out_off,
                     int w, int h);
 void cvk_astc_barrier(VkCommandBuffer cmd);                                /* after the dispatches, before their copies */
+void cvk_astc_slot(int slot);
+void cvk_astc_reset_slot(int slot);
 void cvk_astc_reset(void);
 void cvk_astc_report(FILE *out);
 

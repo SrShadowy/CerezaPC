@@ -90,7 +90,8 @@ void cvk_bind_prepare(VkCommandBuffer cmd, CvkPass *pass, const CvkLayout *l, Cv
 int cvk_bind_sets(const CvkLayout *l, const CvkDrawState *s, CvkProgram *const prog[6], const CvkShader *const sh[6],
                   CvkBound *b, VkDescriptorSet sets[CVK_SETS]);
 void cvk_bind_done(const CvkLayout *l, const CvkShader *const sh[6], CvkBound *b);
-void cvk_bind_reset(void);
+void cvk_bind_slot(int slot);
+void cvk_bind_reset_slot(int slot); void cvk_bind_reset(void);
 void cvk_bind_report(FILE *out);
 
 /* cvk_draw.c / cvk_comp.c: one draw or dispatch, recorded into the submit's command buffer (cvk_exec.c owns the pass) */

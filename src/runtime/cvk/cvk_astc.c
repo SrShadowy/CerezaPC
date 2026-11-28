@@ -36,8 +36,9 @@ static struct {
     VkDescriptorSetLayout dsl;
     VkPipelineLayout pl;
     VkPipeline pipe;
-    VkDescriptorPool pool;
-    int used;
+    VkDescriptorPool pool[CVK_EXEC_SLOTS];
+    int used[CVK_EXEC_SLOTS];
+    int slot;
     long levels, blocks, no_set;
 } g;
 
@@ -100,7 +101,9 @@ static int setup(void) {
     VkPipelineLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
                                      .pSetLayouts = &g.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pr};
     if (vkCreatePipelineLayout(g_cvk.dev, &li, NULL, &g.pl) != VK_SUCCESS) return 0;
-    if (vkCreateDescriptorPool(g_cvk.dev, &pi, NULL, &g.pool) != VK_SUCCESS) return 0;
+    for (int i = 0; i < CVK_EXEC_SLOTS; i++) {
+        if (vkCreateDescriptorPool(g_cvk.dev, &pi, NULL, &g.pool[i]) != VK_SUCCESS) return 0;
+    }
     VkShaderModule m = module();
     if (!m) return 0;
     VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
@@ -128,18 +131,18 @@ int cvk_astc_decode(VkCommandBuffer cmd, int fmt, VkBuffer in, VkDeviceSize in_o
                     int w, int h) {
     const TexFormat *f = tex_format(fmt);
     if (!f || !cvk_astc_ready()) return 0;
-    if (g.used == CVK_ASTC_SETS) {
+    if (g.used[g.slot] == CVK_ASTC_SETS) {
         g.no_set++;
         return 0;
     }
-    VkDescriptorSetAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = g.pool,
-                                      .descriptorSetCount = 1, .pSetLayouts = &g.dsl};
+    VkDescriptorSetAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                      .descriptorPool = g.pool[g.slot], .descriptorSetCount = 1, .pSetLayouts = &g.dsl};
     VkDescriptorSet set;
     if (vkAllocateDescriptorSets(g_cvk.dev, &ai, &set) != VK_SUCCESS) {
         g.no_set++;
         return 0;
     }
-    g.used++;
+    g.used[g.slot]++;
     VkDescriptorBufferInfo bi[2] = {{in, 0, VK_WHOLE_SIZE}, {out, 0, VK_WHOLE_SIZE}};
     VkWriteDescriptorSet wr[2] = {
         {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 0, .descriptorCount = 1,
@@ -166,10 +169,19 @@ void cvk_astc_barrier(VkCommandBuffer cmd) {
                          NULL);
 }
 
-/* after the submit's wait (cvk_up_reset): the sets of its dispatches are free again */
+/* after the submit's wait (cvk_up_reset_slot): the sets of that slot's dispatches are free again */
+void cvk_astc_slot(int slot) {
+    g.slot = slot >= 0 && slot < CVK_EXEC_SLOTS ? slot : 0;
+}
+
+void cvk_astc_reset_slot(int slot) {
+    if (slot < 0 || slot >= CVK_EXEC_SLOTS) return;
+    if (g.pool[slot] && g.used[slot]) vkResetDescriptorPool(g_cvk.dev, g.pool[slot], 0);
+    g.used[slot] = 0;
+}
+
 void cvk_astc_reset(void) {
-    if (g.pool && g.used) vkResetDescriptorPool(g_cvk.dev, g.pool, 0);
-    g.used = 0;
+    cvk_astc_reset_slot(g.slot);
 }
 
 void cvk_astc_report(FILE *out) {

@@ -1,6 +1,6 @@
 /*
  * CerezaPC cvk — guest buffers (vertex, index, uniform, storage, constants) as the GPU reads them.
- * Linux First: POSIX / C11. Budget: <= 300 lines.
+ * Linux First: POSIX / C11. Budget: <= 450 lines (engine).
  *
  * Each draw copies the guest ranges it reads into a ring of host-visible, host-cached chunks at the moment the commands
  * are replayed, which is when NVN's GPU would read them. Cached system memory, not VRAM through resizable BAR: what a
@@ -28,28 +28,40 @@
 
 typedef struct { VkBuffer buf; VkDeviceMemory mem; uint8_t *map; VkDeviceSize cap, used; } Chunk;
 typedef struct { uint64_t addr, size; CvkSpan span; uint8_t *host; uint32_t gen; } Copy;
-typedef struct { uint64_t addr, size; CvkSpan span; uint8_t *host; } Written;       /* copied back after the submit */
+typedef struct { uint64_t addr, size; CvkSpan span; uint8_t *host; size_t snap; } Written;   /* copied back after the submit */
+
+typedef struct {
+    Chunk chunk[CVK_CHUNKS];
+    int nchunk, cur;
+    Written w[CVK_WRITTEN];
+    int nw;
+    uint64_t w_lo, w_hi;
+    uint8_t *snap;
+    size_t snap_cap, snap_used;
+} BufSlot;
+
+/* What each written range held when it was copied in (cvk_exec.c CVK_ASYNC: the copy back comes at the next submit, so
+ * the CPU may have written other bytes of the range meanwhile): only the bytes the GPU changed go back. */
+#define CVK_SNAP_NONE ((size_t)-1)
+static long g_snap_full;                     /* ranges copied back whole: no room for their snapshot */
 
 /* Large ranges a shader writes (e.g. particle buffers: 19.2 and 6.4 MB every frame) keep a resident buffer across
  * submits: guest memory is copied in only when the write watch reports a CPU write, and nothing is copied back.
  * shortcut: the CPU reading such a range sees what it had before the GPU's writes; none seen (the game's CPU never
  * wrote them after the first copy in a whole level); copy back the range at its read if one turns up. */
-typedef struct { uint64_t addr, size, last_submit; Chunk c; uint32_t seen; int valid, used; } Resident;
+typedef struct { uint64_t addr, size, last_submit; Chunk c; uint32_t seen; int valid; uint8_t used[CVK_EXEC_SLOTS]; } Resident;
 
 static Resident g_res[CVK_RESIDENTS];
 static uint64_t g_res_lo = UINT64_MAX, g_res_hi, g_submit_seq = 1;
 static int g_nres;
 static long g_res_fresh, g_res_kept, g_res_evict;
 
-static Chunk g_chunk[CVK_CHUNKS];
-static int g_nchunk, g_cur;
+static BufSlot g_slot[CVK_EXEC_SLOTS];
+static int g_bslot;
 static Copy g_copy[CVK_DEDUPE];
 static uint32_t g_gen = 1;
-static Written g_w[CVK_WRITTEN];
-static int g_nw;
-static uint64_t g_w_lo = UINT64_MAX, g_w_hi;
 static long g_copies, g_reused, g_failed, g_big, g_inside, g_written, g_wfull;
-static uint64_t g_wbytes, g_bytes, g_bytes_max;
+static uint64_t g_wbytes, g_bytes_max;
 
 static void chunk_free(Chunk *c) {
     if (c->map) vkUnmapMemory(g_cvk.dev, c->mem);
@@ -89,24 +101,24 @@ static int chunk_make(Chunk *c, VkDeviceSize cap) {
 }
 
 void *cvk_buf_alloc(VkDeviceSize size, CvkSpan *out) {
+    BufSlot *s = &g_slot[g_bslot];
     VkDeviceSize need = (size + CVK_ALIGN - 1) & ~(VkDeviceSize)(CVK_ALIGN - 1);
     if (!need) need = CVK_ALIGN;
-    while (g_cur < g_nchunk && g_chunk[g_cur].used + need > g_chunk[g_cur].cap) g_cur++;
-    if (g_cur == g_nchunk) {
+    while (s->cur < s->nchunk && s->chunk[s->cur].used + need > s->chunk[s->cur].cap) s->cur++;
+    if (s->cur == s->nchunk) {
         VkDeviceSize cap = need > CVK_CHUNK ? need : CVK_CHUNK;
-        if (g_nchunk == CVK_CHUNKS || !chunk_make(&g_chunk[g_nchunk], cap)) {
+        if (s->nchunk == CVK_CHUNKS || !chunk_make(&s->chunk[s->nchunk], cap)) {
             g_failed++;
             return NULL;
         }
         if (cap > CVK_CHUNK) g_big++;
-        g_nchunk++;
+        s->nchunk++;
     }
-    Chunk *c = &g_chunk[g_cur];
+    Chunk *c = &s->chunk[s->cur];
     out->buf = c->buf;
     out->off = c->used;
     out->size = size;
     c->used += need;
-    g_bytes += need;
     return c->map + out->off;
 }
 
@@ -165,7 +177,7 @@ static Resident *res_alloc(uint64_t addr, uint64_t size) {
         Resident *r = &g_res[i];
         if (!r->c.buf) continue;
         if (r->addr < addr + size && addr < r->addr + r->size) {
-            if (r->used) return NULL;
+            if (r->used[0] || r->used[1]) return NULL;
             res_evict(r);
             slot = r;
             break;
@@ -176,7 +188,8 @@ static Resident *res_alloc(uint64_t addr, uint64_t size) {
     }
     if (!slot) {
         for (int i = 0; i < CVK_RESIDENTS; i++) {
-            if (!g_res[i].used && (!slot || g_res[i].last_submit < slot->last_submit)) slot = &g_res[i];
+            Resident *r = &g_res[i];
+            if (!r->used[0] && !r->used[1] && (!slot || r->last_submit < slot->last_submit)) slot = r;
         }
         if (!slot) return NULL;
         res_evict(slot);
@@ -194,10 +207,12 @@ static Resident *res_alloc(uint64_t addr, uint64_t size) {
 }
 
 static void res_sync(Resident *r) {
-    if (r->used) return;
+    if (r->used[g_bslot]) return;
     int first = !r->valid;
     int dirty = cvk_watch_written(r->addr, r->size, r->seen);
     if (first || dirty) {
+        int other = g_bslot ^ 1;
+        if (r->used[other]) cvk_exec_wait_slot(other);
         memcpy(r->c.map, (const void *)(uintptr_t)r->addr, (size_t)r->size);
         g_res_fresh++;
         if (first) cvk_buf_invalidate();
@@ -206,7 +221,7 @@ static void res_sync(Resident *r) {
     }
     r->seen = cvk_watch_epoch();
     r->valid = 1;
-    r->used = 1;
+    r->used[g_bslot] = 1;
     r->last_submit = g_submit_seq;
     if (first) res_bounds();
 }
@@ -223,16 +238,31 @@ static int res_subspan(Resident *r, uint64_t addr, uint64_t size, int for_write,
 
 /* a range inside one the GPU writes in this submit: that span, so the reader sees the writes (lesson 2 of cvk.h) */
 static int inside_written(uint64_t addr, uint64_t size, CvkSpan *out, uint8_t **host) {
-    if (!g_nw || addr < g_w_lo || addr >= g_w_hi || size > g_w_hi - addr) return 0;
+    BufSlot *s = &g_slot[g_bslot];
+    if (!s->nw || addr < s->w_lo || addr >= s->w_hi || size > s->w_hi - addr) return 0;
     VkDeviceSize align = g_cvk.props.limits.minStorageBufferOffsetAlignment;
-    for (int i = g_nw - 1; i >= 0; i--) {
-        const Written *w = &g_w[i];
+    for (int i = s->nw - 1; i >= 0; i--) {
+        const Written *w = &s->w[i];
         if (span_slice(addr, size, w->addr, w->size, w->span.buf, w->span.off, w->host, align, out, host)) {
             g_inside++;
             return 1;
         }
     }
     return 0;
+}
+
+/* If the other in-flight slot has GPU writes overlapping [addr, addr + size), finish it before CPU reads/writes it. */
+static void wait_other_written(uint64_t addr, uint64_t size) {
+    int other = g_bslot ^ 1;
+    BufSlot *o = &g_slot[other];
+    if (!o->nw || addr >= o->w_hi || (addr < o->w_lo && o->w_lo - addr >= size)) return;
+    for (int i = 0; i < o->nw; i++) {
+        const Written *w = &o->w[i];
+        if (addr < w->addr + w->size && (addr >= w->addr || w->addr - addr < size)) {
+            cvk_exec_wait_slot(other);
+            return;
+        }
+    }
 }
 
 /* a read of a range inside a resident one: its span when the offset suits any binding, else a copy of its bytes */
@@ -255,6 +285,7 @@ static int copy(uint64_t addr, uint64_t size, CvkSpan *out, uint8_t **host) {
         }
         if (!slot && e->gen != g_gen) slot = e;
     }
+    wait_other_written(addr, size);
     if (inside_written(addr, size, out, host) || inside_resident(addr, size, out, host)) return 1;
     uint8_t *dst = cvk_buf_alloc(size, out);
     if (!dst) return 0;
@@ -271,9 +302,42 @@ int cvk_buf_copy(uint64_t addr, uint64_t size, CvkSpan *out) {
     return copy(addr, size, out, &host);
 }
 
-/* a range a shader writes: copied like any other, and back into guest memory after the submit (cvk_buf_reset) */
+/* a range a shader writes: copied like any other, and back into guest memory after the submit (cvk_buf_reset_slot) */
+static size_t snap_take(BufSlot *s, const uint8_t *src, uint64_t n) {
+    if (s->snap_used + n > s->snap_cap) {
+        size_t cap = s->snap_cap ? s->snap_cap : (1u << 20);
+        while (cap < s->snap_used + n) cap *= 2;
+        uint8_t *p = realloc(s->snap, cap);
+        if (!p) return CVK_SNAP_NONE;
+        s->snap = p;
+        s->snap_cap = cap;
+    }
+    size_t at = s->snap_used;
+    memcpy(s->snap + at, src, (size_t)n);
+    s->snap_used += (size_t)n;
+    return at;
+}
+
+/* the bytes the GPU changed (gpu != was) into guest memory; the others stay as the CPU left them */
+static void merge_back(uint8_t *guest, const uint8_t *gpu, const uint8_t *was, size_t n) {
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t a, b;
+        memcpy(&a, gpu + i, 8);
+        memcpy(&b, was + i, 8);
+        if (a == b) continue;
+        for (size_t k = i; k < i + 8; k++) {
+            if (gpu[k] != was[k]) guest[k] = gpu[k];
+        }
+    }
+    for (; i < n; i++) {
+        if (gpu[i] != was[i]) guest[i] = gpu[i];
+    }
+}
+
 int cvk_buf_copy_w(uint64_t addr, uint64_t size, CvkSpan *out) {
     if (addr < 0x1000 || !size || size > (1ull << 30)) return 0;
+    wait_other_written(addr, size);
     Resident *r = res_find(addr, size);
     if (r) return res_subspan(r, addr, size, 1, out, NULL);   /* stays in or reads from resident: no copy back */
     if (size >= CVK_RESIDENT_MIN) {
@@ -286,16 +350,21 @@ int cvk_buf_copy_w(uint64_t addr, uint64_t size, CvkSpan *out) {
     }
     uint8_t *host;
     if (!copy(addr, size, out, &host)) return 0;
-    for (int i = 0; i < g_nw; i++) {
-        if (g_w[i].addr == addr && g_w[i].size == size && g_w[i].host == host) return 1;
+    BufSlot *s = &g_slot[g_bslot];
+    for (int i = 0; i < s->nw; i++) {
+        if (s->w[i].addr == addr && s->w[i].size == size && s->w[i].host == host) return 1;
     }
-    if (g_nw == CVK_WRITTEN) {
+    if (s->nw == CVK_WRITTEN) {
         g_wfull++;                                   /* shortcut: past the table the writes stay on the GPU side */
         return 1;
     }
-    g_w[g_nw++] = (Written){addr, size, *out, host};
-    if (addr < g_w_lo) g_w_lo = addr;
-    if (addr + size > g_w_hi) g_w_hi = addr + size;
+    if (!s->nw) {
+        s->w_lo = UINT64_MAX;
+        s->w_hi = 0;
+    }
+    s->w[s->nw++] = (Written){addr, size, *out, host, snap_take(s, host, size)};
+    if (addr < s->w_lo) s->w_lo = addr;
+    if (addr + size > s->w_hi) s->w_hi = addr + size;
     return 1;
 }
 
@@ -319,32 +388,56 @@ uint32_t cvk_buf_submit_gen(void) {
     return (uint32_t)g_submit_seq;
 }
 
-/* After the submit's wait (the GPU's writes made visible to the host at its end, cvk_exec.c): the written ranges go
- * back into guest memory in the order they were bound, so later submits and the game's CPU code read them. */
-void cvk_buf_reset(void) {
-    for (int i = 0; i < g_nw; i++) {
-        memcpy((void *)(uintptr_t)g_w[i].addr, g_w[i].host, (size_t)g_w[i].size);
-        g_wbytes += g_w[i].size;
-    }
-    g_written += g_nw;
-    g_nw = 0;
-    g_w_lo = UINT64_MAX;
-    g_w_hi = 0;
-    g_submit_seq++;
-    for (int i = 0; i < CVK_RESIDENTS; i++) g_res[i].used = 0;
-    if (g_bytes > g_bytes_max) g_bytes_max = g_bytes;
-    g_bytes = 0;
-    for (int i = 0; i < g_nchunk; i++) g_chunk[i].used = 0;
-    g_cur = 0;
+void cvk_buf_slot(int slot) {
+    g_bslot = slot >= 0 && slot < CVK_EXEC_SLOTS ? slot : 0;
     g_gen++;
 }
 
+/* After the submit's wait (the GPU's writes made visible to the host at its end, cvk_exec.c): the written ranges go
+ * back into guest memory in the order they were bound, so later submits and the game's CPU code read them. */
+void cvk_buf_reset_slot(int slot) {
+    if (slot < 0 || slot >= CVK_EXEC_SLOTS) return;
+    BufSlot *s = &g_slot[slot];
+    for (int i = 0; i < s->nw; i++) {
+        uint8_t *guest = (uint8_t *)(uintptr_t)s->w[i].addr;
+        if (s->w[i].snap != CVK_SNAP_NONE) {
+            merge_back(guest, s->w[i].host, s->snap + s->w[i].snap, (size_t)s->w[i].size);
+        } else {
+            memcpy(guest, s->w[i].host, (size_t)s->w[i].size);
+            g_snap_full++;
+        }
+        g_wbytes += s->w[i].size;
+    }
+    s->snap_used = 0;
+    g_written += s->nw;
+    s->nw = 0;
+    s->w_lo = UINT64_MAX;
+    s->w_hi = 0;
+    g_submit_seq++;
+    for (int i = 0; i < CVK_RESIDENTS; i++) g_res[i].used[slot] = 0;
+    uint64_t used = 0;
+    for (int i = 0; i < s->nchunk; i++) {
+        used += s->chunk[i].used;
+        s->chunk[i].used = 0;
+    }
+    if (used > g_bytes_max) g_bytes_max = used;
+    if (slot == g_bslot) g_gen++;
+    s->cur = 0;
+}
+
+void cvk_buf_reset(void) {
+    cvk_buf_reset_slot(g_bslot);
+}
+
 void cvk_buf_report(FILE *out) {
+    int total_chunks = 0;
+    for (int i = 0; i < CVK_EXEC_SLOTS; i++) total_chunks += g_slot[i].nchunk;
     fprintf(out, "cvk: buffers: %ld copies, %ld reused within a submit, %ld failed; %d chunks of 64 MiB (%ld larger); "
                  "at most %llu MiB in one submit\n",
-            g_copies, g_reused, g_failed, g_nchunk, g_big, (unsigned long long)(g_bytes_max >> 20));
+            g_copies, g_reused, g_failed, total_chunks, g_big, (unsigned long long)(g_bytes_max >> 20));
     fprintf(out, "cvk: written buffers: %ld copied back (%llu MiB), %ld reads inside a written range, %ld past the table\n",
             g_written, (unsigned long long)(g_wbytes >> 20), g_inside, g_wfull);
+    if (g_snap_full) fprintf(out, "cvk: written buffers copied back whole (no room for their snapshot): %ld\n", g_snap_full);
     fprintf(out, "cvk: resident written buffers: %ld copied in, %ld kept (no CPU write since the last submit), %ld evicted\n",
             g_res_fresh, g_res_kept, g_res_evict);
 }

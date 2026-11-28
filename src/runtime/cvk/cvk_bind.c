@@ -15,8 +15,13 @@
 
 #define CVK_DESC_SETS 2048
 
-static VkDescriptorPool g_pool[64];
-static int g_npool, g_curpool;
+typedef struct {
+    VkDescriptorPool pool[64];
+    int npool, curpool;
+} BindSlot;
+
+static BindSlot g_slot[CVK_EXEC_SLOTS];
+static int g_bslot;
 static long g_dummy_tex, g_dummy_img, g_feedback, g_no_buffer;
 
 /* ---- descriptor pools: reset after the submit's wait */
@@ -32,21 +37,32 @@ static VkDescriptorPool pool_make(void) {
 }
 
 static int sets_alloc(const CvkLayout *l, VkDescriptorSet out[CVK_SETS]) {
+    BindSlot *bs = &g_slot[g_bslot];
     for (;;) {
-        if (g_curpool == g_npool) {
-            if (g_npool == 64 || !(g_pool[g_npool] = pool_make())) return 0;
-            g_npool++;
+        if (bs->curpool == bs->npool) {
+            if (bs->npool == 64 || !(bs->pool[bs->npool] = pool_make())) return 0;
+            bs->npool++;
         }
         VkDescriptorSetAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-                                          .descriptorPool = g_pool[g_curpool], .descriptorSetCount = (uint32_t)l->nsets, .pSetLayouts = l->set};
+                                          .descriptorPool = bs->pool[bs->curpool], .descriptorSetCount = (uint32_t)l->nsets, .pSetLayouts = l->set};
         if (vkAllocateDescriptorSets(g_cvk.dev, &ai, out) == VK_SUCCESS) return 1;
-        g_curpool++;
+        bs->curpool++;
     }
 }
 
+void cvk_bind_slot(int slot) {
+    g_bslot = slot >= 0 && slot < CVK_EXEC_SLOTS ? slot : 0;
+}
+
+void cvk_bind_reset_slot(int slot) {
+    if (slot < 0 || slot >= CVK_EXEC_SLOTS) return;
+    BindSlot *bs = &g_slot[slot];
+    for (int i = 0; i < bs->npool; i++) vkResetDescriptorPool(g_cvk.dev, bs->pool[i], 0);
+    bs->curpool = 0;
+}
+
 void cvk_bind_reset(void) {
-    for (int i = 0; i < g_npool; i++) vkResetDescriptorPool(g_cvk.dev, g_pool[i], 0);
-    g_curpool = 0;
+    cvk_bind_reset_slot(g_bslot);
 }
 
 static int resolve(const CvkDrawState *s, uint64_t handle, CvkTexBind *b) {
@@ -243,6 +259,8 @@ int cvk_bind_sets(const CvkLayout *l, const CvkDrawState *s, CvkProgram *const p
 }
 
 void cvk_bind_report(FILE *out) {
+    int pools = 0;
+    for (int i = 0; i < CVK_EXEC_SLOTS; i++) pools += g_slot[i].npool;
     fprintf(out, "cvk: bindings: stand-in textures %ld, images without a view %ld, texture also a target %ld, "
-                 "unbound buffers %ld; descriptor pools %d\n", g_dummy_tex, g_dummy_img, g_feedback, g_no_buffer, g_npool);
+                 "unbound buffers %ld; descriptor pools %d\n", g_dummy_tex, g_dummy_img, g_feedback, g_no_buffer, pools);
 }

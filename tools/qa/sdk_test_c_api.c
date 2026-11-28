@@ -27,5 +27,11 @@ void run_c_api_tests(uint64_t sim_tm_vaddr, float expected_clock_override) {
     assert(cereza_sdk_time_clock_override(&clock_override) == 1);
     assert(fabsf(clock_override - expected_clock_override) < 1e-4f);
 
+    assert(cereza_sdk_time_probe(sim_tm_vaddr, NULL) == 0);
+    CerezaTimeProbe probe = {0};
+    assert(cereza_sdk_time_probe(sim_tm_vaddr, &probe) == 1);
+    assert(fabsf(probe.frame_step - 1.5f) < 1e-4f);
+    assert(fabsf(probe.clock_override - expected_clock_override) < 1e-4f);
+
     printf("  ✅ Ponte C11 do mini-SDK (SDK/cereza_sdk_c.h) validada com sucesso.\n");
 }

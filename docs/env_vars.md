@@ -64,6 +64,7 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | Variável | O que faz | Arquivo |
 |---|---|---|
 | `CVK_GPL` | `0` desliga a pipeline library (`VK_EXT_graphics_pipeline_library`); pipelines inteiras no lugar. | `cvk_device.c`, `cvk_gpl.c` |
+| `CVK_ASYNC` | `0` volta aos envios síncronos (cada envio espera a GPU). Padrão: 2 slots em voo (cada envio espera só o slot de 2 envios atrás, ou um `nvnSyncWait`/`nvnQueueFinish`), gravando em paralelo com a GPU. | `cvk_exec.c` |
 | `CVK_PIPE_ASYNC` | `0` faz as pipelines que faltam no próprio desenho, em vez de num worker (sem desenhos pulados, com engasgo). | `cvk_pipe.c` |
 | `CVK_SHADER_CACHE` | `0` ignora o cache de SPIR-V em disco. | `cvk_shader.c` |
 | `CVK_ASTC_CPU` | `1` decodifica ASTC na CPU em vez de na GPU. | `cvk_astc.c`, `cvk_up.c` |
@@ -93,6 +94,7 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 |---|---|---|
 | `WT_REC` | Grava a entrada neste arquivo (rotas: `tools/qa/route.sh record`). Também liga o passo fixo e o gerador aleatório fixo. | `nnhid_replay.c`, `hooks_timing.c` |
 | `WT_PLAY` | Repete a entrada deste arquivo (rotas: `tools/qa/route.sh play`). Mesmos efeitos de `WT_REC`. | `nnhid_replay.c`, `hooks_timing.c` |
+| `WT_GAME_FPS` | Quadros por segundo do jogo (publicada pelo `gfx_options.c` acima de 60). O passo fixo das rotas usa ela: a 120 o jogo anda na velocidade certa. | `gfx_options.c`, `hooks_timing.c` |
 | `WT_PLAY_POLLS` | Um poll gravado vale k polls na repetição (rota gravada a 30 repetida a 60: `2`). | `nnhid_replay.c` |
 | `WT_SEQ`, `WT_SEQ_HZ`, `WT_SEQ_LOG` | Sequência scriptada de botões, sua taxa e o log a cada N passos. | `nnhid_script.c` |
 | `WT_SEQ_KEYBOARD` | Com `WT_SEQ`/`WT_PLAY`, deixa o teclado ativo também. | `nnhid.c` |

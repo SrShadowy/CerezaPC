@@ -431,6 +431,7 @@ static BOOL CALLBACK opt_load(PINIT_ONCE once, PVOID arg, PVOID *ctx) {
             int paced = !(pe && !atoi(pe));
             _putenv_s("RECOMPS_UNCAP", "1");
             if (!getenv("RECOMPS_UNCAP_FPS")) _putenv_s("RECOMPS_UNCAP_FPS", paced ? "0" : n);
+            if (paced && !getenv("WT_GAME_FPS")) _putenv_s("WT_GAME_FPS", g_fg_clock ? "60" : n);      /* the game's frames a second: the step of a route (hooks_timing.c) */
             printf("graphics options: frame_rate=%d: the game's clock measures real time, %s %d fps (experimental; docs/STATUS.md, \"Frame rates above 60\")\n", eff_rate,
                    paced ? "the game released and its pictures presented on a steady tick of" : "NOT capped (WT_PACE_120=0), not paced at", eff_rate);
         }

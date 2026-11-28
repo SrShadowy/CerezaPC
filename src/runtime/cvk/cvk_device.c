@@ -257,18 +257,20 @@ static int create_engine_commands(void) {
         .queueFamilyIndex = g_cvk.qfamily,
     };
     if (vkCreateCommandPool(g_cvk.dev, &pi, NULL, &g_cvk.pool) != VK_SUCCESS) return 0;
-    VkCommandBuffer cmds[2];
+    VkCommandBuffer cmds[CVK_EXEC_SLOTS + 1];
     VkCommandBufferAllocateInfo ai = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
         .commandPool = g_cvk.pool,
         .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-        .commandBufferCount = 2,
+        .commandBufferCount = CVK_EXEC_SLOTS + 1,
     };
     if (vkAllocateCommandBuffers(g_cvk.dev, &ai, cmds) != VK_SUCCESS) return 0;
-    g_cvk.xcmd = cmds[0];
-    g_cvk.present_cmd = cmds[1];
+    for (int i = 0; i < CVK_EXEC_SLOTS; i++) g_cvk.xcmd[i] = cmds[i];
+    g_cvk.present_cmd = cmds[CVK_EXEC_SLOTS];
     VkFenceCreateInfo fi = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-    if (vkCreateFence(g_cvk.dev, &fi, NULL, &g_cvk.xfence) != VK_SUCCESS) return 0;
+    for (int i = 0; i < CVK_EXEC_SLOTS; i++) {
+        if (vkCreateFence(g_cvk.dev, &fi, NULL, &g_cvk.xfence[i]) != VK_SUCCESS) return 0;
+    }
     pthread_mutex_init(&g_cvk.lock, NULL);
     return 1;
 }

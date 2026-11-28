@@ -29,8 +29,13 @@ typedef struct {
     VkDeviceSize cap, used;
 } Stage;
 
-static Stage g_ring, g_spill[CVK_SPILLS];
-static int g_nspill;
+typedef struct {
+    Stage ring, spill[CVK_SPILLS];
+    int nspill;
+} UpSlot;
+
+static UpSlot g_slot[CVK_EXEC_SLOTS];
+static int g_uslot;
 static uint8_t *g_tmp;              /* ASTC: the deswizzled blocks before decoding */
 static size_t g_tmp_cap;
 static long g_uploads, g_levels, g_bytes, g_out_of_bounds, g_no_stage, g_scaled_writes;
@@ -68,26 +73,38 @@ static void stage_free(Stage *s) {
 }
 
 static uint8_t *stage_alloc(VkDeviceSize n, VkBuffer *buf, VkDeviceSize *off) {
+    UpSlot *u = &g_slot[g_uslot];
     VkDeviceSize need = (n + 15u) & ~(VkDeviceSize)15u;   /* offsets stay a multiple of every block size (8, 16) */
-    if (!g_ring.buf && !stage_make(&g_ring, CVK_RING_BYTES)) return NULL;
-    if (g_ring.used + need <= g_ring.cap) {
-        *buf = g_ring.buf;
-        *off = g_ring.used;
-        g_ring.used += need;
-        return g_ring.map + *off;
+    if (!u->ring.buf && !stage_make(&u->ring, CVK_RING_BYTES)) return NULL;
+    if (u->ring.used + need <= u->ring.cap) {
+        *buf = u->ring.buf;
+        *off = u->ring.used;
+        u->ring.used += need;
+        return u->ring.map + *off;
     }
-    if (g_nspill == CVK_SPILLS || !stage_make(&g_spill[g_nspill], need)) return NULL;
-    Stage *s = &g_spill[g_nspill++];
+    if (u->nspill == CVK_SPILLS || !stage_make(&u->spill[u->nspill], need)) return NULL;
+    Stage *s = &u->spill[u->nspill++];
     *buf = s->buf;
     *off = 0;
     return s->map;
 }
 
+void cvk_up_slot(int slot) {
+    g_uslot = slot >= 0 && slot < CVK_EXEC_SLOTS ? slot : 0;
+    cvk_astc_slot(g_uslot);
+}
+
+void cvk_up_reset_slot(int slot) {
+    if (slot < 0 || slot >= CVK_EXEC_SLOTS) return;
+    cvk_astc_reset_slot(slot);
+    UpSlot *u = &g_slot[slot];
+    u->ring.used = 0;
+    for (int i = 0; i < u->nspill; i++) stage_free(&u->spill[i]);
+    u->nspill = 0;
+}
+
 void cvk_up_reset(void) {
-    cvk_astc_reset();
-    g_ring.used = 0;
-    for (int i = 0; i < g_nspill; i++) stage_free(&g_spill[i]);
-    g_nspill = 0;
+    cvk_up_reset_slot(g_uslot);
 }
 
 static uint8_t *scratch(size_t n) {

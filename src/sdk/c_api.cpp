@@ -47,4 +47,12 @@ int cereza_sdk_time_clock_override(float* out_value) {
     return sdk::read_game_clock_override(*out_value) ? 1 : 0;
 }
 
+int cereza_sdk_time_probe(uint64_t time_manager_vaddr, CerezaTimeProbe* out) {
+    if (out == nullptr) {
+        return 0;
+    }
+    return sdk::read_time_probe(time_manager_vaddr, out->measured_ms, out->target_period_ms,
+                                out->frame_step, out->clock_override) ? 1 : 0;
+}
+
 } // extern "C"

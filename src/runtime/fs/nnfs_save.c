@@ -1,6 +1,8 @@
 /* CerezaPC - nn::fs Save Data Journaling & Mount Lifecycle
  * Linux First: Pure POSIX, zero <windows.h> leakage.
  * Budget: <= 350 lines. */
+#include <time.h>
+
 #include "nnfs_internal.h"
 
 #define A0 (c->x[0])
@@ -62,15 +64,32 @@ static void journal_list(FILE *j, const char *work, const char *rel) {
             fprintf(j, "M\t%s\n", sub);
             journal_list(j, work, sub);
         } else {
-            intptr_t f = os_file_open(full, OS_FILE_WRITE);
-            if (f != OS_INVALID_FILE) {
-                os_file_flush(f);
-                os_file_close(f);
-            }
-            fprintf(j, "F\t%s\n", sub);
+            fprintf(j, "F\t%s\n", sub);                /* its data goes to the disk in journal_sync, outside the file lock */
         }
     }
     closedir(d);
+}
+
+/* every file the journal names (F lines, under its W folder) flushed to the disk, before the marker makes the commit
+ * count: a crash after the marker then finds all the data. Needs only the journal's paths, so no file lock. */
+static void journal_sync(const char *journal) {
+    char line[MAX_PATH + 8], work[MAX_PATH] = "", full[MAX_PATH];
+    FILE *j = fopen(journal, "r");
+    if (!j) return;
+    while (fgets(line, sizeof line, j)) {
+        size_t len = strlen(line);
+        while (len && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = 0;
+        if (len < 3) continue;
+        if (line[0] == 'W') snprintf(work, sizeof work, "%s", line + 2);
+        if (line[0] != 'F' || !work[0]) continue;
+        join(full, work, line + 2);
+        intptr_t f = os_file_open(full, OS_FILE_WRITE);
+        if (f != OS_INVALID_FILE) {
+            os_file_flush(f);
+            os_file_close(f);
+        }
+    }
+    fclose(j);
 }
 
 static int journal_apply(const char *marker) {
@@ -238,6 +257,12 @@ void fs_IsSaveDataExisting(Ctx *c) {
     RET(save_exists());
 }
 
+static double commit_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
 void fs_Commit(Ctx *c) {
     const char *name = STR(0);
     char journal[MAX_PATH], marker[MAX_PATH];
@@ -253,6 +278,7 @@ void fs_Commit(Ctx *c) {
         RET(0);
         return;
     }
+    double t0 = commit_ms(), t_sync = 0.0, t_locked;
     commit_lock();
     snprintf(journal, sizeof journal, "%s.journal.%lu", m->root, (unsigned long)getpid());
     snprintf(marker, sizeof marker, "%s.commit", m->root);
@@ -262,7 +288,19 @@ void fs_Commit(Ctx *c) {
         fprintf(j, "W\t%s\nR\t%s\n", m->work, m->root);
         for (int i = 0; i < m->tomb_n; i++) fprintf(j, "D\t%s\n", m->tomb[i]);
         journal_list(j, m->work, "");
-        ok = (fflush(j) == 0) && (fsync(fileno(j)) == 0);
+        ok = fflush(j) == 0;
+    }
+    if (ok) tomb_clear(m);                           /* in the journal now: it deletes them, even after a crash */
+    /* The fsyncs (70 ms measured on btrfs, mostly the save files) and the rest need only paths: the file lock goes now, so the game's other
+     * reads (area streaming) do not wait for the disk. commit_lock stays: commits never overlap. Lock order stays
+     * fs_lock -> commit_lock (fs_lock is not taken again below). */
+    fs_unlock();
+    t_locked = commit_ms() - t0;
+    if (j) {
+        double ts0 = commit_ms();
+        if (ok) journal_sync(journal);
+        ok = ok && fsync(fileno(j)) == 0;
+        t_sync = commit_ms() - ts0;
         fclose(j);
     }
     if (ok) ok = (rename(journal, marker) == 0);
@@ -270,9 +308,10 @@ void fs_Commit(Ctx *c) {
         changes = journal_apply(marker);
         ok = (changes >= 0);
     }
-    if (ok) tomb_clear(m);
     commit_unlock();
-    fs_unlock();
+    printf("[%s] [FS] commit of %s: %d files changed, %.1f ms in all, %.1f ms with the file lock held (fsync %.1f ms, "
+           "outside it)%s\n", ok ? "INFO " : "ERROR", name, changes, commit_ms() - t0, t_locked, t_sync,
+           ok ? "" : ": FAILED");
     RET(ok ? 0 : RESULT_GENERIC_FAILURE);
 }
 

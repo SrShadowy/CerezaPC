@@ -88,7 +88,12 @@ static void queue_submit(Ctx *c) {                       /* (queue, count, const
 
 static void queue_finish(Ctx *c) {
     (void)c;
+    double t0 = cvk_now_ms();
     cvk_swap_flush();
+    double t1 = cvk_now_ms();
+    cvk_exec_drain();                                    /* what the pending submit wrote back in guest memory */
+    cvk_stall_add(CVK_STALL_FLUSH, t1 - t0);
+    cvk_stall_add(CVK_STALL_DRAIN, cvk_now_ms() - t1);
     pthread_mutex_lock(&g_cvk.lock);
     vkQueueWaitIdle(g_cvk.queue);
     pthread_mutex_unlock(&g_cvk.lock);
@@ -99,15 +104,22 @@ static void queue_present(Ctx *c) {                      /* (queue, window, text
     int i = (int)A2;
     display_present_plan(1);
     if (w && i >= 0 && i < w->count && w->tex[i]) {
+        double t0 = cvk_now_ms();
         cvk_swap_flush();
+        double t1 = cvk_now_ms();
         pthread_mutex_lock(&g_cvk.lock);
         cvk_swap_present(w->tex[i]);
         cvk_diag_present(w->tex[i]);
-        cvk_stall_frame();
         pthread_mutex_unlock(&g_cvk.lock);
+        double t2 = cvk_now_ms();
+        cvk_stall_add(CVK_STALL_FLUSH, t1 - t0);
+        cvk_stall_add(CVK_STALL_PRESENT, t2 - t1);
+        cvk_stall_frame();
         if (w->count <= 1) cvk_swap_flush();
     }
+    double tp0 = cvk_now_ms();
     display_pace();
+    cvk_stall_add(CVK_STALL_PACE, cvk_now_ms() - tp0);
     display_present_done(0);
 }
 
@@ -158,10 +170,18 @@ static void win_get_crop(Ctx *c) {
     for (int i = 0; i < 4; i++) wr32(A1 + (uint64_t)i * 4, (uint32_t)w->crop[i]);
 }
 
-/* ---- sync: work is finished when the submit returns; the window's sync paces to the display */
+/* ---- sync: a submit may still run on the GPU (cvk_exec.c CVK_ASYNC): waiting on a sync finishes it, so what the game
+ * reads after the wait is there; the window's sync paces to the display */
 static void sync_initialize(Ctx *c) { nvn_hnew(A0, CVK_K_SYNC, 8); RET(1); }
 static void sync_wait(Ctx *c) {
-    if (A0 && A0 == g_window_sync) display_wait_refresh();
+    double t0 = cvk_now_ms();
+    if (A0 && A0 == g_window_sync) {
+        display_wait_refresh();
+        cvk_stall_add(CVK_STALL_PACE, cvk_now_ms() - t0);
+    } else {
+        cvk_exec_drain();
+        cvk_stall_add(CVK_STALL_DRAIN, cvk_now_ms() - t0);
+    }
     RET(0);
 }
 
