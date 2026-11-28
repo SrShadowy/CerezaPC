@@ -28,6 +28,8 @@ CLANG = os.environ.get("CLANG", "clang")
 JOBS = int(os.environ.get("JOBS", os.cpu_count() or 4))
 OPTNONE_LIMIT = 4000
 
+RUNTIME_MODULES = ("core", "plat", "audio", "fs", "hid", "movie", "cxx", "nn", "tex", "nvn", "ui")
+
 INC_DIRS = [
     f"--embed-dir={RUNTIME}",
     "-I", str(RUNTIME / "posix"),
@@ -39,7 +41,7 @@ INC_DIRS = [
     "-I", str(RUNTIME / "third_party"),
     "-I", str(GEN),
     "-I", str(SRC / "hooks"),
-]
+] + [flag for sub in RUNTIME_MODULES for flag in ("-I", str(RUNTIME / sub))]
 
 GAME_FLAGS = [
     "-O2", "-ffp-contract=off", "-w", "-fno-strict-aliasing", "-mcx16", "-fPIC",
@@ -55,7 +57,7 @@ HOST_FLAGS = [
 ] + INC_DIRS
 
 # cvk's shader cache (cvk_shader.c) is valid for one translator: its sources' hash is part of every cache key
-CVK_MX_SOURCES = [RUNTIME / n for n in ("mx_translate.c", "mx_translate.h", "mx_ops.h", "vk_glslang_shim.c")]
+CVK_MX_SOURCES = sorted((RUNTIME / "nvn").glob("mx_*.*")) + [RUNTIME / "nvn" / "vk_glslang_shim.c"]
 CVK_MX_STAMP = hashlib.sha1(b"".join(f.read_bytes() for f in CVK_MX_SOURCES)).hexdigest()[:16]
 HOST_FLAGS.append(f"-DCVK_MX_STAMP=0x{CVK_MX_STAMP}ull")
 
@@ -209,8 +211,8 @@ def step_game_lib():
     sources.append(GEN / "imports.c")
     sources.append(GENRT / "sdklift_gen.c")
     sources.extend(sorted((SRC / "hooks").glob("hooks_*.c")))
-    sources.append(RUNTIME / "game_shim.c")
-    sources.append(RUNTIME / "wt_tables.c")
+    sources.append(RUNTIME / "core" / "game_shim.c")
+    sources.append(RUNTIME / "core" / "wt_tables.c")
 
     tasks = []
     for s in sources:
@@ -242,11 +244,8 @@ def step_runtime():
     OBJ_HOST.mkdir(parents=True, exist_ok=True)
     ignore = {"game_shim.c", "wt_tables.c"}         # compiled into the game library (step_game_lib)
     sources = [p for p in RUNTIME.glob("*.c") if p.name not in ignore]
-    sources.extend(sorted((RUNTIME / "nvn_vk").glob("*.c")))
-    sources.extend(sorted((RUNTIME / "cvk").glob("*.c")))      # cvk: the project's own engine (renderer = cereza)
-    sources.append(RUNTIME / "plat_posix.c")
-    sources.append(RUNTIME / "plat_audio_sdl.c")
-    sources.append(RUNTIME / "sdkdata.c")
+    for sub in RUNTIME_MODULES + ("nvn_vk", "cvk"):
+        sources.extend(p for p in sorted((RUNTIME / sub).glob("*.c")) if p.name not in ignore)
     # QA: the runtime selftests (nnsdk2.c calls run_all_sdk_selftests under WT_SDK_SELFTEST). They live in tests/
     # by rule (no *_selftest code in src/runtime) and link against the runtime units, so they are built here.
     tests_dir = ROOT / "tests"
@@ -286,7 +285,7 @@ def step_runtime():
         CLANG, "-shared", "-fPIC", "-O2",
         "-I", str(RUNTIME / "posix"), "-I", str(RUNTIME),
         "-D_GNU_SOURCE", "-D__declspec(x)=",
-        str(RUNTIME / "vk_glslang_shim.c"),
+        str(RUNTIME / "nvn" / "vk_glslang_shim.c"),
         "-lglslang", "-lglslang-default-resource-limits",
         "-o", str(glslang_so)
     ]

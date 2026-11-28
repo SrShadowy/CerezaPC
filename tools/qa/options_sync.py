@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Confere que o menu F1 (src/runtime/pcmenu.c) e o launcher (launcher/core/options_schema.py) listam as mesmas opções.
+"""Confere que o menu F1 (src/runtime/ui/pcmenu.c) e o launcher (launcher/core/options_schema.py) listam as mesmas opções.
 
 Compara, para cada opção que o menu mostra (k_tabs): a página e a lista de valores. Falha também se uma opção do launcher
 não estiver no menu. Sai com 0 se tudo bate e com 1 se houver diferença (a lista de diferenças vai para a saída).
@@ -27,7 +27,7 @@ def parse_menu(source: str):
 
 
 def main() -> int:
-    pages, values = parse_menu((ROOT / "src/runtime/pcmenu.c").read_text(encoding="utf-8"))
+    pages, values = parse_menu((ROOT / "src/runtime/ui/pcmenu.c").read_text(encoding="utf-8"))
     schema = {o.key: o for o in OPTIONS}
     problems = []
     for key, page in pages.items():
