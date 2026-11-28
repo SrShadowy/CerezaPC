@@ -249,9 +249,9 @@ def step_runtime():
     sources.append(RUNTIME / "sdkdata.c")
     # QA: the runtime selftests (nnsdk2.c calls run_all_sdk_selftests under WT_SDK_SELFTEST). They live in tests/
     # by rule (no *_selftest code in src/runtime) and link against the runtime units, so they are built here.
-    selftests = ROOT / "tests" / "runtime_selftests.c"
-    if selftests.exists():
-        sources.append(selftests)
+    tests_dir = ROOT / "tests"
+    if tests_dir.exists():
+        sources.extend(sorted(tests_dir.glob("*.c")))
 
     tasks = []
     seen = set()

@@ -98,5 +98,7 @@ void hid_GetPlayerLedPattern(Ctx *c);
 void nnhid_test_set_mode(int on);
 void nnhid_test_set_kb(int on);
 void nnhid_test_key(int vk, int down);
+void nnhid_test_mouse_mode(int on);
+void nnhid_test_mouse(int dx, int dy);
 
 #endif /* CEREZA_NNHID_INTERNAL_H */

@@ -28,7 +28,7 @@ static long long g_anchor_poll, g_anchor_cand_poll;
 
 static void route_random_reset(int anchor) {
     static int route = -1;                               /* not in normal play: it records input_last.rec too */
-    if (route < 0) route = getenv("WT_PLAY") != NULL || getenv("WT_REC") != NULL;
+    if (route < 0) route = (getenv("WT_PLAY") != NULL || getenv("WT_REC") != NULL) && !getenv("WT_PAD_SELFTEST");
     if (!route) return;
     *(volatile uint32_t *)(uintptr_t)GAME_RANDOM_STATE = 0x2545f491u + (uint32_t)anchor;
 }

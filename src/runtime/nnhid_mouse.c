@@ -11,6 +11,21 @@ int  nnpad_mouse_cfg(float *sens, int *invert);
 void display_mouse_want(int on);
 void display_mouse_take(int *dx, int *dy);
 
+static int g_test_mouse_on;
+static int g_test_mdx;
+static int g_test_mdy;
+
+void nnhid_test_mouse_mode(int on) {
+    g_test_mouse_on = on;
+    g_test_mdx = 0;
+    g_test_mdy = 0;
+}
+
+void nnhid_test_mouse(int dx, int dy) {
+    g_test_mdx += dx;
+    g_test_mdy += dy;
+}
+
 int nnhid_mouse_stick(int *ox, int *oy) {
     static struct timespec last;
     static int lx, ly, want = -1;
@@ -38,7 +53,14 @@ int nnhid_mouse_stick(int *ox, int *oy) {
     }
 
     int dx = 0, dy = 0;
-    display_mouse_take(&dx, &dy);
+    if (g_test_mouse_on) {
+        dx = g_test_mdx;
+        dy = g_test_mdy;
+        g_test_mdx = 0;
+        g_test_mdy = 0;
+    } else {
+        display_mouse_take(&dx, &dy);
+    }
     last = now;
 
     if (dt <= 0.0 || dt > 0.1) dt = 1.0 / 60.0;

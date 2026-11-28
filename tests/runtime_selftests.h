@@ -17,6 +17,7 @@ int nnfs_selftest(Ctx *c);
 int nnhid_selftest(Ctx *c);
 int nnhid_pad_selftest(void);
 int astc_payload_selftest(void);
+int close5_lead_selftest(Ctx *c);
 void run_all_sdk_selftests(void);
 
 #ifdef __cplusplus

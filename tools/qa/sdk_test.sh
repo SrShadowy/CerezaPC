@@ -9,17 +9,29 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 BUILD_DIR="${ROOT_DIR}/build"
 SDK_DIR="${ROOT_DIR}/SDK"
 
+CC="${CC:-clang}"
 CXX="${CXX:-clang++}"
 
 echo "=== [1/3] Garantindo Build Atualizado do Mini-SDK ==="
 "${ROOT_DIR}/tools/build/build_sdk.sh"
 
-echo "=== [2/3] Compilando Suíte de Testes Empíricos ==="
-TEST_SRC="${ROOT_DIR}/tools/qa/sdk_test.cpp"
+echo "=== [2/3] Compilando Suíte Modular de Testes Empíricos ==="
+QA_DIR="${ROOT_DIR}/tools/qa"
+OBJ_DIR="${BUILD_DIR}/obj_qa"
 TEST_BIN="${BUILD_DIR}/sdk_test"
+mkdir -p "${OBJ_DIR}"
+
+"${CC}" -std=c11 -O2 -Wall -Wextra -I"${SDK_DIR}" \
+    -c "${QA_DIR}/sdk_test_c_api.c" -o "${OBJ_DIR}/sdk_test_c_api.o"
 
 "${CXX}" -std=c++20 -O2 -Wall -Wextra -I"${SDK_DIR}" \
-    "${TEST_SRC}" -L"${BUILD_DIR}" -lcereza_sdk -lm \
+    "${QA_DIR}/sdk_test.cpp" \
+    "${QA_DIR}/sdk_test_core.cpp" \
+    "${QA_DIR}/sdk_test_time.cpp" \
+    "${QA_DIR}/sdk_test_gameplay.cpp" \
+    "${QA_DIR}/sdk_test_graphics.cpp" \
+    "${OBJ_DIR}/sdk_test_c_api.o" \
+    -L"${BUILD_DIR}" -lcereza_sdk -lm \
     -o "${TEST_BIN}"
 
 echo "=== [3/3] Executando Validação Empírica (Zero Regressão) ==="

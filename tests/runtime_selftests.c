@@ -15,6 +15,8 @@
 #include "os_sync.h"
 #include "nnhid_internal.h"
 #include "tex_decode.h"
+#include "image_layout.h"
+#include "plat.h"
 
 /* Forward declarations for selftest helpers */
 int bcat_dirname_valid(const char *s);
@@ -237,13 +239,52 @@ static int th_six(uint32_t id, float accel[3], float gyro[3], int *rest) {
     *rest = (int)c.x[0];
     return rd32((uint64_t)(uintptr_t)buf + 0x58) == 1;
 }
-static void th_test_mode(int on) { nnhid_test_set_mode(on); }
+static void th_test_mode(int on) { nnhid_test_set_mode(on); nnhid_test_mouse_mode(on); }
 static void th_kb(int on) { nnhid_test_set_kb(on); }
 static void th_key(int vk, int down) { nnhid_test_key(vk, down); }
-static void th_mouse(int dx, int dy) { (void)dx; (void)dy; }
+static void th_mouse(int dx, int dy) { nnhid_test_mouse(dx, dy); }
 static uint32_t th_led(uint32_t id) {
     Ctx c; memset(&c, 0, sizeof(c)); c.x[0] = (uint64_t)(uintptr_t)&id;
     hid_GetPlayerLedPattern(&c); return (uint32_t)c.x[0];
+}
+
+#ifdef __linux__
+static int linux_addr_perms(uint64_t addr, char out[5]) {
+    FILE *f = fopen("/proc/self/maps", "r");
+    char line[512];
+    if (!f) return 0;
+    while (fgets(line, sizeof line, f)) {
+        unsigned long long lo = 0, hi = 0;
+        char perms[8] = {0};
+        if (sscanf(line, "%llx-%llx %4s", &lo, &hi, perms) == 3 && addr >= lo && addr < hi) {
+            memcpy(out, perms, 5);
+            fclose(f);
+            return 1;
+        }
+    }
+    fclose(f);
+    return 0;
+}
+#endif
+
+int close5_lead_selftest(Ctx *c) {
+    int bad = 0, n = 0;
+    (void)c;
+    if (!getenv("WT_NO_PROTECT") && sdk_image_ready()) {
+        n += 3;
+#ifdef __linux__
+        char p_text[5] = {0}, p_ro[5] = {0}, p_data[5] = {0};
+        if (!linux_addr_perms(0x7100000000ull, p_text) || p_text[1] == 'w') { bad++; printf("  close5 lead: the first text page is writable\n"); }
+        if (!linux_addr_perms(GUEST_BASE + GUEST_RO_END - 1, p_ro) || p_ro[1] == 'w') { bad++; printf("  close5 lead: the last read-only data byte is writable\n"); }
+        if (!linux_addr_perms(GUEST_BASE + GUEST_RO_END, p_data) || p_data[0] != 'r' || p_data[1] != 'w') { bad++; printf("  close5 lead: data segment not writable or text not readable\n"); }
+#else
+        if (!IsBadWritePtr((void *)(uintptr_t)0x7100000000ull, 1)) { bad++; printf("  close5 lead: the first text page is writable\n"); }
+        if (!IsBadWritePtr((void *)(uintptr_t)(GUEST_BASE + GUEST_RO_END - 1), 1)) { bad++; printf("  close5 lead: the last read-only data byte is writable\n"); }
+        if (IsBadWritePtr((void *)(uintptr_t)(GUEST_BASE + GUEST_RO_END), 1) || IsBadReadPtr((void *)(uintptr_t)0x7100000000ull, 16)) { bad++; printf("  close5 lead: data segment not writable or text not readable\n"); }
+#endif
+    }
+    printf("  close5 lead (image protection): %d cases, %d failed\n", n, bad);
+    return bad;
 }
 
 int nnhid_pad_selftest(void) {
@@ -270,6 +311,7 @@ void run_all_sdk_selftests(void) {
     bad += libc_selftest(c);
     bad += bcat_selftest(c);
     bad += nnfs_selftest(c);
+    bad += close5_lead_selftest(c);
     /* nvn_sdk_selftest walks the game's texture builders and needs sdk.elf loaded (sdk_image_ready): it is not part
      * of the offline suite (it segfaults with an empty image). astc_payload_selftest is self-contained. */
     bad += astc_payload_selftest();
