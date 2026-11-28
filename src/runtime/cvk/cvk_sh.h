@@ -40,7 +40,15 @@ void cvk_shader_build(CvkShader *sh, const MxIn *in);
 void cvk_shader_wait(CvkShader *sh);                             /* until it is ready or failed */
 CvkShader *cvk_shader_variant(const CvkProgram *p, int s, uint32_t int_attrs, uint32_t sint_attrs, uint32_t int_tex,
                               uint32_t sint_tex, uint32_t force_out);
+uint64_t cvk_shader_stamp(void);
+const char *cvk_shader_cache_dir(void);
 void cvk_shader_report(FILE *out);
+
+/* cvk_varcache.c: persistent draw-time variant index + pre-warm for GPL */
+void cvk_varcache_record(uint64_t base_key, int stage, uint32_t int_attrs, uint32_t sint_attrs, uint32_t int_tex,
+                         uint32_t sint_tex, uint32_t force_out);
+void cvk_varcache_prewarm(uint64_t base_key, int stage, const CvkStage *st, const uint8_t *code, const uint8_t *cdata);
+void cvk_varcache_report(FILE *out);
 
 /* cvk_pipeq.c: pipeline workers and the run's pipeline cache; state words: 0 making, 1 made, -1 failed */
 VkPipelineCache cvk_pipeq_cache(void);

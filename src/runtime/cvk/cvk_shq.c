@@ -70,6 +70,8 @@ static void run_job(Job *j) {
         made[s] = make_stage(j, s, frag_in);
         if (s == MX_COMPUTE) cvk_pipe_prewarm_compute(made[s]);   /* its pipeline needs no draw state: start it now */
         cvk_gpl_prewarm(made[s]);                   /* vertex, fragment: its pipeline library (cvk_gpl.c) */
+        if (made[s] && made[s]->state == CVK_SH_READY && (s == MX_VERTEX || s == MX_FRAGMENT))
+            cvk_varcache_prewarm(made[s]->key, s, &j->js[s].st, j->js[s].code, j->js[s].cdata);
         __atomic_fetch_add(&g_stages_done, 1, __ATOMIC_RELAXED);
     }
     pthread_mutex_lock(&g_q_lock);

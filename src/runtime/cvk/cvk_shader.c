@@ -116,9 +116,16 @@ static void finish(CvkShader *sh, int state) {
 }
 
 static int cache_dir(void) {
-    if (g_cache_on >= 0) return g_cache_on;
+    int on = __atomic_load_n(&g_cache_on, __ATOMIC_ACQUIRE);
+    if (on >= 0) return on;
+    pthread_mutex_lock(&g_sh_lock);
+    on = __atomic_load_n(&g_cache_on, __ATOMIC_RELAXED);
+    if (on >= 0) {
+        pthread_mutex_unlock(&g_sh_lock);
+        return on;
+    }
     const char *e = getenv("CVK_SHADER_CACHE");
-    g_cache_on = !(e && e[0] == '0');
+    on = !(e && e[0] == '0');
     char base[512];
     snprintf(base, sizeof base, "%s", gfx_options()->path);       /* <game>/config/graphics.ini -> <game>/cache */
     for (int k = 0; k < 2; k++) {
@@ -136,8 +143,18 @@ static int cache_dir(void) {
     mkdir(top, 0755);
     mkdir(g_dir, 0755);
 #endif
-    if (g_cache_on) LOG_I("CVK", "shader cache: %s", g_dir);
-    return g_cache_on;
+    if (on) LOG_I("CVK", "shader cache: %s", g_dir);
+    __atomic_store_n(&g_cache_on, on, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(&g_sh_lock);
+    return on;
+}
+
+uint64_t cvk_shader_stamp(void) {
+    return (uint64_t)CVK_MX_STAMP;
+}
+
+const char *cvk_shader_cache_dir(void) {
+    return cache_dir() ? g_dir : NULL;
 }
 
 static void cache_path(char *out, size_t n, uint64_t key) {
@@ -287,6 +304,7 @@ void cvk_shader_report(FILE *out) {
                  "failed: %ld translation, %ld GLSL, %ld module\n",
             g_made, g_ms_tr, g_ms_spv, g_cached, g_written, g_failed_tr, g_failed_spv, g_failed_vk);
     fprintf(out, "cvk: shader variants made for draws: %ld\n", g_variants);
+    cvk_varcache_report(out);
     fprintf(out, "cvk: modules per stage: vertex %ld, fragment %ld, geometry %ld, tess control %ld, tess eval %ld, compute %ld\n",
             g_per_stage[0], g_per_stage[1], g_per_stage[2], g_per_stage[3], g_per_stage[4], g_per_stage[5]);
 }
@@ -331,6 +349,9 @@ CvkShader *cvk_shader_variant(const CvkProgram *p, int s, uint32_t int_attrs, ui
     if (mine) {
         cvk_shader_build(sh, &in);
         __atomic_fetch_add(&g_variants, 1, __ATOMIC_RELAXED);
+        if (base && sh->state == CVK_SH_READY) {
+            cvk_varcache_record(base->key, s, int_attrs, sint_attrs, int_tex, sint_tex, force_out);
+        }
     } else {
         cvk_shader_wait(sh);
     }
