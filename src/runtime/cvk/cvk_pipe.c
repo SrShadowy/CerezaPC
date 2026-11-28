@@ -76,14 +76,21 @@ static void layout_bindings(CvkLayout *l, const CvkShader *sh) {
     }
 }
 
-static VkDescriptorSetLayout set_layout(const CvkLayout *l, int set) {
+static VkDescriptorSetLayout set_layout(CvkLayout *l, int set, uint32_t max_dyn) {
     VkDescriptorSetLayoutBinding b[64];
+    uint32_t dyn_used = 0;
     for (int i = 0; i < l->nb[set]; i++) {
         const CvkBinding *x = &l->b[set][i];
         static const VkDescriptorType type[4] = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                                                  VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                                  VK_DESCRIPTOR_TYPE_STORAGE_IMAGE};
-        b[i] = (VkDescriptorSetLayoutBinding){.binding = x->binding, .descriptorType = type[x->kind], .descriptorCount = 1,
+        VkDescriptorType dt = type[x->kind];
+        if (x->kind == CVK_B_CBUF && x->index >= 3 && x->index < 17 && dyn_used < max_dyn) {
+            dt = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+            l->dyn_mask[set] |= 1ull << (i & 63);
+            dyn_used++;
+        }
+        b[i] = (VkDescriptorSetLayoutBinding){.binding = x->binding, .descriptorType = dt, .descriptorCount = 1,
                                               .stageFlags = stage_flag(x->stage)};
     }
     VkDescriptorSetLayoutCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
@@ -112,9 +119,10 @@ static const CvkLayout *layout_get_locked(const CvkShader *vs, const CvkShader *
     int compute = vs && vs->stage == MX_COMPUTE;
     l->nsets = compute ? 2 : CVK_SETS;           /* graphics: the fragment sets even without a fragment stage */
     int sets_ok = 1;
+    uint32_t max_dyn = g_cvk.props.limits.maxDescriptorSetStorageBuffersDynamic / (compute ? 1u : 2u);
     for (int i = 0; i < l->nsets; i++) {
         int other = (lib == 1 && i >= 2) || (lib == 2 && i < 2);
-        l->set[i] = other ? VK_NULL_HANDLE : set_layout(l, i);
+        l->set[i] = other ? VK_NULL_HANDLE : set_layout(l, i, (i & 1) ? 0u : max_dyn);
         sets_ok = sets_ok && (other || l->set[i]);
     }
     VkPushConstantRange pc = {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, 24};   /* MXPC with mx_fcs */

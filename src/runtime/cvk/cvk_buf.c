@@ -387,6 +387,10 @@ uint32_t cvk_buf_submit_gen(void) {
     return (uint32_t)g_submit_seq;
 }
 
+uint32_t cvk_buf_copy_gen(void) {
+    return g_gen;
+}
+
 void cvk_buf_slot(int slot) {
     g_bslot = slot >= 0 && slot < CVK_EXEC_SLOTS ? slot : 0;
     g_gen++;

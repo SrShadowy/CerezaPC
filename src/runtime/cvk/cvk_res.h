@@ -80,6 +80,7 @@ void cvk_buf_slot(int slot);
 void cvk_buf_reset_slot(int slot);
 void cvk_buf_reset(void);
 uint32_t cvk_buf_submit_gen(void);
+uint32_t cvk_buf_copy_gen(void);
 void cvk_buf_report(FILE *out);
 void *cvk_buf_persistent(VkDeviceSize cap, VkBuffer *buf);                  /* a host-cached buffer of its own: its map */
 /* cvk_bufcache.c: large read-only copies kept across submits while the write watch says they are unchanged */

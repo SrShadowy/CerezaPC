@@ -63,6 +63,7 @@ typedef struct CvkLayout {
     VkPipelineLayout layout;
     VkDescriptorSetLayout set[CVK_SETS];
     int nsets, lib, nb[CVK_SETS];           /* nsets: CVK_SETS graphics, 2 compute; lib: 1 / 2 a stage alone (cvk_gpl.c) */
+    uint64_t dyn_mask[CVK_SETS];
     CvkBinding b[CVK_SETS][64];
     struct CvkLayout *next;
 } CvkLayout;
@@ -88,10 +89,9 @@ void cvk_bind_resolve(const CvkDrawState *s, int stage, uint32_t tex_mask, uint3
                       uint32_t *int_tex, uint32_t *sint_tex);
 void cvk_bind_prepare(VkCommandBuffer cmd, CvkPass *pass, const CvkLayout *l, CvkBound *b);
 int cvk_bind_sets(const CvkLayout *l, const CvkDrawState *s, CvkProgram *const prog[6], const CvkShader *const sh[6],
-                  CvkBound *b, VkDescriptorSet sets[CVK_SETS]);
+                  CvkBound *b, VkDescriptorSet sets[CVK_SETS], uint32_t *dyn_offs, uint32_t *ndyn);
 void cvk_bind_done(const CvkLayout *l, const CvkShader *const sh[6], CvkBound *b);
-void cvk_bind_slot(int slot);
-void cvk_bind_reset_slot(int slot); void cvk_bind_reset(void);
+void cvk_bind_slot(int slot); void cvk_bind_reset_slot(int slot); void cvk_bind_reset(void);
 void cvk_bind_report(FILE *out);
 
 /* cvk_draw.c / cvk_comp.c: one draw or dispatch, recorded into the submit's command buffer (cvk_exec.c owns the pass) */

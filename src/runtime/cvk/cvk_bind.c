@@ -23,10 +23,17 @@ typedef struct {
 } C2Cache;
 
 typedef struct {
+    uint64_t addr, size;
+    uint32_t gen;
+    CvkSpan span;
+} UboCache;
+
+typedef struct {
     VkDescriptorPool pool[64];
     int npool, curpool;
     uint32_t c2_gen;
     C2Cache c2[6];
+    UboCache ubo[6][14];
 } BindSlot;
 
 static BindSlot g_slot[CVK_EXEC_SLOTS];
@@ -236,7 +243,22 @@ static inline int buffer_of(BindSlot *bs, const CvkDrawState *s, const CvkProgra
     if (x->index == 0) return cvk_buf_dummy(out);
     if (x->index == 1) return p && p->st[st].cdata && cvk_buf_copy(p->st[st].cdata, p->st[st].cdata_size, out);
     if (x->index == 2) return c2_table_cached(bs, s, st, sh ? sh->meta.tex_units : 0xffffffffu, out);
-    if (x->index >= 3 && x->index < 17) return cvk_buf_copy(s->ubo[st][x->index - 3].addr, s->ubo[st][x->index - 3].size, out);
+    if (x->index >= 3 && x->index < 17) {
+        int u = x->index - 3;
+        const CvkRange *r = &s->ubo[st][u];
+        uint32_t cgen = cvk_buf_copy_gen();
+        UboCache *uc = &bs->ubo[st][u];
+        if (uc->gen == cgen && uc->addr == r->addr && uc->size == r->size) {
+            *out = uc->span;
+            return 1;
+        }
+        if (!cvk_buf_copy(r->addr, r->size, out)) return 0;
+        uc->addr = r->addr;
+        uc->size = r->size;
+        uc->gen = cgen;
+        uc->span = *out;
+        return 1;
+    }
     return 0;
 }
 
@@ -258,48 +280,75 @@ static VkDescriptorImageInfo image_info(const CvkBinding *x, const CvkShader *sh
     return (VkDescriptorImageInfo){smp, v, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 }
 
+typedef struct {
+    uint32_t set_index;
+    uint32_t write_start;
+    uint32_t write_count;
+    VkDescriptorSetLayout dsl;
+    uint64_t cache_key;
+    uint64_t valid_mask;
+    const uint8_t *raw_infos;
+} PendingSetMiss;
+
+static inline uint32_t build_set_writes(BindSlot *bs, const CvkLayout *l, int set, const CvkDrawState *s,
+                                        CvkProgram *const prog[6], const CvkShader *const sh[6], CvkBound *b,
+                                        VkWriteDescriptorSet *w, VkDescriptorBufferInfo *bi, VkDescriptorImageInfo *ii,
+                                        uint32_t n, uint32_t *dyn_offs, uint32_t *ndyn, uint64_t *out_mask) {
+    uint64_t valid_mask = 0;
+    for (int i = 0; i < l->nb[set]; i++) {
+        const CvkBinding *x = &l->b[set][i];
+        VkWriteDescriptorSet *wr = &w[n];
+        *wr = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                     .dstBinding = x->binding, .descriptorCount = 1};
+        if (!(set & 1)) {
+            CvkSpan sp;
+            if (!buffer_of(bs, s, prog[x->stage], sh[x->stage], x, &sp)) {
+                cvk_buf_dummy(&sp);
+                g_no_buffer++;
+            }
+            if ((l->dyn_mask[set] >> (i & 63)) & 1u) {
+                dyn_offs[(*ndyn)++] = (uint32_t)sp.off;
+                /* the bound size, as NVN: a read past it gives zero (robustBufferAccess), not the next buffer's bytes */
+                bi[n] = (VkDescriptorBufferInfo){sp.buf, 0, sp.size ? sp.size : 256};
+                wr->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
+            } else {
+                bi[n] = (VkDescriptorBufferInfo){sp.buf, sp.off, sp.size ? sp.size : 256};
+                wr->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            }
+            wr->pBufferInfo = &bi[n];
+        } else {
+            ii[n] = image_info(x, sh[x->stage], b);
+            if (!ii[n].imageView) continue;
+            wr->descriptorType = x->kind == CVK_B_IMAGE ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
+                                                        : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            wr->pImageInfo = &ii[n];
+        }
+        valid_mask |= 1ull << (i & 63);
+        n++;
+    }
+    *out_mask = valid_mask;
+    return n;
+}
+
 /* sets of kind 0 (even) hold buffers, kind 1 (odd) textures and images (cvk_sh.h CVK_SET_OF) */
 int cvk_bind_sets(const CvkLayout *l, const CvkDrawState *s, CvkProgram *const prog[6], const CvkShader *const sh[6],
-                  CvkBound *b, VkDescriptorSet sets[CVK_SETS]) {
+                  CvkBound *b, VkDescriptorSet sets[CVK_SETS], uint32_t *dyn_offs, uint32_t *ndyn) {
     BindSlot *bs = &g_slot[g_bslot];
     if (!bs->c2_gen) bs->c2_gen = 1;
-    VkWriteDescriptorSet w[CVK_SETS * 64];
-    VkDescriptorBufferInfo bi[CVK_SETS * 64];
-    VkDescriptorImageInfo ii[CVK_SETS * 64];
-    VkDescriptorSetLayout miss_dsl[CVK_SETS];
-    VkDescriptorSet miss_ds[CVK_SETS];
-    const uint8_t *miss_ptr[CVK_SETS];
-    uint64_t miss_key[CVK_SETS], miss_mask[CVK_SETS];
-    uint32_t n = 0, miss_n = 0, miss_pos[CVK_SETS], miss_w0[CVK_SETS], miss_wn[CVK_SETS];
+    *ndyn = 0;
+    VkWriteDescriptorSet writes[CVK_SETS * 64];
+    VkDescriptorBufferInfo buf_infos[CVK_SETS * 64];
+    VkDescriptorImageInfo img_infos[CVK_SETS * 64];
+    PendingSetMiss misses[CVK_SETS];
+    VkDescriptorSetLayout miss_dsls[CVK_SETS];
+    VkDescriptorSet miss_sets[CVK_SETS];
+    uint32_t n = 0, miss_count = 0;
     for (int set = 0; set < l->nsets; set++) {
         uint32_t w0 = n;
         uint64_t valid_mask = 0;
-        for (int i = 0; i < l->nb[set]; i++) {
-            const CvkBinding *x = &l->b[set][i];
-            VkWriteDescriptorSet *wr = &w[n];
-            *wr = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                                         .dstBinding = x->binding, .descriptorCount = 1};
-            if (!(set & 1)) {
-                CvkSpan sp;
-                if (!buffer_of(bs, s, prog[x->stage], sh[x->stage], x, &sp)) {
-                    cvk_buf_dummy(&sp);
-                    g_no_buffer++;
-                }
-                bi[n] = (VkDescriptorBufferInfo){sp.buf, sp.off, sp.size ? sp.size : 256};
-                wr->descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-                wr->pBufferInfo = &bi[n];
-            } else {
-                ii[n] = image_info(x, sh[x->stage], b);
-                if (!ii[n].imageView) continue;
-                wr->descriptorType = x->kind == CVK_B_IMAGE ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
-                                                            : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                wr->pImageInfo = &ii[n];
-            }
-            valid_mask |= 1ull << (i & 63);
-            n++;
-        }
+        n = build_set_writes(bs, l, set, s, prog, sh, b, writes, buf_infos, img_infos, n, dyn_offs, ndyn, &valid_mask);
         uint32_t nw = n - w0;
-        const uint8_t *raw = !(set & 1) ? (const uint8_t *)&bi[w0] : (const uint8_t *)&ii[w0];
+        const uint8_t *raw = !(set & 1) ? (const uint8_t *)&buf_infos[w0] : (const uint8_t *)&img_infos[w0];
         uint64_t key = 0;
         VkDescriptorSet cached = cvk_setcache_find(g_bslot, l->set[set], valid_mask, raw, nw, &key);
         if (cached) {
@@ -307,22 +356,18 @@ int cvk_bind_sets(const CvkLayout *l, const CvkDrawState *s, CvkProgram *const p
             n = w0;
             continue;
         }
-        miss_pos[miss_n] = (uint32_t)set;
-        miss_w0[miss_n] = w0;
-        miss_wn[miss_n] = nw;
-        miss_dsl[miss_n] = l->set[set];
-        miss_key[miss_n] = key;
-        miss_mask[miss_n] = valid_mask;
-        miss_ptr[miss_n++] = raw;
+        miss_dsls[miss_count] = l->set[set];
+        misses[miss_count++] = (PendingSetMiss){(uint32_t)set, w0, nw, l->set[set], key, valid_mask, raw};
     }
-    if (!miss_n) return 1;
-    if (!sets_alloc_n(bs, miss_n, miss_dsl, miss_ds)) return 0;
-    for (uint32_t m = 0; m < miss_n; m++) {
-        sets[miss_pos[m]] = miss_ds[m];
-        for (uint32_t k = 0; k < miss_wn[m]; k++) w[miss_w0[m] + k].dstSet = miss_ds[m];
-        cvk_setcache_put(g_bslot, miss_key[m], miss_dsl[m], miss_ds[m], miss_mask[m], miss_ptr[m], miss_wn[m]);
+    if (!miss_count) return 1;
+    if (!sets_alloc_n(bs, miss_count, miss_dsls, miss_sets)) return 0;
+    for (uint32_t m = 0; m < miss_count; m++) {
+        PendingSetMiss *ms = &misses[m];
+        sets[ms->set_index] = miss_sets[m];
+        for (uint32_t k = 0; k < ms->write_count; k++) writes[ms->write_start + k].dstSet = miss_sets[m];
+        cvk_setcache_put(g_bslot, ms->cache_key, ms->dsl, miss_sets[m], ms->valid_mask, ms->raw_infos, ms->write_count);
     }
-    if (n) vkUpdateDescriptorSets(g_cvk.dev, n, w, 0, NULL);
+    if (n) vkUpdateDescriptorSets(g_cvk.dev, n, writes, 0, NULL);
     return 1;
 }
 
