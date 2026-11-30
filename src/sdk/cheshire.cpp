@@ -1,5 +1,4 @@
 #include "../../SDK/gameplay/cheshire.hpp"
-#include "offsets.hpp"
 #include <algorithm>
 
 namespace cereza::sdk {

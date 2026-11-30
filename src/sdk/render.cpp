@@ -1,5 +1,4 @@
 #include "../../SDK/graphics/render.hpp"
-#include "offsets.hpp"
 #include <cmath>
 
 namespace cereza::sdk {

@@ -21,14 +21,21 @@ echo "=== Build Incremental do CerezaPC Mini-SDK (src/sdk/*.cpp) ==="
 SOURCES=(
     "types.cpp"
     "memory.cpp"
+    "memory_scan.cpp"
     "time.cpp"
     "log.cpp"
+    "runtime.cpp"
+    "state_probe.cpp"
+    "world_state.cpp"
+    "game_state.cpp"
+    "infos_export.cpp"
     "cereza.cpp"
     "cheshire.cpp"
     "camera.cpp"
     "input.cpp"
     "render.cpp"
     "saves.cpp"
+    "save_library.cpp"
     "model_lod.cpp"
     "c_api.cpp"
 )
@@ -36,17 +43,41 @@ SOURCES=(
 OBJECTS=()
 RECOMPILED=0
 
+# Regra 3 do AGENTS.md: alterar um offset/fonte recompila SOMENTE as unidades que
+# realmente o incluem. O compilador gera um .d por objeto (-MMD); comparamos cada
+# dependencia com o objeto, em vez de um "-nt" global em offsets.hpp.
+object_is_stale() {
+    local obj="$1" src="$2" depfile="$3" dep
+    if [[ ! -f "${obj}" ]]; then
+        return 0
+    fi
+    if [[ "${src}" -nt "${obj}" ]]; then
+        return 0
+    fi
+    if [[ ! -f "${depfile}" ]]; then
+        return 0
+    fi
+    while IFS= read -r dep; do
+        dep="${dep%\\}"
+        if [[ -f "${dep}" ]] && [[ "${dep}" -nt "${obj}" ]]; then
+            return 0
+        fi
+    done < <(tr ' ' '\n' < "${depfile}")
+    return 1
+}
+
 for src in "${SOURCES[@]}"; do
     SRC_FILE="${SDK_SRC_DIR}/${src}"
     BASE_NAME="$(basename "${src}" .cpp)"
     OBJ_FILE="${OBJ_DIR}/${BASE_NAME}.o"
+    DEP_FILE="${OBJ_DIR}/${BASE_NAME}.d"
     OBJECTS+=("${OBJ_FILE}")
 
-    # Compilação incremental rápida: só recompila se o fonte for mais recente que o objeto
-    if [[ ! -f "${OBJ_FILE}" ]] || [[ "${SRC_FILE}" -nt "${OBJ_FILE}" ]] || [[ "${SDK_SRC_DIR}/offsets.hpp" -nt "${OBJ_FILE}" ]] || [[ "${SDK_SRC_DIR}/guest_internal.hpp" -nt "${OBJ_FILE}" ]]; then
+    if object_is_stale "${OBJ_FILE}" "${SRC_FILE}" "${DEP_FILE}"; then
         echo "  [CXX] src/sdk/${src}"
         "${CXX}" -std=c++20 -O2 -fPIC -Wall -Wextra \
             -I"${SDK_INCLUDE}" -I"${SDK_SRC_DIR}" \
+            -MMD -MF "${DEP_FILE}" \
             -c "${SRC_FILE}" -o "${OBJ_FILE}"
         RECOMPILED=$((RECOMPILED + 1))
     fi

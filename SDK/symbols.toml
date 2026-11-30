@@ -59,3 +59,41 @@ shader_code_minor_min = 0x31
 save_gamedata_str = 0x19bdedf
 save_slotdata_str = 0x19e4c4e
 save_xrefs = ['0x1541084', '0x15410f4', '0x15411b8', '0x15412a8']
+
+[sdk.state_anchors]
+# Metadados (nomes/enderecos), nao codigo do jogo. vaddr = offset de arquivo - 0x1000.
+# Espelhados em src/sdk/game_anchors.hpp; tools/qa/anchors_sync.py valida a paridade.
+cereza_controller_str = 0x19bb832
+cheshire_behavior_str = 0x19bb9e9
+save_gamedata_str = 0x19bdedf
+save_slotdata_str = 0x19e4c4e
+chapter_name_fmt = 0x19cbbeb
+chapter_fmt = 0x19e1a5e
+chapter_100 = 0x19e4a06
+map_name_fmt = 0x19d1eb7
+map_name_compound = 0x19eb3f6
+map_rub_fmt = 0x19ecdd4
+chapter_rub_fmt = 0x19ecdeb
+culling_area_name = 0x19d66f2
+culling_area_lower = 0x19ec740
+display_time = 0x19d9ccf
+magic_gauge_hud = 0x19c1b93
+item_life_behavior = 0x19c0244
+item_magic_behavior = 0x19c1c08
+item_obtain_hud = 0x19c26ac
+condition_preset = 0x19bd3df
+save_thread_fn = 0x153f890
+
+[sdk.state_anchors.xrefs]
+# Call sites ADRP+ADD/LDR que referenciam as chaves de capitulo/mapa.
+chapter_name_fmt = ['0x1298ef0', '0x13093c4']
+chapter_fmt = ['0x1298ebc', '0x1309490']
+map_name_fmt = ['0x10c0834', '0x12af44c', '0x1311b58']
+map_name_compound = ['0x1254d10', '0x1256aa0', '0x12991a4', '0x12c57d4', '0x1328484', '0x13286d0']
+
+[sdk.state_anchors.candidates]
+# CANDIDATOS ESTATICOS REFUTADOS em 2026-11-29: inalterados em duas execucoes reais
+# do jogo (frame-marks 1200->2880 e 1260->1980). Sao ponteiros/tabelas, nao estado.
+# Mantidos so como registro da tentativa; NAO usar como enderecos de vida/itens.
+# Ver docs/re_notes.md secao 9 e tools/qa/state_confirm.py.
+world_state_globals = ['0x5039eb0', '0x5039eb8', '0x503a0a0', '0x50419e0', '0x5041d10', '0x5041d48', '0x5079734']

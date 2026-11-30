@@ -1,5 +1,4 @@
 #include "../../SDK/storage/saves.hpp"
-#include "offsets.hpp"
 
 namespace cereza::sdk {
 

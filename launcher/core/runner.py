@@ -122,6 +122,9 @@ class GameRunner:
         trace_path = logs_dir / "boot_trace.txt"
         env["WT_TRACE"] = str(trace_path)
         log.info(f"Configurado WT_TRACE={trace_path}")
+        infos_path = logs_dir / "infos.txt"
+        env["CEREZA_INFOS_FILE"] = str(infos_path)
+        log.info(f"Configurado CEREZA_INFOS_FILE={infos_path}")
 
         game_cmd = [str(self.cereza_bin), str(self.main_elf)]
         cmd, extra_env = build_launch(opts or LaunchOptions(), game_cmd)

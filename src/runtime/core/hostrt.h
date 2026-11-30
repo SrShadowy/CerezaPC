@@ -32,7 +32,12 @@ ImportFn import_lookup(const char *name);    /* registered handler of an importe
 ImportFn import_lookup_any(const char *name); /* import_lookup, else a handler registered under a name main does not import */
 void call_guest(Ctx *c, uint64_t addr);
 uint64_t guest_function_of(uint64_t host_rip);
+Ctx *current_guest_ctx(void);            /* guest context of the current host thread (watch.c, crash reporter) */
+uint64_t import_address(int sym);         /* what the relocations use for imported symbol `sym` (nncxxrt.c) */
 void print_import_summary(FILE *out);
+void audit_startup(void);                 /* fake audit / WT_STRICT, after the last registration (boot.c) */
+uint64_t icall_first_x0(uint64_t target);/* indirect-call diagnostic (boot_diag.c) */
+void icall_dump(FILE *out, uint64_t main_ctx);
 void trace_printf(const char *fmt, ...);
 /* [Recomps#1] reports in one write (hostrt.c): printf calls between rpt_begin and rpt_end, in code that maps printf to
  * rpt_printf, are written to stdout in one call at the outermost rpt_end */

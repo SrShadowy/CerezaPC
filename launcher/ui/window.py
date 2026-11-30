@@ -18,7 +18,7 @@ from .book_tabs import BookTabs
 from .components import HeaderWidget
 from .gamepad_nav import GamepadNavigator
 from .paper import PaperWidget
-from .tabs import ControlsTab, DevTab, GameLogTab, GraphicsTab, LaunchTab, LogsTab, PlayTab, ToolsTab
+from .tabs import ControlsTab, DevTab, GameLogTab, GraphicsTab, InfosTab, LaunchTab, LogsTab, PlayTab, ToolsTab
 from .theme import WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH
 
 log = get_logger("UI")
@@ -56,6 +56,8 @@ class MainWindow(QMainWindow):
         self.tab_ctrl = ControlsTab(self.cfg.load_controllers(), parent=self)
         self.tab_launch = LaunchTab(load_launch_options(self.cfg.config_dir), parent=self)
         self.tab_game_log = GameLogTab(self.root_dir / "logs" / "game.log", self.runner.is_running, parent=self)
+        self.tab_infos = InfosTab(self.root_dir, self.root_dir / "logs" / "infos.txt",
+                                  self.runner.is_running, parent=self)
         self.tab_tools = ToolsTab(parent=self)
         self.tab_dev = DevTab(self.root_dir / "build" / "routes", parent=self)
         self.tab_logs = LogsTab(root_dir=self.root_dir, parent=self)
@@ -65,6 +67,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.tab_ctrl, tr("Controls"), tr("Two hands, two souls."))
         self.tabs.addTab(self.tab_launch, tr("Preparations"), tr("Travel companions, environment variables and language."))
         self.tabs.addTab(self.tab_game_log, tr("Game Chronicle"), tr("What the game tells, in real time."))
+        self.tabs.addTab(self.tab_infos, tr("Infos"),
+                         tr("Life, items, chapter, map, saves and the addresses the SDK discovered."))
         self.tabs.addTab(self.tab_tools, tr("Tools"), tr("Project tests and audit."))
         self.tabs.addTab(self.tab_dev, tr("Development"), tr("Record and replay QA test routes."))
         self.tabs.addTab(self.tab_logs, tr("Diary"), tr("What the launcher wrote down."))

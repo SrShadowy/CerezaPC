@@ -19,6 +19,10 @@ TEXT_OFFSET = 0x1000
 MODEL_LOD_SELECTOR_SIG = "eb2bb96de923016df91b00f9fd7b02a9fd830091f85f04a9f65705a9f44f06a9"
 MODEL_MANAGER_FORCED_LOD_OFF = 0x350
 
+# O catalogo de ancoras e a descoberta de xrefs vivem em tools/qa/state_anchors.py.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from state_anchors import collect_state_anchors  # noqa: E402
+
 
 def u32_at(data, off):
     return struct.unpack_from("<I", data, off)[0]
@@ -84,15 +88,16 @@ def extract_symbols(elf_path: Path) -> dict:
             return page + (((ins2 >> 10) & 0xFFF) << size)
         return None
 
+    # Um unico passe sobre o .text resolve todos os pares ADRP+ADD/LDR. As buscas
+    # antigas (find_xrefs) e as novas (ancoras de estado) compartilham esse mapa.
+    xref_map = {}
+    for pc in range(0, len(text_data) - 8, 4):
+        resolved = decode_adrp_pair(pc)
+        if resolved is not None:
+            xref_map.setdefault(resolved, []).append(pc)
+
     def find_xrefs(target_va):
-        refs = []
-        if target_va == 0:
-            return refs
-        for i in range(0, len(text_data) - 8, 4):
-            resolved = decode_adrp_pair(i)
-            if resolved == target_va:
-                refs.append(i)
-        return refs
+        return xref_map.get(target_va, []) if target_va else []
 
     def find_bl_callers(target_va):
         refs = []
@@ -174,7 +179,11 @@ def extract_symbols(elf_path: Path) -> dict:
         if model_manager_ptr:
             break
 
+    # Um unico passe (xref_map) alimenta as buscas antigas e o catalogo de ancoras.
+    state_anchors = collect_state_anchors(raw, text_data, TEXT_OFFSET, xref_map)
+
     return {
+        "state_anchors": state_anchors,
         "metadata": {
             "sha256": sha256,
             "build_id": "a1ce2940d813acaba84073fdcc103d09caf93ded",
@@ -286,6 +295,22 @@ def write_toml(symbols: dict, out_path: Path):
         f'save_gamedata_str = {symbols["storage"]["save_gamedata_str"]}',
         f'save_slotdata_str = {symbols["storage"]["save_slotdata_str"]}',
         f'save_xrefs = {symbols["storage"]["save_xrefs"]}',
+        "",
+        "[sdk.state_anchors]",
+        "# Metadados (nomes/enderecos), nao codigo do jogo. vaddr = offset de arquivo - 0x1000.",
+        "# Espelhados em src/sdk/game_anchors.hpp; tools/qa/anchors_sync.py valida a paridade.",
+        *[f"{key} = {value}" for key, value in symbols["state_anchors"]["anchors"].items()],
+        "",
+        "[sdk.state_anchors.xrefs]",
+        "# Call sites ADRP+ADD/LDR que referenciam as chaves de capitulo/mapa.",
+        *[f"{key} = {value}" for key, value in symbols["state_anchors"]["xrefs"].items()],
+        "",
+        "[sdk.state_anchors.candidates]",
+        "# CANDIDATOS ESTATICOS REFUTADOS em 2026-11-29: inalterados em duas execucoes reais",
+        "# do jogo (frame-marks 1200->2880 e 1260->1980). Sao ponteiros/tabelas, nao estado.",
+        "# Mantidos so como registro da tentativa; NAO usar como enderecos de vida/itens.",
+        "# Ver docs/re_notes.md secao 9 e tools/qa/state_confirm.py.",
+        f'world_state_globals = {symbols["state_anchors"]["candidates"]}',
         "",
     ]
     out_path.parent.mkdir(parents=True, exist_ok=True)

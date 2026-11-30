@@ -1,0 +1,15 @@
+# Funcoes liftadas que NAO recebem __attribute__((optnone, noinline)).
+#
+# build_game.py desliga a otimizacao de toda funcao com mais de OPTNONE_LIMIT
+# linhas (4000), porque existem funcoes geradas de ate 158k linhas que custariam
+# minutos/OOM em -O2. O efeito colateral e que hotspots tambem caem na regra.
+#
+# Um nome por linha; '#' inicia comentario. Override por ambiente:
+#   CEREZA_OPTNONE_ALLOW=f_7100aaaaaa,f_7100bbbbbb python3 tools/build/build_game.py
+#
+# perf 2026-11-30 (cycles:u, rota FPS_Low, CEREZA_EXIT_FRAME=4000):
+#   f_71011e124c  37,10% do CPU, 7113 linhas em build/gen/c_017d.c
+#   -O2 em vez de optnone: 57,4/52,4 s -> 36,8/36,5 s para 4000 quadros (-33%),
+#   ultima janela 84/88 -> 128/132 fps, hotspot cai para 12,07%, 0 traps,
+#   37 simbolos globais identicos. Compilacao do arquivo: 12,9 s (vs 1,9 s).
+f_71011e124c

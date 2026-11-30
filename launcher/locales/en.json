@@ -244,6 +244,17 @@
     "The route {name} already exists: choose another name.": "The route {name} already exists: choose another name.",
     "Recording {name}: play, then close the game.": "Recording {name}: play, then close the game.",
     "Select a recorded route first.": "Select a recorded route first.",
-    "Replaying {name}...": "Replaying {name}..."
+    "Replaying {name}...": "Replaying {name}...",
+    "Infos": "Infos",
+    "Life, items, chapter, map, saves and the addresses the SDK discovered.": "Life, items, chapter, map, saves and the addresses the SDK discovered.",
+    "Refresh": "Refresh",
+    "● Game under way — live state from the SDK": "● Game under way — live state from the SDK",
+    "○ Game closed — saves and catalog only": "○ Game closed — saves and catalog only",
+    "Live state": "Live state",
+    "Saves": "Saves",
+    "Runtime and discovery": "Runtime and discovery",
+    "Source": "Source",
+    "Game closed or telemetry disabled": "Game closed or telemetry disabled",
+    "Start the game from the launcher; values appear after the first tick.": "Start the game from the launcher; values appear after the first tick."
   }
 }

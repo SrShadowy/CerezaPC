@@ -30,6 +30,11 @@ mkdir -p "${OBJ_DIR}"
     "${QA_DIR}/sdk_test_time.cpp" \
     "${QA_DIR}/sdk_test_gameplay.cpp" \
     "${QA_DIR}/sdk_test_graphics.cpp" \
+    "${QA_DIR}/sdk_test_runtime.cpp" \
+    "${QA_DIR}/sdk_test_world.cpp" \
+    "${QA_DIR}/sdk_test_game_state.cpp" \
+    "${QA_DIR}/sdk_test_infos.cpp" \
+    "${QA_DIR}/sdk_test_saves.cpp" \
     "${OBJ_DIR}/sdk_test_c_api.o" \
     -L"${BUILD_DIR}" -lcereza_sdk -lm \
     -o "${TEST_BIN}"

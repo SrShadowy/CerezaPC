@@ -16,6 +16,16 @@ Para achar chaves novas que ainda não estão aqui:
 grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 ```
 
+### Variável de build (não é lida pelo runtime)
+
+| Variável | O que faz | Arquivo |
+|---|---|---|
+| `CEREZA_OPTNONE_ALLOW` | Lista de funções liftadas (nomes `f_…`, separados por vírgula/espaco) que **não** recebem `__attribute__((optnone, noinline))` no build do `game.so`. Soma-se à lista versionada `tools/build/optnone_allow.txt`. Serve para experimentos de otimização sem editar o `OPTNONE_LIMIT` global. | `tools/build/build_game.py` |
+
+> `build_game.py` desliga a otimização de funções geradas com mais de 4000 linhas
+> (há uma de 158k). A allowlist é a saída seletiva: o header `.optnone.h` entra no
+> critério de staleness, então alterar a lista recompila **só** os arquivos afetados.
+
 ---
 
 ## 1. Arquivos, caminhos e janela
@@ -37,6 +47,8 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | `WT_TRACE` | Arquivo do trace de boot (padrão `boot_trace.txt`). | `boot.c` |
 | `CEREZA_LOG_LEVEL` | Nível mínimo do log: `DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL`. | `cereza_log.c` |
 | `CEREZA_LOG_FILE` | Também grava o log neste arquivo (modo append). | `cereza_log.c` |
+| `CEREZA_INFOS_FILE` | Telemetria `key=value` da página **Infos** do launcher (padrão: desligada; o launcher define `logs/infos.txt`). Sem ela o tick não faz I/O. | `infos_export.cpp` |
+| `WT_INFOS_EVERY_MS` | Intervalo de escrita da telemetria em **milissegundos** (padrão `10000`). Cadência por tempo, não por quadros: a 144 fps o antigo `600` quadros disparava a cada 4,2 s. A escrita é assíncrona (thread de telemetria, `tmp` + `rename`) e não bloqueia a thread do jogo. `WT_INFOS_EVERY` é aceito como alias. | `infos_export.cpp` |
 | `WT_TITLE` | Título da janela (padrão `CerezaOrigins`). | `display_window.c` |
 | `WT_SHOW` | `0` esconde a janela (testes sem tela); `1` mostra. | `display_window.c` |
 | `WT_WINDOW` | Tamanho da janela `<l>x<a>`; vence `width`/`height` do ini. | `gfx_options.c` |
@@ -95,6 +107,7 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 |---|---|---|
 | `WT_REC` | Grava a entrada neste arquivo (rotas: `tools/qa/route.sh record`). Também liga o passo fixo e o gerador aleatório fixo. | `nnhid_replay.c`, `hooks_timing.c` |
 | `WT_PLAY` | Repete a entrada deste arquivo (rotas: `tools/qa/route.sh play`). Mesmos efeitos de `WT_REC`. | `nnhid_replay.c`, `hooks_timing.c` |
+| `WT_QA_REAL_STEP` | **Só QA.** `1` força o desvio `real_step` mesmo com `WT_REC`/`WT_PLAY`, para uma rota validar o teto de 1 tick do anti-teleporte. O replay **deixa de ser determinístico**; `route.sh` nunca a liga. | `hooks_timing.c` |
 | `WT_GAME_FPS` | Quadros por segundo do jogo (publicada pelo `gfx_options.c` acima de 60). O passo fixo das rotas usa ela: a 120 o jogo anda na velocidade certa. | `gfx_options.c`, `hooks_timing.c` |
 | `WT_PLAY_POLLS` | Um poll gravado vale k polls na repetição (rota gravada a 30 repetida a 60: `2`). | `nnhid_replay.c` |
 | `WT_SEQ`, `WT_SEQ_HZ`, `WT_SEQ_LOG` | Sequência scriptada de botões, sua taxa e o log a cada N passos. | `nnhid_script.c` |
@@ -111,6 +124,17 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | `WT_XINPUT_SYNTH` | Controle XInput sintético (testes). | `nnhid_xinput.c` |
 | `WT_FOCUS_NOTIFY` | `0` desliga o acompanhamento de foco da janela. | `nnmisc.c` |
 | `WT_ERROR_DIALOG` | `0` só registra erros, sem caixa de diálogo (já é assim em execuções scriptadas). | `nnmisc.c` |
+
+> **Nota de QA — o hook sob rotas:** `h_frame_clock` está embutido no código liftado
+> (`build/gen/c_0154.c`) e roda em **todo quadro**, com ou sem ferramenta de QA. Com
+> `WT_REC`/`WT_PLAY` ele cai no desvio **`fixed_step`**: `orig_frame_clock` ainda mede o tempo
+> real, mas o hook sobrescreve `frame_step` com `30/game_fps` (ex.: `0.208` a 144 fps) e zera
+> `owed_step`/`accum_ms`. O log mostra `mode=fixed_step`, `clamps=0` e `step` constante — o tempo
+> **do jogo** fica travado por quadro, não pelo relógio. É intencional (o input gravado cai no mesmo
+> quadro em toda repetição), mas o teto de 1 tick do `real_step` **não é exercitado** — use
+> `WT_QA_REAL_STEP=1` (`timing_ab.sh <s> <rota> <quadro> 1`), uma corrida sem rota, ou
+> `sdk_test_time.cpp`. Janelas de 10 s de parede não são comparáveis entre replays: use
+> `CEREZA_EXIT_FRAME=N` e compare o tempo de parede até o mesmo quadro.
 
 ## 6. Ritmo de quadros, tempo e display
 
@@ -170,27 +194,31 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 
 ## 9. Runtime de baixo nível (depuração do port)
 
+> Os antigos `core/hostrt.c` e `cxx/nncxxrt.c` foram fatiados em `hostrt_*.c` e `cxxrt_*.c`
+> (ver `docs/hostrt-modules.md` e `docs/cxxrt-modules.md`); a coluna "Arquivo" aponta ao
+> módulo que hoje lê cada variável.
+
 | Variável | O que faz | Arquivo |
 |---|---|---|
-| `WT_STRICT` | Falha em qualquer import ligado a uma implementação trivial (auditoria). | `hostrt.c` |
-| `WT_AUDIT_COUNTS`, `WT_AUDIT_DUMP` | Contagem de chamadas por import e dump dos bindings, ao sair. | `hostrt.c` |
-| `WT_IMPORT_COUNTS` | Conta todas as chamadas de imports (`2` lista todos os alcançados). | `hostrt.c` |
-| `WT_IMPORT_WATCH` | Cronometra as chamadas de um import pelo nome. | `hostrt.c` |
+| `WT_STRICT` | Falha em qualquer import ligado a uma implementação trivial (auditoria). | `hostrt_audit.c` |
+| `WT_AUDIT_COUNTS`, `WT_AUDIT_DUMP` | Contagem de chamadas por import e dump dos bindings, ao sair. | `hostrt_audit.c` |
+| `WT_IMPORT_COUNTS` | Conta todas as chamadas de imports (`2` lista todos os alcançados). | `hostrt_import.c` |
+| `WT_IMPORT_WATCH` | Cronometra as chamadas de um import pelo nome. | `hostrt_import.c` |
 | `WT_DUMP_UNREG`, `WT_DUMP_UNREG2`, `WT_DUMP_UNREG_FINAL` | Lista imports sem handler (em momentos diferentes do boot). | `nnmisc.c`, `nnsdk2.c`, `nncxxrt.c` |
 | `WT_NVN_MISSING` | `warn`: função NVN ausente avisa e devolve 0, em vez de parar. | `nvn_stub.c` |
-| `WT_ICALLS` | `<início s>,<duração s>`: registra chamadas indiretas distintas. | `hostrt.c` |
+| `WT_ICALLS` | `<início s>,<duração s>`: registra chamadas indiretas distintas. | `hostrt_dispatch.c` |
 | `WT_CHAIN` | Specs separadas por `;` para rastrear cadeias de chamada no boot. | `boot_diag.c` |
 | `WT_PROF` | `<início s>,<duração s>[,modo]`: amostrador de CPU interno. | `boot_diag.c` |
-| `WT_EXPERIMENT_POKE` | Altera um byte de dados do jogo (**só experimento**). | `hostrt.c` |
-| `WT_NO_PROTECT` | `1` não protege código e constantes contra escrita. | `hostrt.c`, `nnmisc.c` |
+| `WT_EXPERIMENT_POKE` | Altera um byte de dados do jogo (**só experimento**). | `hostrt_dispatch.c` |
+| `WT_NO_PROTECT` | `1` não protege código e constantes contra escrita. | `hostrt_image.c`, `nnmisc.c` |
 | `WT_NO_FMA3` | `1` usa o caminho de CPUs sem FMA3. | `game_shim.c` |
 | `WT_MAIN_STACK` | Tamanho da pilha da thread principal em bytes. | `boot.c` |
 | `WT_GUEST_SPACE_TRY` | Tentativa de reservar o espaço de endereços guest (uso interno no reinício). | `plat_posix.c` |
-| `WT_CODE_PREFETCH` | `0` desliga a pré-leitura do código ao iniciar. | `hostrt.c` |
+| `WT_CODE_PREFETCH` | `0` desliga a pré-leitura do código ao iniciar. | `hostrt_image.c` |
 | `WT_LIFT_INSTALL`, `WT_LIFT_SKIP` | `0` não instala as funções do SDK recompiladas; ou pula as listadas. | `nnsdk2.c` |
 | `WT_OBJ_LOCKFREE` | `0` volta a travar a busca de objetos do `nn::os`. | `os_threads.c` |
-| `WT_EH_STATE`, `WT_UNWIND_LOG` | Tabela antiga de exceções e log de cada quadro de cada `throw`. | `nncxxrt.c`, `nnunwind.c` |
-| `WT_NO_READABLE_CACHE`, `WT_READABLE_FORGET_ALL` | Comportamentos antigos do cache de memória legível. | `nncxxrt.c` |
-| `WT_CXXRT_SELFTEST`, `WT_SDK_SELFTEST`, `WT_NVN_GLTEST` | Autotestes do runtime C++, do SDK e do OpenGL. | `nncxxrt.c`, `nnsdk2.c`, `nvn_c4.c` |
+| `WT_EH_STATE`, `WT_UNWIND_LOG` | Tabela antiga de exceções e log de cada quadro de cada `throw`. | `cxxrt_ehstate.c`, `nnunwind.c` |
+| `WT_NO_READABLE_CACHE`, `WT_READABLE_FORGET_ALL` | Comportamentos antigos do cache de memória legível. | `cxxrt_mem.c` |
+| `WT_CXXRT_SELFTEST`, `WT_SDK_SELFTEST`, `WT_NVN_GLTEST` | Autotestes do runtime C++, do SDK e do OpenGL. | `nncxxrt.c` (orquestrador + selftest), `nnsdk2.c`, `nvn_c4.c` |
 | `WT_TZ_DUMP` | Dump da regra de fuso horário (checagem). | `nntime.c` |
 | `WT_PKZ_JOBS` | Threads do extrator de `.pkz` (padrão 8). | `pkz_dump.c` |

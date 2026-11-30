@@ -2,40 +2,27 @@
 #include "../../SDK/core/memory.hpp"
 #include "../../SDK/core/log.hpp"
 #include "guest_internal.hpp"
+#include "memory_scan.hpp"
 #include "offsets.hpp"
 #include <atomic>
-#include <cstring>
 
 namespace cereza::sdk {
 
 namespace {
 
-constexpr u64 GUEST_PAGE = 0x1000ULL;
+// Offsets exclusivos deste dominio (docs/re_notes.md, "LOD de modelos"). Ficam no .cpp
+// para que altera-los recompile apenas esta unidade (Regra 3 do AGENTS.md).
+constexpr u64 MODEL_LOD_SELECTOR_FN_OFFSET  = 0x142c8d8ULL;
+constexpr u64 MODEL_MANAGER_PTR_OFFSET      = 0x50be1a0ULL;   // .bss: o gerente de modelos
+constexpr u64 MODEL_MANAGER_FORCED_LOD_OFF  = 0x350ULL;       // i32, -1 = por distancia
 
-bool signature_at(u64 vaddr) noexcept {
-    const void* code = internal::resolve_guest_range(vaddr, sizeof internal::MODEL_LOD_SELECTOR_SIG);
-    return code != nullptr &&
-           std::memcmp(code, internal::MODEL_LOD_SELECTOR_SIG, sizeof internal::MODEL_LOD_SELECTOR_SIG) == 0;
-}
+// As 8 primeiras instrucoes do seletor, unicas no .text (symbols.toml model_lod_selector_sig).
+constexpr u32 MODEL_LOD_SELECTOR_SIG[8] = {
+    0x6DB92BEBu, 0x6D0123E9u, 0xF9001BF9u, 0xA9027BFDu,
+    0x910083FDu, 0xA9045FF8u, 0xA90557F6u, 0xA9064FF4u,
+};
 
-// The whole of .text, a page at a time (the selector's known offset is tried first by the caller).
-u64 scan_text() noexcept {
-    const u64 begin = internal::GUEST_MAIN_MODULE_BASE;
-    const u64 end = begin + internal::MAIN_TEXT_SIZE;
-    for (u64 page = begin; page < end; page += GUEST_PAGE) {
-        const u64 span = (end - page < GUEST_PAGE) ? end - page : GUEST_PAGE;
-        const auto* words = static_cast<const u32*>(internal::resolve_guest_range(page, span));
-        if (words == nullptr) {
-            continue;
-        }
-        for (u64 i = 0; i < span / 4; ++i) {
-            if (words[i] == internal::MODEL_LOD_SELECTOR_SIG[0] && signature_at(page + i * 4)) {
-                return page + i * 4;
-            }
-        }
-    }
-    return 0;
-}
+constexpr u32 MODEL_LOD_SELECTOR_SIG_WORDS = 8;
 
 } // namespace
 
@@ -60,10 +47,13 @@ u64 find_model_lod_selector() noexcept {
     if (searched.load(std::memory_order_acquire)) {
         return found.load(std::memory_order_relaxed);
     }
-    const u64 known = internal::GUEST_MAIN_MODULE_BASE + internal::MODEL_LOD_SELECTOR_FN_OFFSET;
-    const u64 hit = signature_at(known) ? known : scan_text();
+
+    const u64 hint = internal::GUEST_MAIN_MODULE_BASE + MODEL_LOD_SELECTOR_FN_OFFSET;
+    const u64 hit = internal::find_signature_in_text(
+        MODEL_LOD_SELECTOR_SIG, MODEL_LOD_SELECTOR_SIG_WORDS, hint);
+
     found.store(hit, std::memory_order_relaxed);
-    searched.store(true, std::memory_order_release);       /* two threads may search at once: same answer */
+    searched.store(true, std::memory_order_release);       // duas threads podem buscar: mesma resposta
     if (hit != 0) {
         log::info("ModelLod", "seletor de LOD de modelos em 0x%llx", static_cast<unsigned long long>(hit));
     } else {
@@ -74,7 +64,7 @@ u64 find_model_lod_selector() noexcept {
 
 u64 get_model_manager_vaddr() noexcept {
     u64 manager = 0;
-    if (!read_guest_u64(internal::GUEST_MAIN_MODULE_BASE + internal::MODEL_MANAGER_PTR_OFFSET, manager)) {
+    if (!read_guest_u64(internal::GUEST_MAIN_MODULE_BASE + MODEL_MANAGER_PTR_OFFSET, manager)) {
         return 0;
     }
     return manager;
@@ -83,7 +73,7 @@ u64 get_model_manager_vaddr() noexcept {
 bool read_model_manager_forced_level(i32& out_level) noexcept {
     const u64 manager = get_model_manager_vaddr();
     u32 raw = 0;
-    if (manager == 0 || !read_guest_u32(manager + internal::MODEL_MANAGER_FORCED_LOD_OFF, raw)) {
+    if (manager == 0 || !read_guest_u32(manager + MODEL_MANAGER_FORCED_LOD_OFF, raw)) {
         return false;
     }
     out_level = static_cast<i32>(raw);

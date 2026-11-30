@@ -63,7 +63,7 @@ flowchart TD
 Toda informação descoberta pelo processo de engenharia reversa é submetida a três camadas de verificação empírica:
 1. **Contrato de ABI em Tempo de Compilação (`static_assert`)**: Alinhamento e dimensões exatas de vetores, matrizes, quatérnions e structs de entidade.
 2. **Testes Unitários e Invariantes Funcionais**: Executados via `tools/qa/sdk_test.sh` antes de qualquer integração, garantindo que as modificações fortalecem o ecossistema existente sem quebrar código prévio.
-3. **Auditoria de Qualidade e Limites Modulares**: Integrada ao `tools/qa/audit.sh`, garantindo que os arquivos se mantenham organizados, legíveis (≤ 350 linhas ideal) e livres de artefatos proprietários.
+3. **Auditoria de Qualidade e Limites Modulares**: Integrada ao `tools/qa/audit.sh`, garantindo que os arquivos se mantenham organizados, legíveis (≤ 350 linhas ideal, teto de 450) e livres de artefatos proprietários. Desde 2026-11-29 a varredura cobre também `src/runtime/`, com allowlist para código gerado/vendored e baseline de dívida conhecida (aviso) que barra arquivos novos acima do teto (erro); ver `ROADMAP.md` §3.
 
 ---
 
@@ -95,3 +95,46 @@ Toda informação descoberta pelo processo de engenharia reversa é submetida a 
   * Alinhamentos de structs (`alignof`, `sizeof`).
   * Integridade dos ponteiros de memória virtual (`GMemPtr`).
   * Preservação das deadzones de controle bimanual e cálculo trigonométrico da câmera isométrica.
+
+### Fase 6: Estado de Jogo, Saves e Memória Viva (F0–F5 entregues; confirmação empírica pendente)
+* Análise de viabilidade, evidências empíricas, matriz de funcionalidades e registro de implementação em
+  [`docs/sdk_game_state_analysis.md`](sdk_game_state_analysis.md); espelho no `ROADMAP.md` (Fase 7).
+* Entregue: build incremental por `-MMD`, leituras tipadas em `core/memory.hpp`, AOB genérico em
+  `memory_scan.cpp`, **módulo de runtime** (`core/runtime.hpp` + `runtime.cpp`) com resolução/captura
+  empírica de endereços, ponte C em `cereza_sdk_c.h` e enumeração de saves em `save_library.cpp`.
+* **F3**: catálogo de 20 âncoras gerado por `extract_symbols.py` / `state_anchors.py` para
+  `SDK/symbols.toml` (com xrefs e globais candidatos), paridade validada por `anchors_sync.py` no
+  `audit.sh`, e `gameplay/world.hpp` + `world_state.cpp` lendo capítulo/ID/nome do mapa ao vivo de
+  endereços capturados.
+* **F4**: `tools/qa/state_probe.py` (snapshots `CZSP1` por `/proc/<pid>/mem` ou
+  `cereza_sdk_probe_dump`, diff com heap limitado, ranking por dano/item/tempo/área, cruzamento dos
+  7 candidatos e emissão de `runtime_capture`), `core/probe.hpp` + `state_probe.cpp`, 6 novos slots
+  em `GameAddress` (19) e `gameplay/state.hpp` + `game_state.cpp` lendo vida, magia, stamina,
+  condições, itens e horas (`HH:MM:SS`). `--selftest` integrado ao `audit.sh`.
+* Validação: `runtime_capture`, `runtime_resolve`, `runtime_probe`, âncoras, chaves de mundo, estado de
+  jogo, dump CZSP1 e saves sintéticos cobertos por `sdk_test.sh` com `static_assert`; integração
+  SDK→Python verificada ponta a ponta; `audit.sh` permanece 100% verde.
+* **F5**: página **"Infos"** em arquivo próprio (`launcher/ui/tabs/infos.py`) com a lógica de dados
+  separada em `launcher/core/infos_data.py`; telemetria `key=value` produzida por
+  `src/sdk/infos_export.cpp` via `cereza_sdk_infos_write` / `_tick` (chamado por `h_frame_clock`,
+  opt-in por `CEREZA_INFOS_FILE`). A aba mostra estado vivo, saves, catálogo e origem, com `—`
+  para campos ainda não capturados. `sdk_test_infos.cpp` e `infos_data.py --selftest` na suíte.
+* Validação extra: `MainWindow` em Qt offscreen com a aba Infos registrada e renderizada;
+  integração SDK → `logs/infos.txt` → página verificada ponta a ponta.
+* **Execução empírica (2026-11-29)**: `tools/qa/state_confirm.py` rodou o jogo real como
+  processo filho e tirou dois snapshots por `/proc/<pid>/mem`. Duas execuções **refutaram os 7
+  candidatos estáticos** (inalterados; são ponteiros/tabelas) e motivaram a correção do
+  heurístico de `damage` em `state_probe.py`. Registro em `docs/re_notes.md` §9.
+* **Validação da telemetria no jogo real (2026-11-29)**: rebuild incremental de
+  `libgame.so` com o SDK novo; execução real produziu `logs/infos.txt` (48 chaves), lido
+  pela aba Infos em Qt offscreen. `runtime_ready_count=4` e
+  `addr_model_lod_selector=710142c8d8` confirmaram o scanner AOB no binário real.
+  A validação revelou que faltava o bootstrap do registry: `infos_tick()` agora chama
+  `runtime_initialize()` uma única vez no primeiro quadro.
+* **Detector de dano (2026-11-30)**: `tools/qa/state_damage.py` amostra a memória em
+  rajada e detecta campos com forma de HP, com `--selftest` no `audit.sh` e modo
+  `--interactive`. 22 amostras reais com a rota `fps` não encontraram dano (filtro
+  anti-contador validado); os 10 candidatos iniciais eram contagens de quadro.
+* Pendente: rodar `--interactive`, **jogar e levar dano**, capturar o endereço via
+  `runtime_capture` e ligar `gameplay/*.cpp` (ainda maquetes sintéticas) à memória viva.
+  A página Infos mostra `—` nesses campos até lá.

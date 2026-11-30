@@ -168,10 +168,9 @@ bool is_guest_memory_ready() noexcept {
     if (internal::get_guest_memory_base() != nullptr) {
         return true;
     }
-    return internal::is_guest_range_accessible(
-        internal::GUEST_MAIN_MODULE_BASE + internal::TIME_MANAGER_OFFSET,
-        sizeof(u32)
-    );
+    // Pronto quando a imagem do jogo esta mapeada na base de main. Nao depende de
+    // nenhum offset de dominio, para nao acoplar este modulo ao de tempo (Regra 2).
+    return internal::is_guest_range_accessible(internal::GUEST_MAIN_MODULE_BASE, sizeof(u32));
 }
 
 bool is_valid_guest_addr(u64 guest_vaddr) noexcept {
@@ -190,6 +189,14 @@ void clear_guest_regions() noexcept {
     internal::reset_guest_regions();
 }
 
+bool read_guest_u8(u64 guest_vaddr, u8& out_val) noexcept {
+    return internal::read_guest_pod<u8>(guest_vaddr, out_val);
+}
+
+bool read_guest_u16(u64 guest_vaddr, u16& out_val) noexcept {
+    return internal::read_guest_pod<u16>(guest_vaddr, out_val);
+}
+
 bool read_guest_u32(u64 guest_vaddr, u32& out_val) noexcept {
     return internal::read_guest_pod<u32>(guest_vaddr, out_val);
 }
@@ -198,8 +205,59 @@ bool read_guest_u64(u64 guest_vaddr, u64& out_val) noexcept {
     return internal::read_guest_pod<u64>(guest_vaddr, out_val);
 }
 
+bool read_guest_i32(u64 guest_vaddr, i32& out_val) noexcept {
+    return internal::read_guest_pod<i32>(guest_vaddr, out_val);
+}
+
 bool read_guest_f32(u64 guest_vaddr, f32& out_val) noexcept {
     return internal::read_guest_pod<f32>(guest_vaddr, out_val);
+}
+
+bool read_guest_f64(u64 guest_vaddr, f64& out_val) noexcept {
+    return internal::read_guest_pod<f64>(guest_vaddr, out_val);
+}
+
+bool read_guest_ptr(u64 guest_vaddr, u64& out_val) noexcept {
+    return internal::read_guest_pod<u64>(guest_vaddr, out_val);
+}
+
+bool read_guest_bytes(u64 guest_vaddr, u8* out, u64 size) noexcept {
+    if (out == nullptr || size == 0) {
+        return false;
+    }
+    const void* src = internal::resolve_guest_range(guest_vaddr, size);
+    if (src == nullptr) {
+        return false;
+    }
+    std::memcpy(out, src, static_cast<size_t>(size));
+    return true;
+}
+
+bool read_guest_cstring(u64 guest_vaddr, char* out, u64 capacity) noexcept {
+    if (out == nullptr || capacity == 0) {
+        return false;
+    }
+    out[0] = '\0';
+    for (u64 i = 0; i + 1 < capacity; ++i) {
+        u8 c = 0;
+        if (!internal::read_guest_pod<u8>(guest_vaddr + i, c)) {
+            return false;
+        }
+        out[i] = static_cast<char>(c);
+        if (c == 0) {
+            return true;
+        }
+    }
+    out[capacity - 1] = '\0';
+    return true;
+}
+
+bool write_guest_u32(u64 guest_vaddr, u32 val) noexcept {
+    return internal::write_guest_pod<u32>(guest_vaddr, val);
+}
+
+bool write_guest_u64(u64 guest_vaddr, u64 val) noexcept {
+    return internal::write_guest_pod<u64>(guest_vaddr, val);
 }
 
 bool write_guest_f32(u64 guest_vaddr, f32 val) noexcept {

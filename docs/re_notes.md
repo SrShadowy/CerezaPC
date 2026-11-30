@@ -144,3 +144,89 @@ Encontrado por rastreio dinâmico (`CVK_DRAW_TRACE`, `src/runtime/cvk/cvk_drawtr
   `WriteTexels` e o primeiro envio / reenvios das texturas, `cvk_texdiag.c`), `CVK_UI_TRACE=<dir>` com
   `CVK_UI_TRACE_EVERY=3` (draws de uma tela: textura, posições, UVs, `cvk_uitrace.c`) e `tools/qa/ui_rebuild.py <trace>
   <dir de pngs>`, que reconstrói a tela e lista de que textura e retângulo vem cada quad.
+
+## 7. Âncoras de estado e xrefs de capítulo/mapa (2026-11-29)
+
+Metadados gerados por `tools/qa/extract_symbols.py` (com `tools/qa/state_anchors.py`) a partir do
+`main.elf` local e registrados em `SDK/symbols.toml` `[sdk.state_anchors]`; espelhados em
+`src/sdk/game_anchors.hpp`, com paridade validada por `tools/qa/anchors_sync.py` no `audit.sh`.
+
+| Chave de localização | Vaddr em `main` | Xrefs (call sites ADRP+ADD/LDR) |
+|---|---|---|
+| `CORE_CHAPTER_NAME_%02d` | `0x19cbbeb` | `0x1298ef0`, `0x13093c4` |
+| `CORE_CHAPTER_%02d` | `0x19e1a5e` | `0x1298ebc`, `0x1309490` |
+| `CORE_MAP_NAME_%04d` | `0x19d1eb7` | `0x10c0834`, `0x12af44c`, `0x1311b58` |
+| `CORE_MAP_NAME_%02d%02d` | `0x19eb3f6` | 6 (ver `[sdk.state_anchors.xrefs]`) |
+
+Globais próximos a esses xrefs — `0x5039eb0`, `0x5039eb8`, `0x503a0a0`, `0x50419e0`, `0x5041d10`,
+`0x5041d48`, `0x5079734` — são **candidatos**, não offsets confirmados: exigem validação empírica com
+o jogo aberto antes de virar `constexpr`. Nenhum é usado pelo runtime hoje.
+
+`vaddr = offset de arquivo - 0x1000`, convenção confirmada pelas chamadas `EnsureSaveData` / `MountSaveData`
+no `boot_trace.txt` (`x2 = 0x71019bdedf` para `SAVE:/GameData.dat`).
+
+## 8. Método de descoberta empírica por diff de snapshots (2026-11-29)
+
+Para localizar campos de estado (vida, itens, condições, tempo de jogo) sem copiar disassembly:
+
+1. `tools/qa/state_probe.py snapshot` lê a memória guest do processo via `/proc/<pid>/mem` em páginas
+   de 4 KiB (ou recebe um dump `CZSP1` de `cereza_sdk_probe_dump`, `SDK/core/probe.hpp`). Cada página
+   legível gera um registro `u64 little-endian do endereço + 4096 bytes`; páginas não mapeadas são
+   simplesmente omitidas.
+2. Dois snapshots com **uma única mudança conhecida** (dano, item, troca de área, ~1 minuto de jogo)
+   são comparados palavra a palavra, interpretada como `u32` e como `f32`. Um heap limitado mantém
+   apenas os N mais plausíveis, permitindo varrer todo o `.bss` (51,56 MiB) sem acumular milhões de
+   resultados.
+3. `candidates` cruza o resultado com os 7 globais da seção 7; `--emit-capture` produz linhas
+   `runtime_capture(GameAddress::…, 0x…)`. Uma terceira amostra confirma o significado antes de
+   qualquer `constexpr`.
+
+Artefatos são **numéricos** e ficam em `/tmp/opencode` (fora do git). Nenhum byte de dump ou save é
+versionado. `state_probe.py --selftest` valida o algoritmo com memória sintética e roda no `audit.sh`;
+um dump gerado pelo SDK foi lido com sucesso pela ferramenta Python na integração ponta a ponta.
+
+## 9. Confirmação empírica com o jogo aberto (2026-11-29)
+
+`tools/qa/state_confirm.py` lança `build/cereza-game` como **processo filho** (exigido por
+`ptrace_scope=1`, que só permite ao pai ler `/proc/<pid>/mem`), espera `WT_FRAMELOG=60`
+atingir 20 marcas (~1200 quadros, já dentro do gameplay) e tira dois snapshots de
+240 páginas (983.040 bytes) em `main+0x5000000..0x50F0000`.
+
+| Execução (rota `fps`) | Frame-marks A → B | 7 candidatos estáticos |
+|---|---|---|
+| 1 | 20 → 48 (1200 → 2880) | todos inalterados |
+| 2 | 21 → 33 (1260 → 1980) | todos inalterados |
+
+Os valores lidos (`0x1D50000`, `0x1D5F000`, `0xFFFFFFFF`, `0`) são **ponteiros/tabelas
+estáticas**, não campos de estado. Os 7 globais de `[sdk.state_anchors.candidates]` foram
+portanto **refutados** e não devem ser usados como endereços de vida/itens; o catálogo
+gerado mantém a seção apenas como registro da tentativa.
+
+**Correção do heurístico**: na primeira execução, ponteiros como `main+0x50cd1b0`
+(`896856144 → 896856112`) apareciam no critério `damage` porque sua interpretação `f32`
+é um denormal que "cai". `state_probe.py` agora exige `f32 >= 1.0` no ramo float e limita
+`u32` a `1e6` em `item`/`time`; `--selftest` cobre o caso. Após a correção, `damage`
+passou a listar apenas contadores pequenos e plausíveis.
+
+**Endereços observados mudando (semântica NÃO confirmada)**, reproduzidos nas duas execuções:
+contadores decrescentes `main+0x50cd1f4`, `0x50cd1ac`, `0x50cce14`, `0x50ccdcc`,
+`0x50be69c`, `0x50be654`, `0x50be464` (ex.: `11 → 9`, `4 → 2`); contadores `+1`
+`main+0x50ce17c`, `0x50ca114`; pares de floats `main+0x50dab00/04/08` (ex.: `243.96 → 594.79`).
+Nenhum pode ser chamado de HP/itens sem uma **mudança controlada** (dano).
+
+**Próximo passo (2026-11-30)**: `tools/qa/state_damage.py` substitui a necessidade de uma
+rota gravada com dano — amostra a memória em rajada e detecta campos com forma de HP
+(platô → queda → platô), com filtros contra contadores de quadro. Uma execução real de
+22 amostras com a rota `fps` confirmou que **ela não contém dano** (0 candidatos após o
+filtro). Basta rodar `--interactive`, jogar e levar dano; o endereço ranqueado é então
+passado a `runtime_capture(GameAddress::CEREZA_HEALTH, ...)`. `--selftest` roda no `audit.sh`.
+
+**Validação complementar do runtime (2026-11-29)**: com o `libgame.so` relinkado ao SDK
+novo, uma execução real com `CEREZA_INFOS_FILE=logs/infos.txt` produziu telemetria com
+`runtime_ready_count=4`, `addr_time_manager=0x7101db5750`,
+`addr_clock_override=0x7101d5bbd8`, `addr_tick_frequency=0x71050ccae8` e
+`addr_model_lod_selector=0x710142c8d8`. Este último **confirma em produção** que a
+assinatura `MODEL_LOD_SELECTOR_SIG` (seção "LOD de modelos") é única e está no offset
+esperado do `.text` — o scanner AOB de `memory_scan.cpp` funciona contra o binário real.
+Os demais `addr_*` permanecem `0` por não terem endereço capturado, o que é o
+comportamento correto.

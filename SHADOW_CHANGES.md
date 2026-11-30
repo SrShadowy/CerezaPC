@@ -768,3 +768,251 @@ viewport/face, layout único de textura, write-watch). O Eden fica como referên
 - Medido no jogo real: Frame rate 60 + framegen → overlay "60 > 120 fps", "on, generating", `eff=2 pace_hz=120`;
   Frame rate 60 sem framegen → `eff=1 pace_hz=60` (como antes). Lisura a 144 Hz sem VRR não medida.
 - Estudo, opções e riscos: `docs/framegen_120hz.md`.
+
+---
+
+## 24. Auditoria: `src/runtime/` entra na varredura de limites
+
+- `tools/qa/audit.sh`: nova etapa 4/8 varre `src/runtime/` com allowlist para código gerado/vendored
+  (`third_party/`, `gen/`, `gen_static/`, `split/`, `posix/`, `macos/`), aplica o teto de 450 aos motores e mantém
+  o teto de 300 dos orquestradores na etapa 2. `cvk/cvk_internal.h` entrou na lista de contratos (≤ 120).
+- **Baseline de dívida conhecida**: os 12 arquivos acima de 450 e `cvk_internal.h` emitem `⚠️ AVISO` em vez de erro,
+  mantendo a auditoria 100% verde. Qualquer arquivo **novo** acima do teto é `❌ ERRO` (anti-regressão).
+- **Verificado**: `bash -n`, `audit.sh` (0 erros / 14 avisos), `sdk_test.sh` 6/6, `options_sync` 16/16;
+  arquivo-probe de 451 linhas em `src/runtime/` resultou em `Erros: 1` / auditoria reprovada, removido em seguida.
+- `ROADMAP.md` §3: números desatualizados corrigidos (4 refatorações já concluídas, 12 arquivos > 450 com as
+  contagens atuais, 20 na faixa 351–450), matriz de progresso atualizada e pendências de sala limpa registradas.
+- **Não alterado**: nenhum arquivo de runtime, nenhum teto do `AGENTS.md`, nenhuma regra preexistente do `audit.sh`.
+
+---
+
+## 25. Mini-SDK: módulo de runtime, memória tipada e biblioteca de saves
+
+Análise de viabilidade em `docs/sdk_game_state_analysis.md`; espelhos no `ROADMAP.md` (Fase 7) e em
+`docs/roadmap-cereza-sdk.md` (Fase 6).
+
+- **F0 — compilação incremental**: `tools/build/build_sdk.sh` passou a gerar um `.d` por objeto (`-MMD -MF`) e
+  compara cada dependência com o `.o`. `src/sdk/offsets.hpp` ficou só com `GUEST_MAIN_MODULE_BASE`,
+  `GUEST_SDK_MODULE_BASE` e `MAIN_TEXT_SIZE`; `offsets_time.hpp` isola o `FrameClock`, os offsets de LOD foram
+  para `model_lod.cpp` e 5 `.cpp` sintéticos deixaram de incluir `offsets.hpp`. Medido: tocar `offsets_time.hpp`
+  recompila **1** unidade; `game_anchors.hpp` → **1**; `SDK/core/runtime.hpp` → **2** (Regra 3 atendida).
+- **F1 — memória**: `SDK/core/memory.hpp` ganhou `read_guest_u8/u16/i32/f64`, `read_guest_ptr`,
+  `read_guest_bytes`, `read_guest_cstring` e `write_guest_u32/u64`. `memory_scan.cpp` extraiu o AOB genérico
+  (`find_signature_in_text`) que antes era local a `model_lod.cpp`; a API pública do LOD não mudou.
+- **Módulo de runtime (novo)**: `SDK/core/runtime.hpp` + `src/sdk/runtime.cpp`. `GameAddress` (12 slots),
+  `AddressSource` (`STATIC_LAYOUT`/`SIGNATURE`/`POINTER_CHAIN`/`CAPTURED`), `GameAnchor` (15 âncoras) e
+  `GameSignature`. `runtime_initialize` resolve layout/AOB/cadeias com o jogo aberto; **`runtime_capture`**
+  registra endereços descobertos empiricamente (vida, itens, mapa, play time); `runtime_read_pointer`,
+  `runtime_probe`, `runtime_anchor` e `runtime_find_signature` são as primitivas de descoberta. Estado em
+  `std::atomic`, sem alocação no frame, offsets exclusivamente em `src/sdk/`.
+- **Ponte C**: `SDK/cereza_sdk_c.h` + `src/sdk/c_api.cpp` expõem 12 entry points `cereza_sdk_runtime_*` e
+  `cereza_sdk_save_*` para hooks, menu F1 e launcher.
+- **F2 parcial**: `src/sdk/save_library.cpp` enumera `SlotData_*.dat` e lê o nome da área em `0x8DC`.
+  Horas/capítulo ficam em `0` até descoberta empírica (`// shortcut:` documentado, a ligar a
+  `runtime_capture(GameAddress::PLAY_TIME, ...)`).
+- **Builds e QA**: `SDK/CMakeLists.txt` e `build_sdk.sh` atualizados; `sdk_test_runtime.cpp` e
+  `sdk_test_saves.cpp` (saves sintéticos em diretório temporário, `static_assert` de POD) integrados ao
+  `sdk_test.sh`. `git diff --check`, `audit.sh` (0 erros) e `sdk_test.sh` (100%) verdes.
+- **Não alterado**: nenhum arquivo de `src/runtime/`, nenhum hook, nenhum offset de entidade descoberto
+  (F4 segue pendente). As âncoras novas são metadados locais, catalogados pelo gerador em #26.
+
+---
+
+## 26. F3: catálogo de âncoras, xrefs e mundo ao vivo
+
+- **`tools/qa/extract_symbols.py` + `tools/qa/state_anchors.py` (novo)**: as 20 âncoras de estado
+  (capítulo, mapa, itens, vida/magia, save) passaram a ser **geradas** do `main.elf` local e escritas em
+  `SDK/symbols.toml` (`[sdk.state_anchors]`). O gerador faz **um único passe** sobre o `.text` (~1 s) e
+  reutiliza o mapa de xrefs para as buscas antigas e novas; saída determinística, todos os valores
+  pré-existentes do catálogo preservados. `extract_symbols.py` caiu de 398 para 329 linhas com a separação.
+- **Xrefs e candidatos**: `[sdk.state_anchors.xrefs]` registra os call sites de `CORE_CHAPTER_NAME_%02d` (2),
+  `CORE_CHAPTER_%02d` (2), `CORE_MAP_NAME_%04d` (3) e `CORE_MAP_NAME_%02d%02d` (6);
+  `[sdk.state_anchors.candidates]` lista 7 globais próximos, marcados como **candidatos não confirmados**
+  (ponto de partida para watchpoints na F4). Metadados também em `docs/re_notes.md` §7.
+- **Paridade anti-regressão**: `tools/qa/anchors_sync.py` (novo) compara `symbols.toml` com
+  `src/sdk/game_anchors.hpp` e roda na etapa 7/8 do `audit.sh`. Medido: alterar 1 offset no header
+  resulta em `exit=1` com a divergência apontada; restaurado em seguida.
+- **API de mundo ao vivo**: `SDK/gameplay/world.hpp` + `src/sdk/world_state.cpp` — `WorldSnapshot`
+  (capítulo, `map_id`, chaves `CORE_CHAPTER_%02d` / `CORE_MAP_NAME_%04d`, nome lido da guest),
+  `format_chapter_key`, `format_map_key`, `read_world_state`. `GameAddress` ganhou `MAP_ID` (13 slots):
+  cada campo vem de um endereço **capturado isoladamente**, sem inventar layout de struct da engine.
+- **Ponte C**: `CerezaWorldSnapshot`, `cereza_sdk_world_read`, `cereza_sdk_world_map_key` e
+  `cereza_sdk_world_chapter_key`, com `static_assert` de ABI entre o POD C e o C++.
+- **QA**: `sdk_test_world.cpp` (memória guest sintética, `static_assert` de POD/ABI, chaves e ponte C)
+  integrado ao `sdk_test.sh`; `git diff --check`, `audit.sh` (0 erros) e `sdk_test.sh` (100%) verdes.
+- **Não alterado**: nenhum arquivo de `src/runtime/`, nenhum hook; nenhum offset de entidade confirmado.
+  O texto localizado do mapa continua vindo das tabelas de mensagem do RomFS (fora do escopo).
+
+---
+
+## 27. F4: descoberta empírica de estado e leitura de vida/itens/condições
+
+- **`tools/qa/state_probe.py` (novo, 297 linhas)**: snapshots numéricos `CZSP1` da memória guest via
+  `/proc/<pid>/mem` (Linux First) ou de um dump do SDK. `diff` compara dois momentos com heap limitado
+  (varre o `.bss` de 51 MiB sem explosão de memória), interpreta cada palavra como `u32` e `f32` e
+  ranqueia por `damage` / `item` / `time` / `area` / `all`. `candidates` cruza os 7 globais estáticos
+  de `symbols.toml`; `--emit-capture` imprime linhas `runtime_capture(GameAddress::…, 0x…)`.
+  `--selftest` (dano u32/f32, item +1, tempo +1, roundtrip do snapshot) integrado ao `audit.sh` 7/8.
+- **Caminho alternativo no SDK**: `SDK/core/probe.hpp` + `src/sdk/state_probe.cpp` —
+  `probe_dump_region(path, vaddr, size)` com buffer estático de 4 KiB (zero alocação no frame, Regra 5.4),
+  exportado em C por `cereza_sdk_probe_dump`. Cobre o caso de `ptrace_scope` bloquear `/proc/<pid>/mem`.
+- **Slots e consumidor**: `GameAddress` ganhou `CEREZA_HEALTH`, `CEREZA_MAGIC`, `CEREZA_CONDITION`,
+  `CHESHIRE_STAMINA`, `CHESHIRE_CONDITION` e `ITEM_COUNT` (19 slots). `SDK/gameplay/state.hpp` +
+  `src/sdk/game_state.cpp` expõem `GameStateSnapshot` (vida, magia, stamina, condições, itens,
+  segundos de jogo), `format_play_time` (`HH:MM:SS`) e `read_game_state()`, com um flag `valid` por
+  campo. Ponte C: `CerezaGameStateSnapshot` + 2 entry points, `static_assert` de ABI.
+- **Integração ponta a ponta verificada**: um dump produzido por `probe_dump_region` sobre memória
+  sintética foi lido por `state_probe.py`; `candidates` apontou `main+0x5039eb0` mudando `100 → 87`,
+  `diff --kind damage` ranqueou `0x7105039eb0` e `--emit-capture` gerou a linha de captura.
+  Artefatos ficaram em `/tmp/opencode` e foram removidos.
+- **QA / builds**: `sdk_test_game_state.cpp` (estado vivo, formatador de horas, formato CZSP1, ABI C)
+  integrado ao `sdk_test.sh`; `build_sdk.sh` e `SDK/CMakeLists.txt` atualizados; `static_assert`s de
+  contagem de `GameAddress` ajustados para 19. `audit.sh` 0 erros, `sdk_test.sh` 100%.
+- **Não alterado**: nenhum arquivo de `src/runtime/`, nenhum hook, nenhum offset confirmado. A
+  confirmação dos 7 candidatos com o jogo aberto segue pendente (runbook em
+  `docs/sdk_game_state_analysis.md`); um `+1` é ambíguo entre tempo e item e exige decisão humana.
+
+---
+
+## 28. F5: página "Infos" em arquivo próprio + telemetria do SDK
+
+- **`launcher/ui/tabs/infos.py` (novo)**: aba **"Infos"** à parte, registrada em
+  `launcher/ui/tabs/__init__.py` e `launcher/ui/window.py` ao lado de "Game Chronicle". Somente
+  leitura, `QTimer` de 1 s, quatro seções: *Live state*, *Saves*, *Runtime and discovery* e
+  *Source*. Campos sem endereço capturado ou com o jogo fechado mostram `—` (nunca inventa valores).
+- **`launcher/core/infos_data.py` (novo)**: lógica de dados **separada da UI**, stdlib puro (sem
+  PyQt6), testável por `--selftest` no `audit.sh`. Lê a telemetria `key=value`, os
+  `SlotData_*.dat` de `userdata/save` (nome da área em `0x8DC`) e conta âncoras/xrefs/candidatos
+  de `SDK/symbols.toml`.
+- **Produtor**: `src/sdk/infos_export.cpp` + `infos_export.hpp` — `cereza_sdk_infos_write` serializa
+  `read_game_state()`, `read_world_state()`, `storage_read_library()`, `runtime_ready_count()` e os
+  19 `GameAddress` em `logs/infos.txt`; `cereza_sdk_infos_tick` é chamado por `h_frame_clock` a cada
+  `WT_INFOS_EVERY` quadros (padrão 600) e é **opt-in** por `CEREZA_INFOS_FILE`, definido por
+  `launcher/core/runner.py`. `getenv` em cache, zero alocação, sem I/O no quadro comum.
+- **Ponte C**: dois novos entry points em `SDK/cereza_sdk_c.h` / `c_api.cpp`; um include e **1 linha**
+  com marcador `// [extra]` em `src/hooks/hooks_timing.c`.
+- **QA / i18n / docs**: `sdk_test_infos.cpp` integrado ao `sdk_test.sh`; `infos_data.py --selftest`
+  na etapa 7/8 do `audit.sh`; novos textos em `en.json` / `pt_BR.json`; `CEREZA_INFOS_FILE` e
+  `WT_INFOS_EVERY` em `docs/env_vars.md`; `ROADMAP.md` (Fase 7), `docs/sdk_game_state_analysis.md`
+  (§6/F5) e `docs/roadmap-cereza-sdk.md` atualizados.
+- **Verificado**: `MainWindow` em Qt offscreen com a aba Infos registrada, selecionada e renderizada;
+  integração ponta a ponta SDK → `infos.txt` → `infos_data.py` (vida `87.5`, itens `12`,
+  horas `12:34:56`, capítulo `7`, mapa `TO_FOREST`); `audit.sh` 0 erros, `sdk_test.sh` 100%.
+- **Não alterado**: nenhum offset de entidade confirmado; os valores ao vivo dependem de
+  `runtime_capture` (F4 com o jogo aberto). A escrita da telemetria é síncrona a cada N quadros
+  (`// shortcut:` documentado) e pode passar para uma thread própria se a página exigir < 1 s.
+
+---
+
+## 29. Confirmação empírica com o jogo aberto: candidatos refutados
+
+- **`tools/qa/state_confirm.py` (novo)**: lança `build/cereza-game` como **processo filho**
+  (exigido por `ptrace_scope=1` para ler `/proc/<pid>/mem`), espera `WT_FRAMELOG=60`
+  chegar a 20 marcas (~1200 quadros, dentro do gameplay) e tira dois snapshots de 240
+  páginas (983.040 bytes) em `main+0x5000000..0x50F0000`. `WT_USERDATA` aponta para uma
+  cópia em `/tmp/opencode`: o save real nunca é escrito.
+- **Duas execuções independentes** (rota `fps`, frame-marks 20→48 e 21→33) mostraram os
+  **7 candidatos estáticos inalterados**: `0x5039eb0`, `0x5039eb8`, `0x503a0a0`,
+  `0x50419e0`, `0x5041d10`, `0x5041d48`, `0x5079734` contêm ponteiros/tabelas
+  (`0x1D50000`, `0x1D5F000`, `0xFFFFFFFF`, `0`), não estado de jogo. Foram **refutados**.
+- **Catálogo atualizado**: `extract_symbols.py` agora escreve a seção
+  `[sdk.state_anchors.candidates]` com aviso explícito de refutação; `symbols.toml`
+  foi regenerado (paridade `anchors_sync.py` mantida em 20/20).
+- **Correção do heurístico por evidência real**: ponteiros como `main+0x50cd1b0`
+  (`896856144 → 896856112`) entravam em `damage` porque lidos como `f32` viram denormais
+  que "caem". `state_probe.py` passou a exigir `f32 >= 1.0` no ramo float e `u32 <= 1e6`
+  em `item`/`time`; `--selftest` ganhou o caso do ponteiro e continua verde. O re-diff
+  sobre os snapshots reais agora lista apenas contadores pequenos plausíveis.
+- **Endereços observados mudando** (semântica **não** confirmada) e o método ficam em
+  `docs/re_notes.md` §9 e `docs/sdk_game_state_analysis.md` §6. `ROADMAP.md` (Fase 7) e
+  `docs/roadmap-cereza-sdk.md` (Fase 6) registram o resultado e a pendência.
+- **Não alterado**: nenhum `runtime_capture` com endereço real foi executado — a página
+  Infos continua mostrando `—` em vida/itens/condições, como desenhado. Próximo passo é
+  uma rota com **dano determinístico** e dois snapshots antes/depois.
+
+---
+
+## 30. Validação da telemetria no jogo real (e correção do bootstrap)
+
+- **Build incremental**: `tools/build/build_game.py` recompilou 1 unidade
+  (`hooks_timing.c`), relinkou `libgame.so` (176 MB) com o `libcereza_sdk.a` novo e
+  relinkou `cereza-game`. O código liftado (446 `c_*.c`) não foi recompilado.
+- **Execução real**: jogo como processo filho, `WT_SHOW=0`, rota `fps`,
+  `CEREZA_INFOS_FILE=logs/infos.txt` (o caminho exato que `runner.py` define),
+  `WT_INFOS_EVERY=120`, `WT_USERDATA` em cópia temporária. `logs/infos.txt` foi
+  produzido pelo próprio jogo com 48 chaves, lido por `infos_data.py` e renderizado
+  pela aba Infos em `MainWindow` offscreen (HTML de 10.981 bytes).
+- **Resultado**: `runtime_ready_count=4`, `addr_time_manager=7101db5750`,
+  `addr_clock_override=7101d5bbd8`, `addr_tick_frequency=71050ccae8` e
+  **`addr_model_lod_selector=710142c8d8`** — a assinatura AOB do seletor de LOD foi
+  confirmada no binário real. Os 15 endereços ainda não capturados saem `0`, como desenhado.
+- **Bug encontrado pela validação e corrigido**: na primeira execução todos os `addr_*`
+  eram `0` porque nada inicializava o registry dentro do jogo. `src/sdk/infos_export.cpp`
+  passou a fazer um **bootstrap único** de `runtime_initialize()` no primeiro
+  `infos_tick()` (`std::atomic<bool>::exchange`, sem custo por quadro).
+  `sdk_test_infos.cpp` agora asserta que `addr_time_manager` deixa de ser zero após o tick.
+- **Reprodutibilidade**: `tools/qa/state_confirm.py` passou a definir `CEREZA_INFOS_FILE` /
+  `WT_INFOS_EVERY` e a imprimir o resumo da telemetria ao final, validando descoberta
+  de endereços e telemetria com um único comando. `logs/` é ignorado pelo git
+  (`.gitignore:80`); nenhuma telemetria é versionada.
+- **Verificado**: `build_sdk.sh` + `sdk_test.sh` (11 suítes, 100%), `build_game.py` OK,
+  `state_probe` / `anchors_sync` / `infos_data --selftest` OK, `audit.sh` 0 erros,
+  `MainWindow` Qt offscreen lendo o arquivo real, `git diff --check`.
+- **Não alterado**: nenhum endereço de entidade (vida/itens/condições) confirmado;
+  a aba Infos continua mostrando `—` nesses campos.
+
+---
+
+## 31. Consolidação final (revisão do diff das seis frentes)
+
+Revisão completa do diff acumulado (entradas #24 a #30) e acerto dos estados finais.
+
+- **ROADMAP.md**: título da Fase 7 atualizado para "F0–F5 + validação real entregues"; item de QA
+  passou a listar as seis suítes novas; bloco "Diagnóstico" corrigido (a leitura real da guest
+  agora envolve dez `.cpp`, não quatro); acrescentada a tabela **Estado final da Fase 7** com as
+  oito frentes e a única pendência; nova linha na Matriz de Progresso para o Mini-SDK de Estado
+  de Jogo.
+- **`docs/sdk_game_state_analysis.md`**: a tabela de fases (§5) foi marcada como plano histórico,
+  com nota de que as seis frentes foram entregues e validadas; intro, §6 e §7 já refletiam o estado real.
+- **`tools/qa/audit.sh`**: comentário no `KNOWN_DEBT` explicando que o baseline é um superconjunto
+  deliberado (tolerada a refatoração concorrente de `hostrt.c` / `nncxxrt.c` ou um eventual revert).
+- **Revisão do diff**: 37 arquivos rastreados modificados + 44 novos. Além das seis frentes, o diff
+  contém uma **refatoração concorrente de outra sessão** (`hostrt.c` 911→18 linhas em `hostrt_*.c`,
+  `nncxxrt.c` 947→41 linhas em `cxxrt_*.c`, `docs/hostrt-modules.md`, `docs/cxxrt-modules.md`,
+  `UPSTREAM.md`, `hostrt.h`) — **não foi tocada por esta revisão** e foi preservada.
+- **Verificação final**: `sdk_test.sh` 100% (11 suítes), `audit.sh` 0 erros / 12 avisos,
+  `build_sdk.sh` e `build_game.py` incrementais OK, `MainWindow` Qt offscreen, `git diff --check`
+  limpo, 0 headers `SDK/` >120, 0 `.cpp` `src/sdk/` >300, 0 arquivo `launcher/`/`tools/qa/` >350.
+  Nenhum dump, save, chave, telemetria ou artefato de build foi versionado.
+- **Onde retomar**: ver entrada #32 — `tools/qa/state_damage.py --interactive` substitui
+  a necessidade de gravar uma rota com dano. A infraestrutura inteira já está pronta;
+  falta apenas esse passo empírico para a aba Infos deixar de mostrar `—` em vida/itens.
+
+---
+
+## 32. Detector de dano por rajada de snapshots (2026-11-30)
+
+Problema: não há hook/cheat de dano no runtime e gravar uma rota com dano exige alguém
+jogando. A confirmação semântica foi transformada em **detecção automática de forma**.
+
+- **`tools/qa/state_damage.py` (novo)**: amostra a memória guest em rajada
+  (`--samples N --interval S`) durante o jogo real, monta a série temporal de cada palavra
+  (`u32` e `f32`) e pontua campos com **forma de HP** (platô → queda discreta → platô).
+  Descarta timers (só sobem), posições (mudam sempre), ponteiros (u32 grande / f32 denormal),
+  flags 0/1, estáticos e contadores de quadro. Suporta `--route` (automatizado),
+  **`--interactive`** (janela aberta, sem replay, para o jogador levar dano), `--pid` e
+  `--emit-capture`; séries ficam em `/tmp/opencode/cereza_damage` (fora do git).
+- **Evidência real**: rota `fps`, 14 amostras a 1 s → 10 candidatos, todos **contadores
+  regressivos em pares idênticos** (`0x50cd1f4`/`0x50cd1ac` = `11→10→9`;
+  `0x50cce14`/`0x50ccdcc` = `4→3→2`) — contagem de quadro/animação, não vida. Filtro
+  endurecido com `--min-value 20` / `--min-drop 2`; re-análise offline das séries e nova
+  execução de 8 amostras deram **0 candidatos**. Conclusão: a rota `fps` **não provoca dano**
+  e o detector não gera falsos positivos.
+- **QA**: `--selftest` (vida u32/f32 + 6 casos de descarte) integrado à etapa 7/8 do
+  `audit.sh`. `ROADMAP.md` (Fase 7 + Estado final), `docs/sdk_game_state_analysis.md` (§6),
+  `docs/re_notes.md` (§9) e `docs/roadmap-cereza-sdk.md` atualizados.
+- **Comando que resta**:
+  `python3 tools/qa/state_damage.py --interactive --samples 40 --interval 0.5` — jogar,
+  levar dano e usar o endereço ranqueado em `runtime_capture(GameAddress::CEREZA_HEALTH, ...)`.
+- **Não alterado**: nenhum endereço de entidade confirmado; nenhum `runtime_capture` real
+  executado. A aba Infos continua mostrando `—` em vida/itens/condições, como desenhado.

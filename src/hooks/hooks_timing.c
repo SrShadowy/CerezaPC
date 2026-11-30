@@ -57,7 +57,11 @@ static void log_timing_probe(uint64_t tm_obj, int scene_30fps, const char *mode)
         printf("[INFO ] [HooksTiming] clock_override=%s (%.3f)\n", ov_on ? "ativo" : "inativo", p.clock_override);
         fflush(stdout);
     }
-    int clamped = p.frame_step >= 1.99f && p.target_period_ms > 0.0f && (p.measured_ms / p.target_period_ms) > 2.02f;
+    /* apply_real_time_frame_step caps a presented frame at ONE console tick
+     * (TIME_REAL_STEP_MAX in offsets_time.hpp); the old 2.0 clamp belongs only to the
+     * steady/fixed route path. A real 1.0 step at exactly 60 fps has ratio ~1, so the
+     * ratio test below keeps it out of the clamp count. */
+    int clamped = p.frame_step >= 0.99f && p.target_period_ms > 0.0f && (p.measured_ms / p.target_period_ms) > 1.02f;
     if (clamped) g_tlog.clamps++;
     if ((clamped || p.measured_ms >= 35.0f) && g_tlog.warns < 40 && now - g_tlog.last_warn_ms >= 2000.0) {
         double fps = p.measured_ms > 0.01 ? 1000.0 / p.measured_ms : 0.0;
@@ -66,7 +70,7 @@ static void log_timing_probe(uint64_t tm_obj, int scene_30fps, const char *mode)
         printf("[WARN ] [HooksTiming] queda/slowdown: mode=%s cena=%s fps=%.1f measured=%.2f ms period=%.2f ms "
                "step=%.3f%s\n",
                mode, scene_30fps ? "30fps" : "60fps", fps, p.measured_ms, p.target_period_ms, p.frame_step,
-               clamped ? " (CLAMP TIME_STEP_MAX=2.0)" : "");
+               clamped ? " (CLAMP TIME_REAL_STEP_MAX=1.0)" : "");
         fflush(stdout);
     }
     g_tlog.samples++;
@@ -109,6 +113,24 @@ static int is_steady_step_run(void) {
     return g_steady_cached;
 }
 
+/* QA APENAS: forca o desvio real_step mesmo sob WT_REC / WT_PLAY, para que uma
+ * rota gravada possa validar o teto de 1 tick de apply_real_time_frame_step().
+ * Sob esta flag o replay NAO e deterministico (o passo segue o relogio), entao
+ * route.sh / state_confirm.py nunca a ligam. getenv lido uma unica vez (Regra 5.4). */
+static int qa_real_step_run(void) {
+    static int cached = -1;
+    if (cached < 0) {
+        const char *e = getenv("WT_QA_REAL_STEP");
+        cached = e != NULL && atoi(e) != 0;
+        if (cached) {
+            printf("[WARN ] [HooksTiming] WT_QA_REAL_STEP=1: real_step forcado sob WT_REC/WT_PLAY; "
+                   "este replay NAO e deterministico (validacao do hook apenas)\n");
+            fflush(stdout);
+        }
+    }
+    return cached;
+}
+
 static int game_fps(void) {                     /* frames the game presents a second: 60, or frame_rate above it */
     static int fps;
     if (!fps) {
@@ -137,6 +159,7 @@ static int effective_cutscene_fps(void) {
 }
 
 void h_frame_clock(Ctx *c) {
+    cereza_sdk_infos_tick();       /* [extra] telemetria da pagina Infos: I/O a cada N quadros */
     uint64_t tm_obj = c->x[0];
     uint32_t fixed_arg = (uint32_t)c->x[1];
     float req_step = c->v[0].f[0];
@@ -170,7 +193,10 @@ void h_frame_clock(Ctx *c) {
 
     int force_smooth_cutscene = (scene_30fps && cut_fps == 60);
     int scale_gameplay_uncap = (!scene_30fps && uncap);
-    if (is_steady_step_run()) {
+    /* qa_real_step_run() vem primeiro: quando a flag esta ligada, is_steady_step_run()
+     * nem e chamado (curto-circuito), entao a mensagem "passo estavel por quadro"
+     * nao aparece num replay que, na verdade, esta em real_step. */
+    if (!qa_real_step_run() && is_steady_step_run()) {
         /* one presented frame's worth of game time per poll in every scene (gameplay too: the game's own clock catches
          * up after a hitch): the step is the scene's rate over the game's frame rate (gfx_options.c: WT_GAME_FPS above
          * 60), so the game keeps its speed at 120 (0.25 in a 30 fps scene) and a slow frame stays a slow frame */

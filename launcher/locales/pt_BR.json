@@ -203,6 +203,17 @@
     "The route {name} already exists: choose another name.": "A rota {name} já existe: escolha outro nome.",
     "Recording {name}: play, then close the game.": "Gravando {name}: jogue e depois feche o jogo.",
     "Select a recorded route first.": "Selecione uma rota gravada primeiro.",
-    "Replaying {name}...": "Repetindo {name}..."
+    "Replaying {name}...": "Repetindo {name}...",
+    "Infos": "Infos",
+    "Life, items, chapter, map, saves and the addresses the SDK discovered.": "Vida, itens, capítulo, mapa, saves e os endereços descobertos pelo SDK.",
+    "Refresh": "Atualizar",
+    "● Game under way — live state from the SDK": "● Jogo em andamento — estado vivo pelo SDK",
+    "○ Game closed — saves and catalog only": "○ Jogo fechado — apenas saves e catálogo",
+    "Live state": "Estado ao vivo",
+    "Saves": "Saves",
+    "Runtime and discovery": "Runtime e descoberta",
+    "Source": "Origem",
+    "Game closed or telemetry disabled": "Jogo fechado ou telemetria desativada",
+    "Start the game from the launcher; values appear after the first tick.": "Inicie o jogo pelo launcher; os valores aparecem após o primeiro tick."
   }
 }

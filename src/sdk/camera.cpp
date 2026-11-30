@@ -1,5 +1,4 @@
 #include "../../SDK/gameplay/camera.hpp"
-#include "offsets.hpp"
 #include <cmath>
 
 namespace cereza::sdk {

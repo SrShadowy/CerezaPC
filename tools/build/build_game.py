@@ -28,6 +28,26 @@ CLANG = os.environ.get("CLANG", "clang")
 JOBS = int(os.environ.get("JOBS", os.cpu_count() or 4))
 OPTNONE_LIMIT = 4000
 
+
+def load_optnone_allow():
+    """Funcoes liftadas que NAO recebem optnone: hotspots medidos com perf.
+    Lista versionada em tools/build/optnone_allow.txt + override por ambiente
+    (CEREZA_OPTNONE_ALLOW, nomes separados por virgula/espaco) para experimentos.
+    Subir OPTNONE_LIMIT global nao serve: existem funcoes de ate 158k linhas."""
+    allow = set()
+    path = ROOT / "tools" / "build" / "optnone_allow.txt"
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            name = line.split("#", 1)[0].strip()
+            if name:
+                allow.add(name)
+    for token in os.environ.get("CEREZA_OPTNONE_ALLOW", "").replace(",", " ").split():
+        allow.add(token.strip())
+    return allow
+
+
+OPTNONE_ALLOW = load_optnone_allow()
+
 RUNTIME_MODULES = ("core", "plat", "audio", "fs", "hid", "movie", "cxx", "nn", "tex", "nvn", "ui")
 
 INC_DIRS = [
@@ -101,19 +121,35 @@ def find_big_functions(src_path: Path, limit: int):
 
 
 def compile_game_file(src_path: Path, obj_path: Path):
-    if obj_path.exists() and obj_path.stat().st_mtime >= src_path.stat().st_mtime:
-        return False
-
     extra = []
+    header_mtime = 0
+    header_changed = False
     if src_path.name.startswith("c_"):
         big = find_big_functions(src_path, OPTNONE_LIMIT)
+        big = [b for b in big if b[1] not in OPTNONE_ALLOW]
+        hdr = obj_path.with_suffix('.optnone.h')
+        had_header = hdr.exists()
+        content = '#include "runtime.h"\n' + "".join(
+            f'void {fn}({params}) __attribute__((optnone, noinline));\n'
+            for _, fn, params in big)
         if big:
-            hdr = obj_path.with_suffix('.optnone.h')
-            with open(hdr, 'w', encoding='ascii') as f:
-                f.write('#include "runtime.h"\n')
-                for _, fn, params in big:
-                    f.write(f'void {fn}({params}) __attribute__((optnone, noinline));\n')
+            old = hdr.read_text(encoding='ascii') if had_header else None
+            if old != content:
+                hdr.write_text(content, encoding='ascii')
+                header_changed = True
             extra = ['-include', str(hdr)]
+            header_mtime = hdr.stat().st_mtime
+        elif had_header:
+            # A allowlist liberou todas as funcoes grandes deste arquivo: o objeto
+            # antigo foi compilado com optnone e precisa ser refeito sem o -include.
+            hdr.unlink()
+            header_changed = True
+
+    # O header e parte da entrada de compilacao: alterar a allowlist tem que
+    # recompilar so os arquivos afetados, sem disparar recompilacao em cascata.
+    newest = max(src_path.stat().st_mtime, header_mtime)
+    if obj_path.exists() and obj_path.stat().st_mtime >= newest and not header_changed:
+        return False
 
     cmd = [CLANG, "-c", str(src_path), "-o", str(obj_path)] + GAME_FLAGS + extra
     p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

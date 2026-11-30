@@ -35,6 +35,11 @@ int main() {
     cereza::qa::run_time_tests();
     cereza::qa::run_gameplay_tests();
     cereza::qa::run_graphics_tests();
+    cereza::qa::run_runtime_tests();
+    cereza::qa::run_world_tests();
+    cereza::qa::run_game_state_tests();
+    cereza::qa::run_infos_tests();
+    cereza::qa::run_saves_tests();
     run_c_bridge_suite();
 
     std::cout << "\n===================================================================\n";

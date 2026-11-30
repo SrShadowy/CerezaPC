@@ -1,6 +1,6 @@
 #include "../../SDK/core/time.hpp"
 #include "../../SDK/core/memory.hpp"
-#include "offsets.hpp"
+#include "offsets_time.hpp"
 #include <cmath>
 
 namespace cereza::sdk {
@@ -203,6 +203,15 @@ bool apply_real_time_frame_step(u64 time_manager_vaddr, bool fallback_to_one) no
     f32 step = 1.0f;
     if (!compute_real_time_frame_step(measured_ms, period_ms, step) && !fallback_to_one) {
         return false;
+    }
+    /* compute_real_time_frame_step still clamps at TIME_STEP_MAX (2.0) because the
+     * recorded/replayed route path needs two ticks for a 30 fps scene. On a presented
+     * frame, though, two ticks in one frame is a visible jump: cap the real-time path at
+     * one console tick. owed_step / accum_ms stay zeroed: the hook is authoritative after
+     * orig_frame_clock ran, and preserving the guest accumulator would count the same
+     * time twice (or leave a debt that a 1.0 cap could never pay back). */
+    if (step > internal::TIME_REAL_STEP_MAX) {
+        step = internal::TIME_REAL_STEP_MAX;
     }
     return write_guest_f32(time_manager_vaddr + internal::TIME_FRAME_STEP_OFF, step) &&
            write_guest_f32(time_manager_vaddr + internal::TIME_OWED_STEP_OFF, 0.0f) &&
