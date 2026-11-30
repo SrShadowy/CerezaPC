@@ -93,7 +93,10 @@ class LaunchTab(QWidget):
         self.cmb_video = QComboBox()
         self.cmb_video.addItems(VIDEO_DRIVERS)
         self.cmb_video.setCurrentText(opts.video_driver)
+        self.chk_int_step = QCheckBox(tr("Whole-tick animation (fixes flicker above 60 fps)"))
+        self.chk_int_step.setChecked(opts.int_step)
         row.addWidget(self.chk_nvidia)
+        row.addWidget(self.chk_int_step)
         row.addStretch()
         row.addWidget(QLabel(tr("SDL video driver:")))
         row.addWidget(self.cmb_video)
@@ -150,4 +153,5 @@ class LaunchTab(QWidget):
             video_driver=self.cmb_video.currentText(),
             prefix=self.txt_prefix.text().strip(),
             extra_env=self.txt_env.toPlainText(),
+            int_step=self.chk_int_step.isChecked(),
         )

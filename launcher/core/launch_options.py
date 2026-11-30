@@ -36,6 +36,7 @@ class LaunchOptions:
     video_driver: str = "auto"
     prefix: str = ""          # ex.: taskset -c 0-7
     extra_env: str = ""       # uma variável CHAVE=VALOR por linha
+    int_step: bool = False    # WT_INT_STEP: lógica a 60 Hz inteiro com frame_rate > 60 (src/hooks/hooks_timing.c)
 
 
 def tool_available(name: str) -> bool:
@@ -91,6 +92,9 @@ def build_launch(opts: LaunchOptions, game_cmd: List[str]) -> Tuple[List[str], D
         env["__GLX_VENDOR_LIBRARY_NAME"] = "nvidia"
         env["__VK_LAYER_NV_optimus"] = "NVIDIA_only"
 
+    if opts.int_step:
+        env["WT_INT_STEP"] = "1"
+
     if opts.video_driver in ("wayland", "x11"):
         env["SDL_VIDEODRIVER"] = opts.video_driver
 
@@ -133,6 +137,7 @@ def load_launch_options(config_dir: Path) -> LaunchOptions:
     opts.nvidia_offload = _bool(sec.get("nvidia_offload", "false"))
     opts.video_driver = sec.get("video_driver", opts.video_driver)
     opts.prefix = sec.get("prefix", "")
+    opts.int_step = _bool(sec.get("int_step", "false"))
     # Linhas de env ficam numa só linha do .ini, separadas por '|'.
     opts.extra_env = sec.get("extra_env", "").replace("|", "\n")
     log.debug(f"Opções de lançamento carregadas de {path}")
@@ -151,6 +156,7 @@ def save_launch_options(config_dir: Path, opts: LaunchOptions) -> None:
         "nvidia_offload": str(opts.nvidia_offload).lower(),
         "video_driver": opts.video_driver,
         "prefix": opts.prefix,
+        "int_step": str(opts.int_step).lower(),
         "extra_env": "|".join(l.strip() for l in opts.extra_env.splitlines() if l.strip()),
     }
     _write_ini(config_dir, parser)

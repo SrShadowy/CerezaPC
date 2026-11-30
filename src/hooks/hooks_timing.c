@@ -158,6 +158,51 @@ static int effective_cutscene_fps(void) {
     return game_cutscene_fps;
 }
 
+/* The measured frame time jitters (a 144 fps log shows step 0.24..0.8 around 0.417), and every skeleton advances by that
+ * step: animations (Jeanne's tick, Cereza on stairs) pop. A low-pass keeps the average (no drift) and drops the jitter;
+ * a real hitch (more than 50% off the average) is passed through unchanged and restarts the average.
+ * shortcut: EMA 0.1 on one global clock, replace with a per-skeleton tick once the animation tick is mapped. */
+#define REAL_STEP_EMA   0.1f
+#define REAL_STEP_HITCH 0.5f
+
+/* Opcao do launcher (Lancamento > Sistema): WT_INT_STEP=1 entrega ao jogo so passos inteiros (1.0, ou 0.0 nos quadros intermediarios): a logica
+ * roda em 60 Hz inteiro e so a apresentacao segue o frame_rate. Se a Jeanne / os degraus ficam certos assim, o defeito
+ * esta em quem consome um passo fracionario (causa ainda nao localizada). getenv lido uma unica vez (Regra 5.4). */
+static int int_step_run(void) {
+    static int cached = -1;
+    if (cached < 0) {
+        const char *e = getenv("WT_INT_STEP");
+        cached = e != NULL && atoi(e) != 0;
+        if (cached) {
+            printf("[WARN ] [HooksTiming] WT_INT_STEP=1: passo inteiro (logica a 60 Hz); evita o flicker da Jeanne e das animacoes com frame_rate > 60\n");
+            fflush(stdout);
+        }
+    }
+    return cached;
+}
+
+static void smooth_real_step(uint64_t tm_obj) {
+    static float avg = 0.0f;
+    CerezaTimeProbe p;
+    if (!cereza_sdk_time_probe(tm_obj, &p)) return;
+    float step = p.frame_step;
+    if (int_step_run()) {
+        static float acc = 0.0f;
+        acc += step;
+        step = acc >= 1.0f ? 1.0f : 0.0f;
+        acc -= step;
+        (void)cereza_sdk_time_apply_fixed_step(tm_obj, step);
+        return;
+    }
+    float dev = step > avg ? step - avg : avg - step;
+    if (avg <= 0.0f || dev > avg * REAL_STEP_HITCH) {
+        avg = step;
+        return;
+    }
+    avg += (step - avg) * REAL_STEP_EMA;
+    (void)cereza_sdk_time_apply_fixed_step(tm_obj, avg);
+}
+
 void h_frame_clock(Ctx *c) {
     cereza_sdk_infos_tick();       /* [extra] telemetria da pagina Infos: I/O a cada N quadros */
     uint64_t tm_obj = c->x[0];
@@ -212,5 +257,6 @@ void h_frame_clock(Ctx *c) {
     /* the step from the measured time; in the 60 fps mode of a 30 fps scene, step 1 until the clock has a measure
      * (the first frame would jump by 2) */
     (void)cereza_sdk_time_apply_real_step(tm_obj, force_smooth_cutscene);
+    smooth_real_step(tm_obj);
     log_timing_probe(tm_obj, scene_30fps, "real_step");
 }

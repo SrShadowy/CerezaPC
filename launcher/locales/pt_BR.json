@@ -39,6 +39,7 @@
     "GameMode — CPU/GPU priority": "GameMode — prioridade de CPU/GPU",
     "Gamescope — micro-compositor": "Gamescope — microcompositor",
     "System": "Sistema",
+    "Whole-tick animation (fixes flicker above 60 fps)": "Animação em ticks inteiros (corrige flicker acima de 60 fps)",
     "Force NVIDIA GPU (PRIME offload)": "Forçar GPU NVIDIA (PRIME offload)",
     "Advanced Enchantments": "Encantamentos Avançados",
     "Launch order: prefix → gamescope → gamemoderun → mangohud → game.": "Ordem do lançamento: prefixo → gamescope → gamemoderun → mangohud → jogo.",
