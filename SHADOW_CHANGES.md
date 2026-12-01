@@ -1016,3 +1016,61 @@ jogando. A confirmação semântica foi transformada em **detecção automática
   levar dano e usar o endereço ranqueado em `runtime_capture(GameAddress::CEREZA_HEALTH, ...)`.
 - **Não alterado**: nenhum endereço de entidade confirmado; nenhum `runtime_capture` real
   executado. A aba Infos continua mostrando `—` em vida/itens/condições, como desenhado.
+
+---
+
+## 33. Rota de dano gravada: campos reproduzíveis e captura configurável
+
+O usuário gravou `build/routes/Demage/input.rec` (790 eventos, ~3500 polls, batalha com o
+inimigo vermelho) e enviou a screenshot da cena. `state_damage.py` rodou **3×** sobre ela
+(100 amostras a 0,5 s, `--wait-frames 2`, filtro relaxado `--min-value 1 --min-drop 1`).
+
+- **Validação determinística**: as duas últimas execuções foram comparadas amostra a amostra
+  (`history/run_*.json`). Campos com queda sustentada e **idênticos nas duas**:
+
+  | Endereço | run2 | run3 | 1ª mudança | Subidas |
+  |---|---|---|---|---|
+  | `main+0x50c1eb4` | `2702→2584` | `2702→2584` | @44 / @45 | **0 / 0** |
+  | `main+0x50c1f2c` | `463→438` | `463→438` | @44 / @45 | 1 / 1 |
+  | `main+0x50bd4d4` | `1166→784` | `1168→784` | @0 | 0 / 0 |
+  | `main+0x50c20e8` / `0x50c0858` | `3500→3473` / `3449` | idênticos | @58 / @48 | — |
+
+  A amostra 46 reúne 23 campos e a 58 reúne 68 — os eventos de combate. Os contadores
+  `0x50cba94`/`0x50cba98` (desde a amostra 0) foram descartados corretamente.
+- **Melhorias no `state_damage.py`**: `--wait-frames` (começar cedo em rotas curtas),
+  `all_series.json` com **todas** as séries, `report.txt` legível, arquivamento em
+  `history/run_*.json` (não apaga a execução anterior) e emissão de `CEREZA_STATE_ADDRS`.
+- **`src/sdk/runtime.cpp`**: `capture_from_env()` lê `CEREZA_STATE_ADDRS="slot=0x...;"`
+  **uma vez** no boot de `runtime_initialize()`, com nomes de `runtime_address_name()`,
+  aviso para slots desconhecidos e `AddressSource::CAPTURED`. Nenhum offset derivado do
+  dump é gravado no código: os endereços ficam na máquina do usuário (sala limpa).
+- **`src/sdk/game_state.cpp`**: os campos de vitalidade são **u32** (não `f32`) — lidos como
+  `u32` e convertidos para o `f32` do snapshot. `0xFFFFFFFF` é o sentinela de "campo não
+  inicializado" no boot e agora gera `valid=false` (`—` na UI) em vez de `4294967296`.
+  `// shortcut:` documentado caso um campo float seja confirmado depois.
+- **Validação no jogo real**: `libgame.so` relinkado; execução com
+  `CEREZA_STATE_ADDRS=cereza_health=0x71050c1eb4` produziu `logs/infos.txt` com
+  `addr_cereza_health=71050c1eb4`, `runtime_ready_count=5`, `saves_slot_count=3` e
+  `cereza_health` real (`4095` no início da rota; `2702→2584` na batalha). A aba Infos
+  lê esse arquivo normalmente.
+- **QA**: `sdk_test_runtime.cpp` cobre o parser de `CEREZA_STATE_ADDRS` (incluindo nome
+  desconhecido), `sdk_test_game_state.cpp` e `sdk_test_infos.cpp` atualizados para `u32`
+  e para o sentinela; `sdk_test.sh` 100%. `docs/env_vars.md` ganhou a nova variável.
+- **Confirmado pelo jogador (2026-11-30)**: ele descreveu a cena — chega à batalha, **deixa
+  um inimigo bater na Cereza**, depois paralisa outro com magia, **sem chamar o Cheshire para
+  atacar e sem bater em ninguém**; só a Cereza toma dano e as **pétalas brancas caem**.
+  Conclusão: **não existe vida de inimigo nos dados**, todos os campos que caem são da
+  Cereza. `main+0x50c1eb4` = `CEREZA_HEALTH` (golpe: −12 @45, −5 @48, −17 @50, −2 @51,
+  **−80 @52**, −2 @90, zero subidas).
+- **Interpretação refinada**: `main+0x50bd4d4` (queda rápida −218 @49, −80 @50, −68 @51)
+  é candidato a **magia gasta na paralisação**; `main+0x50c1f2c` (**+1 @54**) e
+  `main+0x50c20e8` / `0x50c0858` (`3500`, com subidas) são **medidores que regeneram**,
+  não vida. Ficam documentados como candidatos, **não** mapeados a slots.
+- **Persistência local**: `CEREZA_STATE_ADDRS=cereza_health=0x71050c1eb4` gravado no
+  `extra_env` de `config/launcher.ini` via `load/save_launch_options` (preservou `mangohud`,
+  `language=pt_BR` e as demais opções). Arquivo ignorado pelo git (`.gitignore:64`), então
+  **nenhum offset de dump foi versionado**. `build_launch()` confirma a injeção da variável
+  no env do jogo: vida real na aba Infos em todo lançamento.
+- **Não alterado**: `gameplay/*.cpp` seguem maquetes sintéticas; os demais campos da aba
+  Infos (magia, itens, condições, horas) continuam `—` por não terem endereço confirmado.
+  Próximo passo opcional: uma rodada curta olhando o HUD de magia para cravar `cereza_magic`.

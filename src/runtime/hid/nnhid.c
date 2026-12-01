@@ -190,7 +190,7 @@ static void fill_pad(uint64_t out, uint32_t id, int style_is_fullkey) {
     if (ry > STICK_MAX / 2) buttons |= 1ull << (BTN_SL_UP + 4);
     else if (ry < -STICK_MAX / 2) buttons |= 1ull << (BTN_SL_DOWN + 4);
 
-    wr64(out + 8, buttons);
+    wr64(out + 8, nnhid_tick_latch(id, buttons));
     wr32(out + 0x10, (uint32_t)lx); wr32(out + 0x14, (uint32_t)ly);
     wr32(out + 0x18, (uint32_t)rx); wr32(out + 0x1c, (uint32_t)ry);
     wr32(out + 0x20, wired ? 3 : 1);

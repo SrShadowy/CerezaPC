@@ -214,12 +214,36 @@ contadores decrescentes `main+0x50cd1f4`, `0x50cd1ac`, `0x50cce14`, `0x50ccdcc`,
 `main+0x50ce17c`, `0x50ca114`; pares de floats `main+0x50dab00/04/08` (ex.: `243.96 → 594.79`).
 Nenhum pode ser chamado de HP/itens sem uma **mudança controlada** (dano).
 
-**Próximo passo (2026-11-30)**: `tools/qa/state_damage.py` substitui a necessidade de uma
-rota gravada com dano — amostra a memória em rajada e detecta campos com forma de HP
-(platô → queda → platô), com filtros contra contadores de quadro. Uma execução real de
-22 amostras com a rota `fps` confirmou que **ela não contém dano** (0 candidatos após o
-filtro). Basta rodar `--interactive`, jogar e levar dano; o endereço ranqueado é então
-passado a `runtime_capture(GameAddress::CEREZA_HEALTH, ...)`. `--selftest` roda no `audit.sh`.
+**Rota de dano (2026-11-30)**: o usuário gravou `build/routes/Demage/input.rec` (790 eventos,
+~3500 polls) numa batalha. `state_damage.py --route Demage` rodou 3× (100 amostras a 0,5 s);
+as duas últimas foram comparadas amostra a amostra. Campos com queda sustentada e
+**reproduzíveis**
+
+| Endereço | run2 | run3 | 1ª mudança | Subidas |
+|---|---|---|---|---|
+| `main+0x50c1eb4` | `2702→2584` | `2702→2584` | @44 / @45 | **0 / 0** |
+| `main+0x50c1f2c` | `463→438` | `463→438` | @44 / @45 | 1 / 1 |
+| `main+0x50bd4d4` | `1166→784` | `1168→784` | @0 | 0 / 0 |
+| `main+0x50c20e8` | `3500→3473` | `3500→3473` | @58 | — |
+
+A amostra 46 concentra 23 campos e a 58, 68 — os eventos de combate. A rota `fps` anterior
+não tinha dano (0 candidatos com o filtro estrito), o que valida o detector.
+Os campos de vitalidade são **u32** (não `f32`) e usam `0xFFFFFFFF` como sentinela de
+"não inicializado" no boot.
+
+**Captura configurável**: `CEREZA_STATE_ADDRS="cereza_health=0x71050c1eb4"` é lido uma vez
+em `runtime_initialize()`. Validação real: `addr_cereza_health=71050c1eb4`,
+`runtime_ready_count=5` e vida real em `logs/infos.txt` — **nenhum offset de dump versionado**.
+
+**Semântica confirmada (2026-11-30)**: o jogador relatou a cena exata — chega à batalha,
+**deixa um inimigo bater na Cereza**, em seguida paralisa outro com magia, **sem chamar o
+Cheshire para atacar e sem bater em ninguém**; apenas a Cereza toma dano e as **pétalas
+brancas caem**. Portanto **não há vida de inimigo nestes dados**: todos os campos que caem
+são da Cereza. `main+0x50c1eb4` = vida; série do golpe −12 @45, −5 @48, −17 @50, −2 @51,
+**−80 @52**, −2 @90, sem subidas. `main+0x50bd4d4` (queda rápida −218/−80/−68 em ~1 s) é
+o candidato a magia gasta na paralisação; `main+0x50c1f2c` (+1 @54) e `main+0x50c20e8` /
+`0x50c0858` (3500, com subidas) são medidores que regeneram, não vida. Esses três seguem
+como candidatos, ainda não mapeados a slots — confirmar com o HUD de magia numa rodada curta.
 
 **Validação complementar do runtime (2026-11-29)**: com o `libgame.so` relinkado ao SDK
 novo, uma execução real com `CEREZA_INFOS_FILE=logs/infos.txt` produziu telemetria com
@@ -230,3 +254,17 @@ assinatura `MODEL_LOD_SELECTOR_SIG` (seção "LOD de modelos") é única e está
 esperado do `.text` — o scanner AOB de `memory_scan.cpp` funciona contra o binário real.
 Os demais `addr_*` permanecem `0` por não terem endereço capturado, o que é o
 comportamento correto.
+
+## Passo fracionário (frame_step) e o consumo no TimeManager — pesquisa em andamento
+
+Contexto: acima de 60 fps o passo por quadro é fracionário (60/144 = 0,417) e a Jeanne do prólogo pisca e a Cereza falha em degraus; entregar só passos inteiros (`WT_INT_STEP`) corrige as animações, mas deixa os QTEs piores. Objetivo: achar quem consome o passo e por que o fracionário quebra.
+
+Estrutura achada em `f_710146f1b4` (relógio, hookado por `h_frame_clock`) e `f_710146f2d0` (derivados):
+- `+0x110` frame_step, `+0x114` passo devido, `+0x118` acumulador, `+0x11c` período alvo, `+0x120` ms medidos, `+0x124` u32 contador de quadros acumulados desde o último fechamento do passo (zerado quando o passo é emitido). O hook (`apply_fixed_step`) só reescreve `+0x110/+0x114/+0x118`, não `+0x124`. Hipótese não verificada: o jogo emite o passo no quadro em que `+0x124` fecha, e isso interage com o passo fixo.
+- `f_710146f2d0(tm)` (chamado só de `f_7100fc3f78` e `f_7100fdd284`, sobre o singleton em `main+0x1db5750`) multiplica `frame_step` por ~10 pares de fatores e grava os passos derivados por canal (`+0x90…+0x108`). Quem anima lê esses canais, não `+0x110` diretamente.
+- **O relógio original nunca entrega passo < 1.** Em `f_710146f1b4`, com `fixed_rate_arg != 0`: `v = (acumulado/quadros)/período − devido`; `v < 1` → passo **1,0** e `devido = 1 − v` (o jogo fica adiantado e paga depois); `1 ≤ v ≤ 2` → passo `v`; `v > 2` → passo **2,0**. O jogo inteiro foi escrito para passos em `[1, 2]`. Acima de 60 fps o hook entrega `0,417` (fracionário) ou, com `WT_INT_STEP`, `0`/`1` — os dois fora desse contrato.
+- Consumidores: o canal mais lido é `TM+0xE4` (~2 800 leituras, padrão `dt = obj ? TM+0xE4 : 1.0`, depois `timer −= dt/60`), que funciona com qualquer passo. Há ~81 funções que truncam um valor derivado do passo; as amostradas são legítimas (ângulos, contador de quadros com resto em `f_710141b1e4`). Nenhum consumidor "quebrado" foi isolado estaticamente.
+- QTEs: os nomes no binário (`r480_P2_QTE_Charge_Loop_Lv01/Lv02`, `QTE_Stick_Rotate`, `SE_r440_QTE_Button_Input`) mostram QTEs por etapas (carga por níveis, girar o analógico). Hipótese: alguma etapa conta por chamada de update (144/s) e não por `dt`, ou trata `dt == 0` como pausa.
+- Achado lateral (tempo de jogo): `f_7100fe37e4` soma `frame_step` em `TM+0x184` (`main+0x1db58d4`), divide por 60 e por 3600 — candidato ao contador de **tempo de jogo** em quadros. Não verificado em execução.
+- **QTE com `WT_INT_STEP` (resolvido em parte):** a cena do QTE da rota `QTE` (Tír na nÓg, "Calamity") roda no modo 30 fps do jogo. Com tick de 1,0 a lógica e a imagem andavam só a cada ~4,8 quadros (30 Hz): capturas seguidas (`CEREZA_SHOT_FROM`) mostram a imagem parada entre ticks e o botão com até 33 ms de atraso. O tick dessas cenas passou a 0,5 (o passo que o próprio jogo usa no modo 60 fps, conhecido como bom): a lógica volta a 60 Hz. Sem medir ainda: se a última etapa do QTE deixou de falhar.
+- Próximo passo (se a última etapa ainda falhar): gravar uma rota parada no QTE que falha e diferenciar a memória entre `WT_INT_STEP` ligado/desligado para achar o medidor da etapa e quem o decrementa.

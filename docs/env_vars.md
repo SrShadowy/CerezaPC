@@ -49,6 +49,7 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | `CEREZA_LOG_FILE` | Também grava o log neste arquivo (modo append). | `cereza_log.c` |
 | `CEREZA_INFOS_FILE` | Telemetria `key=value` da página **Infos** do launcher (padrão: desligada; o launcher define `logs/infos.txt`). Sem ela o tick não faz I/O. | `infos_export.cpp` |
 | `WT_INFOS_EVERY_MS` | Intervalo de escrita da telemetria em **milissegundos** (padrão `10000`). Cadência por tempo, não por quadros: a 144 fps o antigo `600` quadros disparava a cada 4,2 s. A escrita é assíncrona (thread de telemetria, `tmp` + `rename`) e não bloqueia a thread do jogo. `WT_INFOS_EVERY` é aceito como alias. | `infos_export.cpp` |
+| `CEREZA_STATE_ADDRS` | Endereços de estado descobertos empiricamente, **sem recompilar**: `slot=0x...;slot=0x...` (nomes de `runtime_address_name()`, ex.: `cereza_health=0x71050c1eb4`). Lido uma vez no boot; nomes desconhecidos geram aviso. Os endereços são metadados locais do usuário — nenhum fica versionado. | `runtime.cpp` |
 | `WT_TITLE` | Título da janela (padrão `CerezaOrigins`). | `display_window.c` |
 | `WT_SHOW` | `0` esconde a janela (testes sem tela); `1` mostra. | `display_window.c` |
 | `WT_WINDOW` | Tamanho da janela `<l>x<a>`; vence `width`/`height` do ini. | `gfx_options.c` |
@@ -93,6 +94,7 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | `CEREZA_EXIT_FRAME` | Encerra a execução depois do quadro N (imprime o relatório antes). | `cvk_diag.c` |
 | `CEREZA_SHOT_FRAME` | Captura o quadro N em `CEREZA_SHOT_PATH`. | `cvk_diag.c` |
 | `CEREZA_SHOT_EVERY` | Uma captura a cada N quadros, em `<CEREZA_SHOT_PATH>.<quadro>.ppm`. Cada captura trava ~0,5 s. | `cvk_diag.c` |
+| `CEREZA_SHOT_FROM` | Com `CEREZA_SHOT_EVERY`, só começa a capturar a partir do quadro N (ex.: `CEREZA_SHOT_EVERY=1 CEREZA_SHOT_FROM=4490` captura quadros seguidos de um momento). | `cvk_diag.c` |
 | `CEREZA_SHOT_PATH` | Caminho das capturas (padrão `/tmp/cereza_shot.ppm`). Um PPM 1080p tem ~6 MB. | `cvk_diag.c` |
 | `CEREZA_SHOT_WINDOW` | `1` captura a imagem como aparece na janela (depois do filtro de escala). | `cvk_diag.c`, `cvk_swap.c` |
 | `CVK_PREP_SHOT` | Uma captura da tela de preparação de shaders na metade do lote. | `cvk_prep.c` |
@@ -109,6 +111,10 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | `WT_PLAY` | Repete a entrada deste arquivo (rotas: `tools/qa/route.sh play`). Mesmos efeitos de `WT_REC`. | `nnhid_replay.c`, `hooks_timing.c` |
 | `WT_QA_REAL_STEP` | **Só QA.** `1` força o desvio `real_step` mesmo com `WT_REC`/`WT_PLAY`, para uma rota validar o teto de 1 tick do anti-teleporte. O replay **deixa de ser determinístico**; `route.sh` nunca a liga. | `hooks_timing.c` |
 | `WT_GAME_FPS` | Quadros por segundo do jogo (publicada pelo `gfx_options.c` acima de 60). O passo fixo das rotas usa ela: a 120 o jogo anda na velocidade certa. | `gfx_options.c`, `hooks_timing.c` |
+| `WT_INT_STEP` | `1` entrega ao jogo só passos inteiros (lógica a 60 Hz, apresentação no frame_rate): corrige o flicker da Jeanne e dos degraus acima de 60 fps. Em cena de 30 fps com `cutscene_fps=60` o tick é de 0,5 (o modo 60 fps do próprio jogo), para a cena não cair a 30 Hz. Os botões só mudam nos quadros em que a lógica anda (`nnhid_tick.c`), para não perder toques nos QTEs. Opção do launcher "Animação em ticks inteiros". | `hooks_timing.c`, `nnhid_tick.c` |
+| `WT_QA_TICKLOG` | QA: `1` registra `tick=0/1` a cada quadro no modo `WT_INT_STEP` (combine com `WT_FRAMELOG=1`). | `hooks_timing.c` |
+| `WT_QA_STEP_JITTER` | QA: em rota (`WT_PLAY`), multiplica o passo fixo por um fator repetível em `[1-amp, 1+amp]` (média 1), imitando a oscilação do passo medido sem perder o determinismo (ex.: `0.6`). | `hooks_timing.c` |
+| `WT_QA_STEP_SPIKE` | QA: em rota (`WT_PLAY`), a cada N quadros o passo vira 1,0 (o teto de um quadro longo no jogo real), simulando um engasgo de forma repetível. | `hooks_timing.c` |
 | `WT_PLAY_POLLS` | Um poll gravado vale k polls na repetição (rota gravada a 30 repetida a 60: `2`). | `nnhid_replay.c` |
 | `WT_SEQ`, `WT_SEQ_HZ`, `WT_SEQ_LOG` | Sequência scriptada de botões, sua taxa e o log a cada N passos. | `nnhid_script.c` |
 | `WT_SEQ_KEYBOARD` | Com `WT_SEQ`/`WT_PLAY`, deixa o teclado ativo também. | `nnhid.c` |

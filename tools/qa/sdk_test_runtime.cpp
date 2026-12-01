@@ -3,6 +3,8 @@
 #include "../../SDK/cereza_sdk_c.h"
 #include <cassert>
 #include <cstring>
+#include <cstdlib>
+#include <stdlib.h>
 #include <iostream>
 
 namespace cereza::qa {
@@ -101,6 +103,29 @@ void test_c_bridge() {
     cereza::sdk::clear_guest_regions();
 }
 
+void test_state_addrs_env() {
+    cereza::sdk::clear_guest_regions();
+    cereza::sdk::set_guest_memory_base(nullptr);
+    cereza::sdk::runtime_reset();
+
+    // Descobertas empíricas entram por variável de ambiente: nenhum offset do dump
+    // precisa ser gravado no código (sala limpa).
+    setenv("CEREZA_STATE_ADDRS",
+           "cereza_health=0x7123450000;item_count=0x7123450010,world_state=0x7123450020", 1);
+    (void)cereza::sdk::runtime_initialize();                     // offline é aceitável
+    assert(cereza::sdk::runtime_resolve(GameAddress::CEREZA_HEALTH) == 0x7123450000ULL);
+    assert(cereza::sdk::runtime_resolve(GameAddress::ITEM_COUNT) == 0x7123450010ULL);
+    assert(cereza::sdk::runtime_resolve(GameAddress::WORLD_STATE) == 0x7123450020ULL);
+    assert(cereza::sdk::runtime_query(GameAddress::CEREZA_HEALTH).source ==
+           cereza::AddressSource::CAPTURED);
+    assert(cereza::sdk::runtime_resolve(GameAddress::CEREZA_MAGIC) == 0);
+
+    unsetenv("CEREZA_STATE_ADDRS");
+    cereza::sdk::runtime_reset();
+    assert(cereza::sdk::runtime_resolve(GameAddress::CEREZA_HEALTH) == 0);
+    cereza::sdk::clear_guest_regions();
+}
+
 } // namespace
 
 void run_runtime_tests() {
@@ -108,7 +133,8 @@ void run_runtime_tests() {
     test_primitives_and_anchors();
     test_live_initialize();
     test_c_bridge();
-    std::cout << "  ✅ Runtime de endereços: captura, resolução, âncoras, AOB e ponte C validados.\n";
+    test_state_addrs_env();
+    std::cout << "  ✅ Runtime de endereços: captura, resolução, âncoras, AOB, ponte C e CEREZA_STATE_ADDRS.\n";
 }
 
 } // namespace cereza::qa

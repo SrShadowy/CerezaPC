@@ -364,6 +364,123 @@ Em vez de esperar por isso, a confirmação foi transformada em **detecção aut
   `runtime_capture(GameAddress::CEREZA_HEALTH, ...)`. `--emit-capture` já imprime as linhas.
 - Séries e snapshots ficam em `/tmp/opencode/cereza_damage` (fora do git).
 
+### Rota de dano gravada e captura configurável (2026-11-30)
+
+- **Rota**: `build/routes/Demage/input.rec` (790 eventos, âncoras 0–4/6, ~3500 polls),
+  gravada pelo usuário numa batalha (screenshot: Cereza, Cheshire e o inimigo vermelho no
+  círculo de invocação). `state_damage.py --route Demage --samples 100 --interval 0.5
+  --wait-frames 2 --min-value 1 --min-drop 1` foi executado **3×**; as duas últimas
+  execuções foram comparadas amostra a amostra via `history/run_*.json`.
+- **Campos reproduzíveis** (2 execuções independentes, mesma rota, mesmo save):
+
+  | Endereço | run2 | run3 | 1ª mudança | Quedas | Subidas |
+  |---|---|---|---|---|---|
+  | `main+0x50c1eb4` | `2702→2584` | `2702→2584` | @44 / @45 | 118 / 118 | **0 / 0** |
+  | `main+0x50c1f2c` | `463→438` | `463→438` | @44 / @45 | 26 / 26 | 1 / 1 |
+  | `main+0x50bd4d4` | `1166→784` | `1168→784` | @0 | 382 / 384 | 0 / 0 |
+  | `main+0x50c20e8` | `3500→3473` | `3500→3473` | @58 | — | — |
+  | `main+0x50c0858` | `3500→3449` | `3500→3449` | @48 | — | — |
+
+  A amostra 46 reúne **23 campos** mudando juntos e a 58 reúne **68** — assinatura dos
+  eventos de combate. Os contadores `0x50cba94`/`0x50cba98` (já vistos antes) mudam desde
+  a amostra 0 e foram corretamente descartados.
+- **Semântica confirmada pelo jogador**: ele chega ao local de batalha, **deixa um inimigo
+  bater na Cereza**, depois paralisa outro com magia, **sem chamar o Cheshire para atacar e
+  sem bater em ninguém** — apenas a Cereza toma dano. As **pétalas brancas** (vida da Cereza)
+  caíram. Consequência decisiva: **não há vida de inimigo nos dados**; todos os campos que
+  caem pertencem à Cereza. `main+0x50c1eb4` foi dado como `CEREZA_HEALTH` (**REFUTADO em 2026-11-30, ver "Revisão" abaixo**), com a
+  série do golpe: −12 @45, −5 @48, −17 @50, −2 @51, **−80 @52**, −2 @90, zero subidas.
+- **Interpretação refinada dos demais campos** (todos da Cereza, sem dano a inimigos):
+  `main+0x50bd4d4` (`1168→784`: −218 @49, −80 @50, −68 @51, sem subidas) é o candidato
+  mais forte a **magia/mana consumida na paralisação** — queda grande e rápida, concentrada
+  em ~1 s. `main+0x50c1f2c` (`463→438`, **+1 @54**) e `main+0x50c20e8` / `0x50c0858`
+  (`3500`, com várias subidas) são **medidores que regeneram** (stamina/recurso), não vida.
+  Permanecem como candidatos documentados, **não** mapeados a slots: falta uma rodada
+  olhando o HUD de magia para cravar `cereza_magic` / `cheshire_stamina`.
+- **Persistência local**: `CEREZA_STATE_ADDRS=cereza_health=0x71050c1eb4` foi gravado no
+  `extra_env` de `config/launcher.ini` (ignorado pelo git, `.gitignore:64`), preservando
+  `mangohud`, `language=pt_BR` e as demais opções. `build_launch()` injeta a variável no
+  processo do jogo — a aba Infos mostra a vida real em todo lançamento, sem digitar de novo.
+- **Captura sem recompilar, sem versionar offsets**: `CEREZA_STATE_ADDRS="cereza_health=0x...;
+  item_count=0x..."` é lido uma vez em `runtime_initialize()`; nomes desconhecidos geram aviso.
+  Os endereços ficam na máquina do usuário (variável de ambiente / aba Preparações do launcher),
+  nunca no git — atendendo ao protocolo de sala limpa.
+- **Correções orientadas pelos dados**: os campos de vitalidade são **u32**, não `f32`
+  (`game_state.cpp` converte para o `f32` do snapshot); `0xFFFFFFFF` é o sentinela de
+  "campo não inicializado" no boot e agora resulta em `valid=false` (`—` na UI) em vez de
+  `4294967296`. `--emit-capture`/`--emit-env` imprimem a linha pronta.
+- **Validação real**: `libgame.so` relinkado; jogo executado com
+  `CEREZA_STATE_ADDRS=cereza_health=0x71050c1eb4` produziu `logs/infos.txt` com
+  `addr_cereza_health=71050c1eb4`, `runtime_ready_count=5`, `saves_slot_count=3` e um valor
+  real de vida (`4095` no início da rota; `2702→2584` durante a batalha nas amostragens).
+
+### Revisão da confirmação de `CEREZA_HEALTH` (2026-11-30): REFUTADA
+
+**A confirmação anterior foi um falso positivo.** Com `--wait-frames 2` a amostragem (100 × 0,5 s) cobre os quadros
+~120–1300 da rota `Demage`: capturas (`CEREZA_SHOT_EVERY`) mostram **logo, título e menu de carga** nesse trecho. O
+combate real só acontece depois (a pétala do HUD pisca em vermelho perto dos quadros **3645** e **4095–4185**). Os campos
+`main+0x50c1eb4`, `0x50c1f2c`, `0x50c0858`, `0x50c20e8` e `0x50bd4d4` mudavam durante o menu (efeitos/pools), não por dano.
+
+Teste de controle (`--wait-frames 58 --interval 0.4`, quadros 3480–4440, que contêm os dois golpes): **nenhum desses
+campos muda**; `0x50bd4d4` só mexe nas 2 primeiras amostras e os demais nem aparecem. Nenhum campo `u32` com forma de HP
+muda junto com os golpes (só 4 contadores minúsculos). Reforços: valor `4095` no início vs `2702` já no menu, e a única
+escrita direta (`f_71014a1590`, `c_01b8.c:2760`) grava `contagem-1` de uma tabela de registros de 0x48 bytes.
+
+**Status na época: não mapeado (resolvido na seção "Resolução" abaixo).** Não usar `CEREZA_STATE_ADDRS=cereza_health=0x71050c1eb4`. Próximos passos:
+ampliar a janela (`--scan-off/--scan-size`, o campo pode estar fora de `main+0x5000000..0x50F0000`, ex.: heap/entidade
+via ponteiro), tentar `f32` e pétalas como contagem pequena (`--min-value 1` já cobre), e sempre posicionar a amostragem
+com `--wait-frames` (`WT_FRAMELOG=60`: N marcas = quadro 60·N) conferindo por captura que o trecho contém o combate.
+
+**Busca ampla (2026-11-30, SIGSTOP em quadros fixos da rota `Demage`: 3570, 3720, 3900, 4050, 4260).** Varridas as regiões
+rw do guest: dados do `main` (`0x7101bd8000..0x71050f6000`), heap (`0x7120000000..0x71e8200000`) e `0x7500000000`
+(~1,2 GB não-zero). Critério: muda no 1º golpe (3645), fica estável entre os golpes e cai no 2º (4095–4185). Resultado:
+433 mil palavras mudam no 1º golpe; **277 `u32` e 2494 `f32`** passam no filtro de forma, e nenhum se destaca: os `u32` são
+contadores de referência / índices de pool (ex.: `0x7122f29984` = 642→641→628, vizinho de ponteiros e de índices 643, 651…) e os
+`f32` são posições/animação (centenas por página). **A vida não foi identificada.** Para decidir é preciso uma segunda fonte
+de verdade (ex.: uma rota só com o 2º golpe, ou localizar a entidade da Cereza pela posição e ler a vida no mesmo struct).
+
+### Resolução: `CEREZA_HEALTH` = `main+0x2edbe80` (2026-11-30, confirmado por escrita)
+
+Com a rota nova `DanoSo` (só golpes, sem magia) e marcos fixos (quadros 3540, 3780, 3960, 4140, 4560, 4800), quatro cópias
+`u32` caem **exatamente 2 por dano**: `8→6→4→2` (na `Demage`: `10→8→6`): `main+0x2edbe80`, `main+0x5044ff8`,
+`main+0x5045014` e `main+0x5078e68` (mais `main+0x5045000` = valor+2, `0xFFFFFFFF` antes de inicializar). Unidade: **meias-pétalas**
+(`raw/2` = pétalas; 10 = 5 pétalas).
+
+**Teste causal** (rota `DanoSo`, jogo pausado com `SIGSTOP` no quadro 3300, escrita via `/proc/pid/mem`): valor forçado a `2`,
+o golpe seguinte (~quadro 3690) **derruba a Cereza** (tela de derrota no 3900; a rota normal segue no combate). Escrita em
+**uma cópia por vez**: só `main+0x2edbe80` derruba a Cereza e **mantém** o valor escrito; as outras três são **sobrescritas de
+volta para 8** em ~1 s (cópias derivadas, de leitura). **A fonte é `main+0x2edbe80`.**
+
+Uso: `CEREZA_STATE_ADDRS=cereza_health=0x7102edbe80` (u32; `game_state.cpp` converte para o `f32` do snapshot). O valor bruto está
+em meias-pétalas. O offset continua fora do código versionado (variável de ambiente / `launcher.ini` local). Ainda sem medir:
+o máximo (10 observado), cura e o `cereza_magic` (os campos `0x50bd4d4…` anteriores seguem refutados).
+
+### Estrutura da vida e demais campos (2026-11-30)
+
+`main+0x2edbe80` (vida) é o início de uma estrutura de **estado de save em memória** (dados do `main`): `+0x80` vida (10 = cheia),
+`+0x8d` string da área do **último save** (`r147_SAVE02`), `+0x140..0x148` três floats estáveis (~228, ~697), `+0x170 = 100`
+(constante) e `+0x17c` (serra 0..~127, +0,64/quadro: **contador cíclico de animação, não é a magia**). Busca de strings `r1xx`:
+`main+0x50e..`/`0x7104fabfe0` guarda o **nome da área atual** e muda de `r147_SAVE02` (quadro 1500) para `r147_BATTLE02` (3300+)
+em `DanoSo`; é o candidato a `MAP_NAME` (`CEREZA_STATE_ADDRS=...;map_name=0x7104fabfe0`, buffer ≥ 32 bytes). Só uma troca de área
+observada: confirmar em outra rota com mudança de mapa.
+
+**Sem endereço ainda** (faltam rotas com o evento): `cereza_magic`, `cheshire_stamina`, `cereza_condition`, `cheshire_condition`,
+`item_count`, `map_id`/chaves de capítulo. **Tempo de jogo**: só há relógios do motor (iniciam em valores baixos, contam desde o
+boot); o contador do save não apareceu e não há referência conhecida (o menu de carga não mostra as horas).
+
+### Contador de item `main+0x5078e04` (2026-11-30, rota `MagiaSo`, confirmado pelo HUD)
+
+Na rota `MagiaSo` a Cereza coleta um item no quadro ~1500 e o HUD mostra `x87 → x94` (+7). Busca de palavras `u32` iguais a
+87 no quadro 1400 e a 94 no 1800: só **2** acertos, ambos estáveis depois (`94`): `main+0x5078e04` e `main+0x507e408`.
+**Escrita antes da coleta** (SIGSTOP no quadro 1400, valor `10`): os dois viram `17` depois do +7, são incrementados de forma
+independente (nenhum é cópia do outro). **Captura do HUD no quadro 1770**: com `main+0x5078e04` alterado o HUD mostra **`x17`**; com
+`main+0x507e408` alterado continua **`x94`** (esse é outro contador, p.ex. total coletado, sem papel no HUD). Fonte do HUD =
+`main+0x5078e04` (o mesmo bloco que guarda a cópia da vida `main+0x5078e68`).
+
+Uso: `CEREZA_STATE_ADDRS=...;item_count=0x7105078e04`. Limite: é **a contagem do tipo de item coletado** (ícone de estrelas, material),
+não um total do inventário; o tipo muda conforme o item, então o endereço pode ser por item. Magia, estamina do Cheshire e condições
+seguem sem endereço (a magia não aparece no HUD, então falta uma referência numérica).
+
 ---
 
 ## 7. Riscos e limitações

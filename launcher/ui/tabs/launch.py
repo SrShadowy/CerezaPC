@@ -87,7 +87,7 @@ class LaunchTab(QWidget):
 
     def _build_system(self, opts: LaunchOptions) -> QGroupBox:
         grp = QGroupBox(tr("System"))
-        row = QHBoxLayout(grp)
+        box = QVBoxLayout(grp)
         self.chk_nvidia = QCheckBox(tr("Force NVIDIA GPU (PRIME offload)"))
         self.chk_nvidia.setChecked(opts.nvidia_offload)
         self.cmb_video = QComboBox()
@@ -95,11 +95,13 @@ class LaunchTab(QWidget):
         self.cmb_video.setCurrentText(opts.video_driver)
         self.chk_int_step = QCheckBox(tr("Whole-tick animation (fixes flicker above 60 fps)"))
         self.chk_int_step.setChecked(opts.int_step)
-        row.addWidget(self.chk_nvidia)
-        row.addWidget(self.chk_int_step)
-        row.addStretch()
+        box.addWidget(self.chk_nvidia)
+        box.addWidget(self.chk_int_step)
+        row = QHBoxLayout()
         row.addWidget(QLabel(tr("SDL video driver:")))
         row.addWidget(self.cmb_video)
+        row.addStretch()
+        box.addLayout(row)
         return grp
 
     def _build_env(self, opts: LaunchOptions) -> QGroupBox:

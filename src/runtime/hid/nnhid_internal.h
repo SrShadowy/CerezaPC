@@ -50,6 +50,7 @@ int16_t GetAsyncKeyState(int vk);
 #endif
 
 int64_t nnhid_sampling_inc(void);
+uint64_t nnhid_tick_latch(uint32_t id, uint64_t buttons);  /* nnhid_tick.c: WT_INT_STEP */
 int64_t nnhid_sampling_get(void);
 int     nnhid_devices_live(void);
 int     nnhid_sdl_on(void);

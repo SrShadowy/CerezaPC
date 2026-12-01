@@ -164,11 +164,38 @@ Análise completa e registro de implementação em [`docs/sdk_game_state_analysi
   eram **contadores regressivos 1–11 em pares idênticos** — não vida. O filtro foi endurecido
   (`--min-value 20`, `--min-drop 2`) e a re-análise/nova execução deram **0 candidatos**,
   confirmando que essa rota não provoca dano e que o detector não inventa falsos positivos.
-- [ ] **Confirmação semântica (ainda pendente)**: rodar
-  `python3 tools/qa/state_damage.py --interactive --samples 40 --interval 0.5`, **jogar e levar
-  dano**, e usar o endereço ranqueado em `runtime_capture(GameAddress::CEREZA_HEALTH, ...)`.
-  Nenhum offset de entidade confirmado ainda — o SDK não os inventa e a página Infos continua
-  mostrando `—` nesses campos.
+- [x] **Rota de dano gravada e analisada (2026-11-30)**: `build/routes/Demage/input.rec`
+  (790 eventos, ~3500 polls) rodada **3×** com `state_damage.py` (100 amostras a 0,5 s).
+  Campos com queda sustentada e **reproduzíveis em duas execuções independentes**:
+  `main+0x50c1eb4` (`2702→2584`, 5 quedas, **0 subidas**, 1ª mudança @44/@45),
+  `main+0x50c1f2c` (`463→438`, @44), `main+0x50bd4d4` (`1166→784`, queda de −286),
+  `main+0x50c20e8` / `main+0x50c0858` (`3500→3473` / `3449`). A amostra 46 reúne 23 campos
+  e a 58 reúne 68 — assinatura dos eventos de combate. `state_damage.py` ganhou histórico
+  (`history/run_*.json`), `--wait-frames`, séries completas em `all_series.json`, `report.txt`
+  e emissão de `CEREZA_STATE_ADDRS`.
+- [x] **Captura sem recompilar / sem versionar offsets**: `CEREZA_STATE_ADDRS="slot=0x..."`
+  é lido uma vez por `runtime_initialize()` (`src/sdk/runtime.cpp`), com aviso para nomes
+  desconhecidos e `static_assert`/testes de sanidade. Os campos de vitalidade passaram a ser
+  lidos como **u32** (confirmado empiricamente) com o sentinela `0xFFFFFFFF` tratado como
+  "não inicializado". Validação real: `libgame.so` relinkado, jogo rodando com
+  `CEREZA_STATE_ADDRS=cereza_health=0x71050c1eb4` → `logs/infos.txt` com
+  `addr_cereza_health=71050c1eb4`, `runtime_ready_count=5` e `cereza_health` real.
+- [x] **Semântica confirmada pelo jogador (2026-11-30)**: na gravação ele chega à batalha,
+  **deixa um inimigo bater na Cereza**, em seguida paralisa outro com magia, **sem chamar o
+  Cheshire e sem atacar ninguém** — apenas a Cereza toma dano. Logo as **pétalas brancas
+  caíram** e **não existe vida de inimigo nos dados**: todos os campos que caem pertencem à
+  Cereza. `main+0x50c1eb4` fica confirmado como `CEREZA_HEALTH`. Série temporal do golpe:
+  quedas @45 (−12), @48 (−5), @50 (−17), @51 (−2), **@52 (−80)**, @90 (−2), zero subidas.
+  A variável foi persistida em `config/launcher.ini` (`extra_env`, arquivo ignorado pelo git),
+  então **todo lançamento** já mostra a vida real na aba Infos — nenhum offset versionado.
+- [x] **Interpretação refinada dos demais campos** (só da Cereza, sem ataque a inimigo):
+  `main+0x50bd4d4` (`1168→784`: −218 @49, −80 @50, −68 @51, sem subidas) é o candidato
+  mais forte a **magia/mana gasta na paralisação**; `main+0x50c1f2c` (`463→438`, **+1 @54**)
+  e `main+0x50c20e8` / `0x50c0858` (`3500`, com subidas) são **medidores que regeneram**
+  (stamina/recurso), não vida. Permanecem como candidatos documentados, **não** mapeados a
+  slots — confirmar com uma rodada olhando o HUD de magia antes de fixar.
+- [ ] **Próximo passo opcional**: confirmar `cereza_magic` e `cheshire_stamina` com uma rodada
+  curta observando os medidores; depois capturar via `CEREZA_STATE_ADDRS` (sem recompilar).
 - [x] **F5 — página "Infos" à parte**: `launcher/ui/tabs/infos.py` (arquivo próprio) + lógica de dados
   em `launcher/core/infos_data.py` (stdlib, testável sem Qt), registrada como nova aba do livro ao lado de
   "Game Chronicle". Mostra **estado ao vivo** (vida, magia, stamina, condições, itens, horas `HH:MM:SS`,
@@ -207,8 +234,11 @@ Análise completa e registro de implementação em [`docs/sdk_game_state_analysi
 | F4 — descoberta empírica | 🟢 | `state_probe.py` + `state_confirm.py`; 2 execuções reais **refutaram** os 7 candidatos estáticos |
 | F5 — aba "Infos" | 🟢 | `logs/infos.txt` real (48 chaves) lido pela UI em Qt offscreen |
 | Validação no jogo real | 🟢 | `libgame.so` relinkado; `runtime_ready_count=4`, AOB confirmado em `0x710142c8d8` |
-| Detector de dano | 🟢 | `state_damage.py`: 22 amostras reais, filtro anti-falso-positivo, `--selftest` no `audit.sh` |
-| **Confirmação semântica (dano determinístico)** | 🔴 **Pendente** | única pendência: rodar `--interactive`, **jogar e levar dano**, capturar `CEREZA_HEALTH` |
+| Detector de dano | 🟢 | `state_damage.py`: 3 execuções reais (100 amostras cada), histórico e `--selftest` no `audit.sh` |
+| Rota `Demage` + campos reproduzíveis | 🟢 | `0x50c1eb4` `2702→2584` com 0 subidas nas 2 execuções; `CEREZA_STATE_ADDRS` validado no jogo |
+| Captura configurável (sala limpa) | 🟢 | nenhum offset de dump versionado; vida real em `logs/infos.txt` |
+| **Semântica da vida** | 🟢 | confirmada: só a Cereza levou dano (sem ataques a inimigos); `0x50c1eb4` = `CEREZA_HEALTH` |
+| Magia / stamina | 🟡 Candidatos | `0x50bd4d4` (magia), `0x50c1f2c`/`0x50c20e8`/`0x50c0858` (medidores que regeneram) — pendente confirmar no HUD |
 
 Verificação final: `sdk_test.sh` 100% (11 suítes), `audit.sh` 0 erros / 12 avisos,
 `build_game.py` incremental OK, `git diff --check` limpo. Nenhum dump, save ou telemetria
@@ -256,6 +286,11 @@ foi versionado (`logs/`, `build/`, `targets/`, `userdata/` fora do git).
 - [ ] **Geração de quadros no Wayland**: ainda em FIFO, provavelmente com o mesmo bloqueio do acquire (~38 ms) que o vsync normal tinha.
 - [ ] **Variantes de shader criadas no draw** (atributos inteiros, saídas forçadas): 15–60 por rota não passam pelo warm-up da pipeline library e caem na alternativa assíncrona.
 - [ ] **Primeiro início**: a tela de preparação leva ~30 s com cache frio (~6.800 bibliotecas); do segundo início em diante, 0,5–2 s.
+
+### Taxas acima de 90 fps (levantado em 2026-11-30)
+- [ ] **A lógica do jogo quebra acima de 90 fps.** O relógio original só entrega passo de 1 a 2 (0,5 nas cenas de 30 fps no modo 60 do jogo); acima de 60 fps o port entrega passos menores (0,333 a 90, 0,25 a 120, 0,208 a 144). A 30, 60 e 90 nada acontece; a 120 e 144 aparecem: a Jeanne pisca/dá trancos no prólogo e chega a **cair do muro**, a Cereza falha em degraus altos. Não é determinístico (a rota `Jeanne` gravada a passo fixo caiu ao gravar e não cai ao repetir), e nenhum consumidor do passo foi isolado (`docs/re_notes.md`).
+- [ ] **Contorno atual: "Animação em ticks inteiros"** (`WT_INT_STEP`): lógica a 60 Hz (tick de 0,5 nas cenas de 30 fps), botões só nos ticks (`nnhid_tick.c`). Corrige as animações, mas a imagem fica com conteúdo de 60 e os QTEs ainda soam/parecem estranhos na última etapa.
+- [ ] **Saída: lógica a 60 + framegen.** Hoje Frame rate 60 + framegen já dá 60 → 120 com a lógica nativa (`docs/framegen_120hz.md`); falta validar esses defeitos nessa configuração e chegar a 144 (jogo a 72 + framegen) com vblank real via `VK_EXT_present_timing`. Alternativa se os artefatos do framegen incomodarem: interpolação de estado (câmera e ossos entre ticks).
 
 ### Renderer
 - [ ] **Upscalers**: FSR 3.1 experimental; DLSS e FSR 4 experimentais e não testados.

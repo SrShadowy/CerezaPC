@@ -19,16 +19,9 @@ AREA_NAME_CAP = 32
 
 _LIVE_FIELDS = (
     ("Cereza health", "cereza_health"),
-    ("Magic gauge", "magic_gauge"),
-    ("Cheshire stamina", "cheshire_stamina"),
-    ("Cereza condition", "cereza_condition"),
-    ("Cheshire condition", "cheshire_condition"),
     ("Items", "item_count"),
-    ("Play time", "play_time_hms"),
     ("Chapter / phase", "world_chapter"),
-    ("Map ID", "world_map_id"),
     ("Map key", "world_map_key"),
-    ("Chapter key", "world_chapter_key"),
     ("Map name", "world_map_name"),
 )
 
@@ -174,8 +167,6 @@ def selftest():
         "updated_unix=1700000000\n"
         "cereza_health_valid=1\ncereza_health=87.500000\n"
         "item_count_valid=1\nitem_count=12\n"
-        "magic_gauge_valid=0\nmagic_gauge=0.000000\n"
-        "play_time_hms_valid=1\nplay_time_hms=12:34:56\n"
         "world_map_name_valid=1\nworld_map_name=TO_FOREST\n"
         "runtime_ready_count=3\n"
         "addr_cereza_health=7105039eb0\naddr_item_count=0\n",
@@ -192,7 +183,7 @@ def selftest():
         assert len(sections) == 4, "secoes"
         live = dict(sections[0][1])
         assert live["Cereza health"] == "87.500000", "campo valido"
-        assert live["Magic gauge"] == "—", "campo invalido nao deve aparecer"
+        assert "Magic gauge" not in live, "campo removido"
         assert live["Items"] == "12", "itens"
         assert dict(sections[1][1])["Slots found"] == "2", "contagem de slots"
         assert dict(sections[2][1])["Resolved / captured"] == "1", "enderecos resolvidos"

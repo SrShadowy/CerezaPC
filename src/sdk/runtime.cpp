@@ -7,6 +7,8 @@
 #include "offsets.hpp"
 #include <array>
 #include <atomic>
+#include <cstdlib>
+#include <cstring>
 
 namespace cereza::sdk {
 
@@ -75,6 +77,61 @@ void store(GameAddress id, u64 vaddr, AddressSource source) noexcept {
     g_sources[i].store(static_cast<u32>(source), std::memory_order_relaxed);
 }
 
+// Capturas empíricas descobertas com o jogo aberto (tools/qa/state_damage.py).
+// Os endereços NÃO ficam no código: são metadados gerados na máquina do usuário e
+// fornecidos por CEREZA_STATE_ADDRS="cereza_health=0x710...;item_count=0x710...".
+// Lido uma única vez no boot (Regra 5.4); nomes são os de runtime_address_name().
+void capture_from_env() noexcept {
+    const char* spec = std::getenv("CEREZA_STATE_ADDRS");
+    if (spec == nullptr || spec[0] == '\0') {
+        return;
+    }
+    const char* cursor = spec;
+    while (*cursor != '\0') {
+        while (*cursor == ';' || *cursor == ',' || *cursor == ' ') {
+            ++cursor;
+        }
+        if (*cursor == '\0') {
+            break;
+        }
+        const char* equals = std::strchr(cursor, '=');
+        if (equals == nullptr) {
+            break;
+        }
+        char name[40]{};
+        const size_t name_len = static_cast<size_t>(equals - cursor);
+        if (name_len == 0 || name_len >= sizeof name) {
+            break;
+        }
+        std::memcpy(name, cursor, name_len);
+
+        char* end = nullptr;
+        const unsigned long long vaddr = std::strtoull(equals + 1, &end, 0);
+        if (end != equals + 1 && vaddr != 0) {
+            bool matched = false;
+            for (size_t i = 0; i < SLOT_COUNT; ++i) {
+                if (std::strcmp(name, kAddressNames[i]) == 0) {
+                    store(static_cast<GameAddress>(i), vaddr, AddressSource::CAPTURED);
+                    log::info("Runtime", "%s capturado de CEREZA_STATE_ADDRS: 0x%llx",
+                              name, vaddr);
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                log::warn("Runtime", "CEREZA_STATE_ADDRS: slot desconhecido '%s' ignorado", name);
+            }
+        }
+        cursor = (end != nullptr) ? end : (equals + 1);
+        while (*cursor != '\0' && *cursor != ';' && *cursor != ',') {
+            ++cursor;
+        }
+        if (*cursor != '\0') {
+            ++cursor;
+        }
+    }
+}
+
 } // namespace
 
 bool runtime_initialize() noexcept {
@@ -96,8 +153,10 @@ bool runtime_initialize() noexcept {
         log::warn("Runtime", "memoria guest indisponivel: AOB e cadeias de ponteiros adiados");
     }
 
-    // Os demais enderecos (vida, itens, mapa, play time) dependem de descoberta empirica:
-    // ficam em 0 ate runtime_capture() ser chamado com o jogo aberto.
+    // Vida, itens, mapa e condicoes vêm de descoberta empirica: runtime_capture()
+    // direto ou, sem recompilar, CEREZA_STATE_ADDRS lido da maquina do usuario.
+    capture_from_env();
+
     g_live.store(live, std::memory_order_relaxed);
     g_initialized.store(true, std::memory_order_release);
     log::info("Runtime", "inicializado: %u enderecos legiveis de %u (fonte: layout/AOB/captura)",

@@ -12,6 +12,8 @@
  * (SDK/core/time.hpp, src/sdk/offsets.hpp); this hook only decides when to use them. */
 
 DLLEXPORT volatile int game_cutscene_fps = 0;
+/* -1: whole-tick mode off; 0/1: this frame advanced the logic (read by src/runtime/hid/nnhid_tick.c) */
+DLLEXPORT volatile int game_logic_tick = -1;
 
 static CerezaTimeBindings g_time_bindings;
 static int g_uncap_cached = -1;
@@ -181,17 +183,73 @@ static int int_step_run(void) {
     return cached;
 }
 
-static void smooth_real_step(uint64_t tm_obj) {
+/* QA: WT_QA_STEP_SPIKE=<n> turns every n-th route frame into a hitch: the step jumps to 1.0 (TIME_REAL_STEP_MAX, what
+ * a long frame is clamped to in real play), so a replay can test a sudden big step after many small ones. */
+static float qa_step_spike(float step) {
+    static int period = -1;
+    static long frame = 0;
+    if (period < 0) {
+        const char *e = getenv("WT_QA_STEP_SPIKE");
+        period = e != NULL ? atoi(e) : 0;
+    }
+    if (period <= 0) {
+        return step;
+    }
+    frame++;
+    return frame % period == 0 ? 1.0f : step;
+}
+
+/* QA: WT_QA_STEP_JITTER=<amp> scales the fixed route step by a repeatable factor in [1-amp, 1+amp] (mean 1), so a
+ * replay reproduces the frame-to-frame step jitter of real play while staying deterministic (screenshots do not move it). */
+static float qa_step_jitter(void) {
+    static float amp = -1.0f;
+    static uint32_t seed = 12345u;
+    if (amp < 0.0f) {
+        const char *e = getenv("WT_QA_STEP_JITTER");
+        amp = e != NULL ? (float)atof(e) : 0.0f;
+    }
+    if (amp <= 0.0f) {
+        return 1.0f;
+    }
+    seed = seed * 1664525u + 1013904223u;
+    float u = (float)(seed >> 8) / 16777216.0f;     /* [0, 1) */
+    return 1.0f + amp * (2.0f * u - 1.0f);
+}
+
+/* QA: WT_QA_TICKLOG=1 logs whether each frame advanced the logic (pairs with WT_FRAMELOG=1 frame marks). */
+static int qa_tick_log(void) {
+    static int cached = -1;
+    if (cached < 0) {
+        const char *e = getenv("WT_QA_TICKLOG");
+        cached = e != NULL && atoi(e) != 0;
+    }
+    return cached;
+}
+
+/* Whole-tick delivery (WT_INT_STEP): accumulate the step, hand the game one quantum or 0.0 and tell the pad latch which
+ * one. The quantum is a step the game was written for: 1.0 (one 60 Hz tick), or 0.5 in a 30 fps scene played in the
+ * game's 60 fps mode (cutscene_fps=60) - there 1.0 would drop the scene to 30 Hz (QTEs judged and drawn at 30 fps). */
+#define TICK_FULL 1.0f
+#define TICK_HALF 0.5f
+static void apply_whole_tick(uint64_t tm_obj, float step, float quantum) {
+    static float acc = 0.0f;
+    acc += step;
+    step = acc >= quantum ? quantum : 0.0f;
+    game_logic_tick = step > 0.0f;
+    acc -= step;
+    if (qa_tick_log()) {
+        printf("[DEBUG] [HooksTiming] tick=%d\n", game_logic_tick);
+    }
+    (void)cereza_sdk_time_apply_fixed_step(tm_obj, step);
+}
+
+static void smooth_real_step(uint64_t tm_obj, float quantum) {
     static float avg = 0.0f;
     CerezaTimeProbe p;
     if (!cereza_sdk_time_probe(tm_obj, &p)) return;
     float step = p.frame_step;
     if (int_step_run()) {
-        static float acc = 0.0f;
-        acc += step;
-        step = acc >= 1.0f ? 1.0f : 0.0f;
-        acc -= step;
-        (void)cereza_sdk_time_apply_fixed_step(tm_obj, step);
+        apply_whole_tick(tm_obj, step, quantum);
         return;
     }
     float dev = step > avg ? step - avg : avg - step;
@@ -204,6 +262,7 @@ static void smooth_real_step(uint64_t tm_obj) {
 }
 
 void h_frame_clock(Ctx *c) {
+    game_logic_tick = -1;
     cereza_sdk_infos_tick();       /* [extra] telemetria da pagina Infos: I/O a cada N quadros */
     uint64_t tm_obj = c->x[0];
     uint32_t fixed_arg = (uint32_t)c->x[1];
@@ -246,7 +305,13 @@ void h_frame_clock(Ctx *c) {
          * up after a hitch): the step is the scene's rate over the game's frame rate (gfx_options.c: WT_GAME_FPS above
          * 60), so the game keeps its speed at 120 (0.25 in a 30 fps scene) and a slow frame stays a slow frame */
         float step = scene_30fps && !force_smooth_cutscene ? 1.0f : (scene_30fps ? 30.0f : 60.0f) / (float)game_fps();
-        (void)cereza_sdk_time_apply_fixed_step(tm_obj, step);
+        step *= qa_step_jitter();
+        step = qa_step_spike(step);
+        if (int_step_run()) {
+            apply_whole_tick(tm_obj, step, force_smooth_cutscene ? TICK_HALF : TICK_FULL);     /* a route (WT_REC / WT_PLAY) stays deterministic: the fixed step is accumulated */
+        } else {
+            (void)cereza_sdk_time_apply_fixed_step(tm_obj, step);
+        }
         log_timing_probe(tm_obj, scene_30fps, "fixed_step");
         return;
     }
@@ -257,6 +322,6 @@ void h_frame_clock(Ctx *c) {
     /* the step from the measured time; in the 60 fps mode of a 30 fps scene, step 1 until the clock has a measure
      * (the first frame would jump by 2) */
     (void)cereza_sdk_time_apply_real_step(tm_obj, force_smooth_cutscene);
-    smooth_real_step(tm_obj);
+    smooth_real_step(tm_obj, force_smooth_cutscene ? TICK_HALF : TICK_FULL);
     log_timing_probe(tm_obj, scene_30fps, "real_step");
 }

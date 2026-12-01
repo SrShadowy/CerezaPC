@@ -25,7 +25,7 @@ void test_infos_telemetry() {
     cereza::sdk::runtime_reset();
 
     alignas(16) cereza::u8 block[0x100]{};
-    const cereza::f32 health = 87.5f;
+    const cereza::u32 health = 2702;
     const cereza::u32 items = 12;
     const cereza::u32 play = 45296;
     const cereza::u32 chapter = 7;
@@ -65,7 +65,7 @@ void test_infos_telemetry() {
 
     assert(text.find("# CerezaPC Infos telemetry") != std::string::npos);
     assert(text.find("cereza_health_valid=1") != std::string::npos);
-    assert(text.find("cereza_health=87.500000") != std::string::npos);
+    assert(text.find("cereza_health=2702.000000") != std::string::npos);
     assert(text.find("item_count=12") != std::string::npos);
     assert(text.find("play_time_hms=12:34:56") != std::string::npos);
     assert(text.find("world_chapter=7") != std::string::npos);

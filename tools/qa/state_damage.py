@@ -151,26 +151,70 @@ def rank(series, top_n, min_value, min_drop):
     return sorted(heap, reverse=True)
 
 
-def report(ranked, emit_capture):
-    print(f"\n=== candidatos com forma de HP ({len(ranked)}) ===")
+def report(ranked, emit_capture, samples, series=None, min_value=20.0, min_drop=2.0):
+    lines = [f"=== candidatos com forma de HP ({len(ranked)}) — {samples} amostras ==="]
+    print(f"\n{lines[0]}", flush=True)
+
+    # Todas as séries que mudaram, não só as ranqueadas: permite re-analisar offline
+    # com outros filtros sem relançar o jogo (a vida pode ser um contador de pétalas).
+    if series is not None:
+        previous = TEMP / "all_series.json"
+        if previous.exists():
+            history = TEMP / "history"
+            history.mkdir(exist_ok=True)
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            shutil.copy2(previous, history / f"run_{stamp}.json")
+        dump = []
+        for addr, (u32s, f32s, events) in series.items():
+            dump.append({
+                "addr": f"0x{addr:x}",
+                "u32": u32s,
+                "f32": [round(v, 4) if math.isfinite(v) else None for v in f32s],
+                "events": events,
+                "score": round(max(shape_score(u32s, False, 1.0, 1.0),
+                                   shape_score(f32s, True, 1.0, 1.0)), 2),
+            })
+        (TEMP / "all_series.json").write_text(json.dumps(dump), encoding="utf-8")
+        print(f"  séries completas: {len(dump)} endereços em {TEMP}/all_series.json", flush=True)
+
     payload = []
     for score, addr, u32s, f32s, events in ranked:
         shown = u32s if max(u32s) <= MAX_U32 else [round(v, 2) for v in f32s]
-        print(f"  0x{addr:x} (main+0x{addr - MAIN:x}) score={score:.1f}")
-        print(f"    série: {shown}")
-        print(f"    quedas: {[(i, a, b) for i, a, b in events][:6]}")
+        lines.append(f"  0x{addr:x} (main+0x{addr - MAIN:x}) score={score:.1f}")
+        lines.append(f"    série: {shown}")
+        lines.append(f"    quedas: {[(i, a, b) for i, a, b in events][:6]}")
+        print(lines[-3], flush=True)
+        print(lines[-2], flush=True)
+        print(lines[-1], flush=True)
         payload.append({"addr": f"0x{addr:x}", "score": round(score, 2), "series": shown})
-    (TEMP / "series.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
     if emit_capture and ranked:
-        print("\n/* CANDIDATOS: confirmar visualmente a barra de vida antes de fixar */")
+        lines.append("\n/* CANDIDATOS: confirmar visualmente a barra de vida antes de fixar */")
+        print(lines[-1], flush=True)
         for score, addr, *_ in ranked[:5]:
-            print(f"sdk::runtime_capture(GameAddress::{emit_capture}, 0x{addr:x}ULL);")
-    print(f"\nséries em {TEMP}/series.json (fora do git)")
+            line = f"sdk::runtime_capture(GameAddress::{emit_capture}, 0x{addr:x}ULL);"
+            lines.append(line)
+            print(line, flush=True)
+    if ranked:
+        lines.append("\n# Para ligar SEM recompilar (confirme visualmente a barra de vida antes):")
+        env_line = f'CEREZA_STATE_ADDRS="{emit_capture.lower()}=0x{ranked[0][1]:x}"'
+        lines.append(env_line)
+        print(lines[-2], flush=True)
+        print(lines[-1], flush=True)
+    else:
+        lines.append("Nenhum campo com forma de HP nesta sessão: nenhum dano detectado.")
+        lines.append("Dica: repita durante um combate, ou aumente --samples/--interval.")
+        print(lines[-2], flush=True)
+        print(lines[-1], flush=True)
+
+    (TEMP / "series.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    (TEMP / "report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"\nrelatório em {TEMP}/report.txt (fora do git)", flush=True)
 
 
 def launch(route, interactive, env_extra):
-    shutil.rmtree(TEMP, ignore_errors=True)
-    TEMP.mkdir(parents=True)
+    # Nunca apaga os artefatos da execução anterior: o histórico permite comparar
+    # duas replays determinísticas sem relançar o jogo uma terceira vez.
+    TEMP.mkdir(parents=True, exist_ok=True)
     source = ROOT.parent / "userdata"
     if source.exists():
         shutil.copytree(source, TEMP / "userdata", dirs_exist_ok=True)
@@ -244,6 +288,8 @@ def main():
                          help="valor mínimo plausível de vida (descarta contadores 1..11)")
     parser.add_argument("--min-drop", type=float, default=2.0,
                          help="maior queda mínima (descarta contagens de 1 em 1)")
+    parser.add_argument("--wait-frames", type=int, default=12,
+                         help="frame-marks antes da 1ª amostra; use 2 em rotas curtas de dano")
     parser.add_argument("--emit-capture", metavar="GAME_ADDRESS", default="CEREZA_HEALTH")
     parser.add_argument("--boot-timeout", type=int, default=240)
     args = parser.parse_args()
@@ -264,7 +310,7 @@ def main():
                 print(f"ERRO: jogo saiu (code={proc.returncode})", file=sys.stderr)
                 print(log_path.read_text(errors="replace")[-2000:], file=sys.stderr)
                 return 1
-            if readable(proc.pid) and frames(log_path) >= 12:
+            if readable(proc.pid) and frames(log_path) >= args.wait_frames:
                 break
             time.sleep(1.0)
         else:
@@ -282,8 +328,9 @@ def main():
             if i + 1 < args.samples:
                 time.sleep(args.interval)
         sp.write_pages(str(TEMP / "last.bin"), snapshots[-1])
-        ranked = rank(changing_series(snapshots), args.top, args.min_value, args.min_drop)
-        report(ranked, args.emit_capture)
+        series = changing_series(snapshots)
+        ranked = rank(series, args.top, args.min_value, args.min_drop)
+        report(ranked, args.emit_capture, args.samples, series, args.min_value, args.min_drop)
     finally:
         if proc is not None:
             proc.terminate()

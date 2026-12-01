@@ -42,9 +42,10 @@ void test_live_game_state() {
     assert(!empty.health_valid && !empty.items_valid && !empty.play_time_valid);
 
     alignas(16) cereza::u8 block[0x100]{};
-    const cereza::f32 health = 87.5f;
-    const cereza::f32 magic = 42.0f;
-    const cereza::f32 stamina = 63.25f;
+    // Campos de vitalidade sao u32 na memoria guest (confirmado pela rota de dano).
+    const cereza::u32 health = 2702;
+    const cereza::u32 magic = 463;
+    const cereza::u32 stamina = 3500;
     const cereza::u32 ccond = 3;
     const cereza::u32 chcond = 7;
     const cereza::u32 items = 12;
@@ -67,9 +68,9 @@ void test_live_game_state() {
     assert(cereza::sdk::runtime_capture(GameAddress::PLAY_TIME, BASE + 0x18));
 
     const cereza::GameStateSnapshot snap = cereza::sdk::read_game_state();
-    assert(snap.health_valid && snap.cereza_health == 87.5f);
-    assert(snap.magic_valid && snap.magic_gauge == 42.0f);
-    assert(snap.stamina_valid && snap.cheshire_stamina == 63.25f);
+    assert(snap.health_valid && snap.cereza_health == 2702.0f);
+    assert(snap.magic_valid && snap.magic_gauge == 463.0f);
+    assert(snap.stamina_valid && snap.cheshire_stamina == 3500.0f);
     assert(snap.cereza_cond_valid && snap.cereza_condition == 3);
     assert(snap.cheshire_cond_valid && snap.cheshire_condition == 7);
     assert(snap.items_valid && snap.item_count == 12);
@@ -77,13 +78,19 @@ void test_live_game_state() {
 
     CerezaGameStateSnapshot c_snap{};
     assert(cereza_sdk_game_state_read(&c_snap) == 1);
-    assert(c_snap.health_valid && c_snap.cereza_health == 87.5f);
+    assert(c_snap.health_valid && c_snap.cereza_health == 2702.0f);
     assert(c_snap.items_valid && c_snap.item_count == 12);
     assert(c_snap.play_time_valid && c_snap.play_time_seconds == 45296);
     assert(cereza_sdk_game_state_read(nullptr) == 0);
 
     char time[16]{};
     assert(cereza::sdk::format_play_time(snap.play_time_seconds, time, sizeof time));
+
+    // -1 (0xFFFFFFFF) e o sentinela de "campo nao inicializado" no boot do jogo:
+    // a aba Infos deve mostrar '—', nao 4294967296.
+    const cereza::u32 unset = 0xFFFFFFFFu;
+    std::memcpy(block + 0x00, &unset, 4);
+    assert(!cereza::sdk::read_game_state().health_valid);
 
     cereza::sdk::runtime_reset();
     cereza::sdk::clear_guest_regions();

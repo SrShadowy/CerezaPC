@@ -132,9 +132,20 @@ Toda informação descoberta pelo processo de engenharia reversa é submetida a 
   A validação revelou que faltava o bootstrap do registry: `infos_tick()` agora chama
   `runtime_initialize()` uma única vez no primeiro quadro.
 * **Detector de dano (2026-11-30)**: `tools/qa/state_damage.py` amostra a memória em
-  rajada e detecta campos com forma de HP, com `--selftest` no `audit.sh` e modo
-  `--interactive`. 22 amostras reais com a rota `fps` não encontraram dano (filtro
-  anti-contador validado); os 10 candidatos iniciais eram contagens de quadro.
-* Pendente: rodar `--interactive`, **jogar e levar dano**, capturar o endereço via
-  `runtime_capture` e ligar `gameplay/*.cpp` (ainda maquetes sintéticas) à memória viva.
-  A página Infos mostra `—` nesses campos até lá.
+  rajada e detecta campos com forma de HP, com `--selftest` no `audit.sh`. A rota `fps`
+  não tinha dano (0 candidatos); o usuário então gravou `build/routes/Demage` numa batalha.
+* **Rota `Demage` + captura real**: 3 execuções de 100 amostras; `main+0x50c1eb4`
+  (`2702→2584`, **0 subidas**, @44/@45) e `main+0x50c1f2c` (`463→438`) reproduziram
+  exatamente em duas execuções independentes. `CEREZA_STATE_ADDRS="slot=0x..."` permite
+  capturar sem recompilar e **sem versionar offsets** (sala limpa); validado no jogo real
+  com `addr_cereza_health=71050c1eb4`, `runtime_ready_count=5` e vida em `logs/infos.txt`.
+  Campos de vitalidade passaram a ser lidos como `u32`, com `0xFFFFFFFF` = não inicializado.
+* **Confirmado (2026-11-30)**: o jogador deixou um inimigo bater na Cereza, paralisou outro
+  com magia e **não atacou ninguém** — só a Cereza tomou dano e as pétalas caíram. Logo não
+  há vida de inimigo nos dados: `main+0x50c1eb4` = `CEREZA_HEALTH`. A variável foi
+  persistida no `extra_env` de `config/launcher.ini` (gitignorado): vida real em todo
+  lançamento, nenhum offset versionado. `main+0x50bd4d4` é candidato a magia;
+  `0x50c1f2c`/`0x50c20e8`/`0x50c0858` são medidores que regeneram.
+* Pendente: confirmar `cereza_magic` / `cheshire_stamina` olhando o HUD numa rodada curta,
+  e ligar `gameplay/*.cpp` (ainda maquetes sintéticas) à memória viva. Os demais campos da
+  aba Infos mostram `—` até serem capturados via `CEREZA_STATE_ADDRS`.

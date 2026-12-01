@@ -17,7 +17,7 @@
 
 #include "cvk_internal.h"
 
-static int g_shot_frame = -1, g_shot_every, g_exit_frame, g_dump_max, g_shot_window;
+static int g_shot_frame = -1, g_shot_every, g_shot_from, g_exit_frame, g_dump_max, g_shot_window;
 static char g_shot_path[512], g_dump_dir[512];
 static long g_frame, g_dumped, g_dump_same, g_dump_differ;
 
@@ -27,6 +27,8 @@ static void diag_options(void) {
     g_shot_frame = e && *e ? atoi(e) : 0;
     e = getenv("CEREZA_SHOT_EVERY");
     g_shot_every = e && *e ? atoi(e) : 0;
+    e = getenv("CEREZA_SHOT_FROM");             /* CEREZA_SHOT_EVERY starts at this frame (consecutive captures of one moment) */
+    g_shot_from = e && *e ? atoi(e) : 0;
     e = getenv("CEREZA_EXIT_FRAME");
     g_exit_frame = e && *e ? atoi(e) : 0;
     e = getenv("CEREZA_SHOT_PATH");
@@ -137,8 +139,12 @@ int cvk_diag_read_window(CvkTex *t, uint8_t **bgra, int *w, int *h) {
     return out != NULL;
 }
 
+static int every_due(long frame) {
+    return g_shot_every > 0 && frame >= g_shot_from && frame % g_shot_every == 0;
+}
+
 static int shot_due(long frame) {
-    return (g_shot_frame > 0 && frame == g_shot_frame) || (g_shot_every > 0 && frame % g_shot_every == 0);
+    return (g_shot_frame > 0 && frame == g_shot_frame) || every_due(frame);
 }
 
 static int g_generated;                     /* the swapchain image being captured is a generated picture (cvk_swap.c) */
@@ -148,7 +154,7 @@ static void shot_path(char *out, size_t n, long frame) {
     const char *mid = g_generated ? ".mid" : "";
     size_t len = strlen(g_shot_path);
     int ext = len > 4 && !strcmp(g_shot_path + len - 4, ".ppm");
-    if (g_shot_every > 0 && frame % g_shot_every == 0) snprintf(out, n, "%s.%ld%s.ppm", g_shot_path, frame, mid);
+    if (every_due(frame)) snprintf(out, n, "%s.%ld%s.ppm", g_shot_path, frame, mid);
     else if (ext) snprintf(out, n, "%.*s%s.ppm", (int)(len - 4), g_shot_path, mid);
     else snprintf(out, n, "%s%s", g_shot_path, mid);
 }
@@ -185,7 +191,7 @@ void cvk_diag_present(CvkTex *t) {
     g_frame++;
     /* with CEREZA_SHOT_WINDOW the capture was taken before the present (cvk_diag_window) */
     if (!g_shot_window && g_shot_frame > 0 && g_frame == g_shot_frame) capture(t, g_shot_path);
-    if (!g_shot_window && g_shot_every > 0 && g_frame % g_shot_every == 0) {
+    if (!g_shot_window && every_due(g_frame)) {
         char path[600];
         snprintf(path, sizeof path, "%s.%ld.ppm", g_shot_path, g_frame);
         capture(t, path);
