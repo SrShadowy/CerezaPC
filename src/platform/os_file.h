@@ -8,11 +8,13 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
+#ifndef _WIN32
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <errno.h>
+#endif
 
 #define OS_INVALID_FILE ((intptr_t)-1)
 
@@ -24,6 +26,10 @@ enum {
     OS_FILE_APPEND   = 0x10
 };
 
+#ifdef _WIN32
+/* Fase 8.4: mesmo contrato, implementacao isolada em os_file_win.c. */
+#include "os_file_win.h"
+#else
 static inline intptr_t os_file_open(const char *path, int flags) {
     if (!path || !path[0]) return OS_INVALID_FILE;
     int oflags = 0;
@@ -132,5 +138,7 @@ static inline int os_file_rename(const char *oldpath, const char *newpath) {
     if (!oldpath || !newpath) return -1;
     return rename(oldpath, newpath) == 0 ? 0 : -1;
 }
+
+#endif /* _WIN32 */
 
 #endif /* CEREZAPC_OS_FILE_H */

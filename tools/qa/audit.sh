@@ -257,6 +257,27 @@ else
     ERRORS=$((ERRORS + 1))
 fi
 
+if python3 "${ROOT_DIR}/tools/qa/build_target_selftest.py"; then
+    echo "✅ Alvos de build (Linux/ELF x Windows/PE) validados sem regressão."
+else
+    echo "❌ ERRO: o alvo Linux divergiu do golden master ou o alvo PE regrediu."
+    ERRORS=$((ERRORS + 1))
+fi
+
+if python3 "${ROOT_DIR}/tools/build/pe_deps.py" --selftest; then
+    echo "✅ Resolução de DLLs do PE (fecho transitivo) validada."
+else
+    echo "❌ ERRO: tools/build/pe_deps.py regrediu (DLLs ao lado do .exe)."
+    ERRORS=$((ERRORS + 1))
+fi
+
+if python3 "${ROOT_DIR}/tools/build/package_windows.py" --selftest; then
+    echo "✅ Empacotador Windows (dist/*.zip) validado."
+else
+    echo "❌ ERRO: tools/build/package_windows.py regrediu (layout/validação do zip)."
+    ERRORS=$((ERRORS + 1))
+fi
+
 echo "=== [8/8] Resumo da Auditoria ==="
 echo "Erros: ${ERRORS}"
 echo "Avisos: ${WARNINGS}"

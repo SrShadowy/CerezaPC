@@ -6,7 +6,11 @@ Este documento estabelece o **protocolo obrigatório de engenharia em sala limpa
 
 ## 1. Princípios Fundamentais
 
-O projeto **CerezaPC** tem como único objetivo a **preservação digital, interoperabilidade de software e execução nativa em computadores pessoais** (Linux e Windows), por meio de recompilação estática de código de máquina e re-implementação limpa de interfaces do sistema operacional.
+O projeto **CerezaPC** tem como único objetivo a **preservação digital, interoperabilidade de software e execução nativa em computadores pessoais** (Linux entregue; Windows nativo planejado na [Fase 8 do ROADMAP.md](ROADMAP.md)), por meio de recompilação estática de código de máquina e re-implementação limpa de interfaces do sistema operacional.
+
+> Nota de status: este documento citava Windows desde a época em que o runtime derivado do upstream
+> era Win32. Com a adoção de **Linux First**, o binário passou a ser apenas ELF/POSIX; a volta ao
+> PE é um trabalho novo e está registrado como Fase 8, não como funcionalidade existente.
 
 Para assegurar total conformidade técnica, ética e jurídica, o projeto adota o método consagrado de **Engenharia Reversa em Sala Limpa** (*Clean Room Design*):
 
@@ -49,7 +53,8 @@ Ao contribuir com código para este repositório, cada colaborador e agente de I
 
 ### Regra 2: Código Original na Camada de Runtime
 * Todos os subsistemas em `src/runtime/` (gerenciamento de memória, threads de host, sincronização, drivers de áudio SDL3, tradução de comandos NVN para Vulkan 1.3) devem ser implementados utilizando APIs públicas e abertas:
-  * Padrões POSIX / C++20 / C11.
+  * Padrões POSIX / C++20 / C11 no Linux; no alvo PE, primitivas Win32 confinadas a
+    `src/platform/*_win.c` (Fase 8.4), sem `<windows.h>` nos módulos HLE.
   * Especificação Khronos Vulkan 1.3.
   * Biblioteca aberta SDL3.
 

@@ -9,10 +9,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include "sdklift.h"
 #include "os_sync.h"
-#include "plat.h"
+#include "os_file.h"
+#include "plat.h"                  /* plat_alloc/plat_reserve/plat_protect: mmap no Linux, VirtualAlloc no PE */
 
 __attribute__((weak)) void run_all_sdk_selftests(void);
 
@@ -88,8 +88,8 @@ static void pt_setspecific(Ctx *c) {
 
 static void os_AllocateMemoryBlock(Ctx *c) {
     size_t sz = (size_t)c->x[1];
-    void *p = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (p != MAP_FAILED) {
+    void *p = plat_alloc(sz);
+    if (p) {
         wr64(c->x[0], P(p));
         c->x[0] = 0;
     } else {
@@ -98,18 +98,17 @@ static void os_AllocateMemoryBlock(Ctx *c) {
 }
 
 static void os_FreeMemoryBlock(Ctx *c) {
-    munmap((void *)(uintptr_t)c->x[0], (size_t)c->x[1]);
+    /* par de plat_alloc: munmap(p, size) no Linux, VirtualFree(MEM_RELEASE) no PE */
+    plat_free((void *)(uintptr_t)c->x[0], (size_t)c->x[1]);
 }
 
 static void os_SetMemoryPermission(Ctx *c) {
-    int prot = PROT_NONE;
     uint32_t perm = (uint32_t)c->x[2];
-    if (perm == 3) prot = PROT_READ | PROT_WRITE;
-    else if (perm == 1) prot = PROT_READ;
-    else if (perm != 0) guest_trap("nn::os::SetMemoryPermission: invalid permission", c->x[30] - 4);
+    int prot = perm == 3 ? PLAT_RW : perm == 1 ? PLAT_RO : PLAT_NONE;
+    if (perm != 0 && perm != 1 && perm != 3) guest_trap("nn::os::SetMemoryPermission: invalid permission", c->x[30] - 4);
 
     cxxrt_mem_changed(c->x[0], c->x[1]);
-    if (mprotect((void *)(uintptr_t)c->x[0], (size_t)c->x[1], prot) != 0) {
+    if (!plat_protect((void *)(uintptr_t)c->x[0], (size_t)c->x[1], prot)) {
         guest_trap("nn::os::SetMemoryPermission: mprotect failed", c->x[0]);
     }
     cxxrt_mem_changed(c->x[0], c->x[1]);

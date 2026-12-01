@@ -55,9 +55,25 @@ target_include_directories(cereza_sdk PUBLIC
     $<INSTALL_INTERFACE:include>
 )
 
-target_compile_options(cereza_sdk PRIVATE
-    -Wall
-    -Wextra
-    -Wpedantic
-    -fPIC
-)
+# Fase 8.2: o alvo Linux mantem EXATAMENTE as flags de antes (-fPIC incluido).
+# No PE o -fPIC nao existe e as definicoes/links passam a ser do mingw-w64.
+if(WIN32)
+    target_compile_definitions(cereza_sdk PRIVATE
+        _WIN32_WINNT=0x0A00
+        WIN32_LEAN_AND_MEAN
+        NOMINMAX
+    )
+    if(MINGW)
+        target_compile_options(cereza_sdk PRIVATE -Wall -Wextra -Wpedantic)
+    elseif(MSVC)
+        target_compile_options(cereza_sdk PRIVATE /W4 /permissive-)
+    endif()
+    target_link_libraries(cereza_sdk PUBLIC ws2_32 user32 advapi32)
+else()
+    target_compile_options(cereza_sdk PRIVATE
+        -Wall
+        -Wextra
+        -Wpedantic
+        -fPIC
+    )
+endif()

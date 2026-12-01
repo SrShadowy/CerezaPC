@@ -16,6 +16,7 @@
 #include <time.h>
 
 #include "cvk_sh.h"
+#include "os_file.h"                /* os_dir_create: _mkdir no PE, mkdir no Linux */
 #include "gfx_options.h"
 
 #ifndef CVK_MX_STAMP
@@ -136,13 +137,8 @@ static int cache_dir(void) {
     char top[560];
     snprintf(top, sizeof top, "%s/cache", base);
     snprintf(g_dir, sizeof g_dir, "%s/cvk_spirv", top);
-#ifdef _WIN32
-    _mkdir(top);
-    _mkdir(g_dir);
-#else
-    mkdir(top, 0755);
-    mkdir(g_dir, 0755);
-#endif
+    os_dir_create(top);
+    os_dir_create(g_dir);
     if (on) LOG_I("CVK", "shader cache: %s", g_dir);
     __atomic_store_n(&g_cache_on, on, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_sh_lock);

@@ -12,7 +12,11 @@
 #include <math.h>
 
 #include "plat.h"
+#ifndef _WIN32
+/* win32_absent.h so existe no alvo Linux (posix/): no PE o <windows.h> real
+ * ja traz WNDCLASS, MSG e as declaracoes usadas por display*.c. */
 #include "win32_absent.h"
+#endif
 #include "runtime.h"
 #include "hostrt.h"
 #include "gfx_options.h"

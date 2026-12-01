@@ -4,13 +4,14 @@
 #include <time.h>
 
 #include "nnfs_internal.h"
+#include "os_proc.h"               /* os_stdio_sync: fsync no Linux, _commit no PE (Fase 8.5) */
 
 #define A0 (c->x[0])
 #define A1 (c->x[1])
 #define RET(v) (c->x[0] = (uint64_t)(v))
 #define STR(n) ((const char *)(uintptr_t)c->x[n])
 
-static pthread_mutex_t g_commit_mutex = PTHREAD_MUTEX_INITIALIZER;
+static os_mutex_t g_commit_mutex = OS_MUTEX_INITIALIZER;
 
 void make_parents(const char *path) {
     char tmp[MAX_PATH];
@@ -41,11 +42,11 @@ void remove_tree(const char *dir) {
 }
 
 static void commit_lock(void) {
-    pthread_mutex_lock(&g_commit_mutex);
+    os_mutex_lock(&g_commit_mutex);
 }
 
 static void commit_unlock(void) {
-    pthread_mutex_unlock(&g_commit_mutex);
+    os_mutex_unlock(&g_commit_mutex);
 }
 
 static void journal_list(FILE *j, const char *work, const char *rel) {
@@ -160,7 +161,7 @@ void journal_recover(const char *root) {
                                (ext && ext - 8 >= de->d_name && !strncmp(ext - 8, ".journal", 8)) ? "journal" : NULL;
             if (!kind) continue;
             unsigned long pid = strtoul(ext + 1, NULL, 10);
-            if (!pid || pid == (unsigned long)getpid() || os_is_process_alive((uint32_t)pid)) continue;
+            if (!pid || pid == (unsigned long)os_get_pid() || os_is_process_alive((uint32_t)pid)) continue;
             snprintf(path, sizeof path, "%s/%s", parent, de->d_name);
             if (is_dir(path)) remove_tree(path);
             else os_file_delete(path);
@@ -190,7 +191,7 @@ uint32_t mount_add(const char *name, int kind, const char *root) {
     strcpy(m->name, name);
     snprintf(m->root, MAX_PATH, "%s", root);
     if (kind != MK_ROM) {
-        snprintf(m->work, MAX_PATH, "%s.work.%lu", root, (unsigned long)getpid());
+        snprintf(m->work, MAX_PATH, "%s.work.%lu", root, (unsigned long)os_get_pid());
         remove_tree(m->work);
         os_dir_create(m->work);
     }
@@ -280,7 +281,7 @@ void fs_Commit(Ctx *c) {
     }
     double t0 = commit_ms(), t_sync = 0.0, t_locked;
     commit_lock();
-    snprintf(journal, sizeof journal, "%s.journal.%lu", m->root, (unsigned long)getpid());
+    snprintf(journal, sizeof journal, "%s.journal.%lu", m->root, (unsigned long)os_get_pid());
     snprintf(marker, sizeof marker, "%s.commit", m->root);
     FILE *j = fopen(journal, "w");
     int ok = (j != NULL), changes = -1;
@@ -299,7 +300,7 @@ void fs_Commit(Ctx *c) {
     if (j) {
         double ts0 = commit_ms();
         if (ok) journal_sync(journal);
-        ok = ok && fsync(fileno(j)) == 0;
+        ok = ok && os_stdio_sync(j) == 0;
         t_sync = commit_ms() - ts0;
         fclose(j);
     }

@@ -6,8 +6,14 @@
 
 <p align="center">
   <b>Port Nativo Não Oficial por Recompilação Estática de <i>Bayonetta Origins: Cereza and the Lost Demon</i> para PC</b><br>
-  <sub>Execução nativa de alta performance em Linux e Windows via Vulkan 1.3 e SDL3</sub>
+  <sub>Execução nativa de alta performance em <b>Linux</b> via Vulkan 1.3 e SDL3 — Windows nativo em preparação (Fase 8)</sub>
 </p>
+
+> [!NOTE]
+> **Status de plataforma**: hoje o build gera **apenas ELF/Linux**. O alvo nativo Windows/PE
+> (`--windows`, LLVM-MinGW) está planejado na [Fase 8 do ROADMAP.md](ROADMAP.md); o
+> `launcher.bat` abre a interface, mas ainda não há `cereza-game.exe`. As menções a Windows
+> neste documento indicam o **alvo**, não uma entrega disponível.
 
 ---
 
@@ -30,7 +36,7 @@
 Diferente de emuladores tradicionais (como Ryujinx ou Yuzu) que realizam interpretação e compilação JIT em tempo real com alto consumo de CPU e memória, o **CerezaPC** adota o modelo de **Recompilação Estática (AOT — Ahead-of-Time)**:
 
 1. O código de máquina AArch64 (ARM64) do executável do Switch é traduzido previamente para código-fonte em linguagem C.
-2. O código C gerado é compilado junto com a camada de runtime do sistema diretamente para um binário executável nativo do host (ELF x86_64 no Linux ou PE no Windows).
+2. O código C gerado é compilado junto com a camada de runtime do sistema diretamente para um binário executável nativo do host (ELF x86_64 no Linux; PE no Windows é o alvo da Fase 8, ainda em implementação).
 3. As instruções rodam diretamente na CPU à velocidade máxima do seu processador, consumindo uma fração minúscula de CPU (~10% a 15%).
 4. A API gráfica do Switch (**NVN**) é traduzida diretamente para **Vulkan 1.3**, oferecendo renderização direta no hardware com baixíssima latência.
 
@@ -41,7 +47,7 @@ flowchart TD
         Lifter --> Units["Unidades em C"]
         Units --> Compiler["Compilador Nativo (Zig Clang)"]
         Runtime["Runtime HLE (POSIX / SDL3 / Vulkan 1.3)"] --> Compiler
-        Compiler --> Binary["Binário Nativo ELF / EXE (CerezaPC)"]
+        Compiler --> Binary["Binário Nativo ELF (Linux) / PE (Windows, Fase 8)"]
     end
 ```
 
@@ -107,11 +113,13 @@ O projeto conta com um **Launcher gráfico em Python/PyQt6** com tema de livro d
   ```
   *(Cria automaticamente o `.venv`, instala dependências se necessário e abre a interface gráfica).*
 
-* **No Windows**:
+* **No Windows** (somente a interface do launcher, por enquanto):
   Dê um duplo clique em `launcher.bat` (ou execute via Prompt de Comando):
   ```cmd
   launcher.bat
   ```
+  O botão **Jogar** ainda procura `build/cereza-game` (ELF). Para jogar hoje, use Linux
+  ou WSL2; o executável `cereza-game.exe` depende da [Fase 8](ROADMAP.md).
 
 ---
 
@@ -119,7 +127,7 @@ O projeto conta com um **Launcher gráfico em Python/PyQt6** com tema de livro d
 
 * **Sistema Operacional**:
   * Linux (x86_64 moderno com glibc 2.35+, SteamOS / Arch / Ubuntu / Fedora).
-  * Windows 10 / 11 (64-bit).
+  * Windows 10 / 11 (64-bit) — **planejado**, Fase 8 (ainda sem binário PE).
 * **Processador (CPU)**: Processador x86_64 com suporte a SSE4.2 / AVX2 (Intel Core i3 de 6ª geração ou AMD Ryzen 1000 em diante).
 * **Placa de Vídeo (GPU)**: Placa de vídeo com suporte a **Vulkan 1.3** e pelo menos **2 GB de VRAM** (ex.: Nvidia GeForce GTX 1050 2GB, AMD Radeon RX 560, Intel Arc A380 ou superiores).
 * **Memória RAM**: 8 GB de memória RAM.

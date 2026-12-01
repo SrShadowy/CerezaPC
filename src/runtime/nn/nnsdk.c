@@ -185,20 +185,36 @@ void bcat_RequestSyncDir_test(Ctx *c) { bcat_RequestSyncDir(c); }
 static void *host_aligned_alloc(size_t size, size_t alignment) {
     void *ptr = NULL;
     size_t align = alignment < sizeof(void *) ? sizeof(void *) : alignment;
+#ifdef _WIN32
+    /* O CRT mingw nao declara posix_memalign; _aligned_malloc tem a mesma
+     * garantia (free correspondente e _aligned_free). */
+    ptr = _aligned_malloc(size ? size : 1, align);
+    return ptr;
+#else
     if (posix_memalign(&ptr, align, size ? size : 1) != 0) return NULL;
     return ptr;
+#endif
+}
+
+static void host_aligned_free(void *ptr) {
+    if (!ptr) return;
+#ifdef _WIN32
+    _aligned_free(ptr);
+#else
+    free(ptr);
+#endif
 }
 
 static void stdalloc_Initialize(Ctx *c) { (void)c; }
 static void stdalloc_Allocate(Ctx *c) { RET(host_aligned_alloc((size_t)A1, 16)); }
 static void stdalloc_AllocateAligned(Ctx *c) { RET(host_aligned_alloc((size_t)A1, (size_t)A2)); }
-static void stdalloc_Free(Ctx *c) { free((void *)(uintptr_t)A1); }
+static void stdalloc_Free(Ctx *c) { host_aligned_free((void *)(uintptr_t)A1); }
 static void stdalloc_Reallocate(Ctx *c) {
     size_t sz = A2 ? (size_t)A2 : 1;
     void *newp = host_aligned_alloc(sz, 16);
     if (newp && A1) {
         memcpy(newp, (void *)(uintptr_t)A1, sz);
-        free((void *)(uintptr_t)A1);
+        host_aligned_free((void *)(uintptr_t)A1);
     }
     RET(newp);
 }

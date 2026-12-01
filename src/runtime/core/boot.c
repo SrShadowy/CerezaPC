@@ -10,6 +10,7 @@
 #include <sys/prctl.h>
 #endif
 #include "plat.h"
+#include "os_proc.h"               /* setenv(..., 0): abstracto no Linux, _putenv_s no PE (Fase 8.1) */
 #include "runtime.h"
 #include "hostrt.h"
 #include "gfx_options.h"           /* [Recomps#1] graphics.ini read before the game starts (frame_rate) */
@@ -205,7 +206,8 @@ static int b3_main(int argc, char **argv) {
         if (!f_rom) f_rom = fopen("targets/romfs/shader2.dat", "rb");
         if (f_rom) {
             fclose(f_rom);
-            setenv("WT_ROMFS", "targets/romfs", 0);
+            os_setenv("WT_ROMFS", "targets/romfs", 0);
+
         }
     }
 #ifdef __linux__

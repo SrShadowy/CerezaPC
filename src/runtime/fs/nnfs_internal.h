@@ -10,7 +10,6 @@
 #include <ctype.h>
 #include <limits.h>
 #include <dirent.h>
-#include <pthread.h>
 #include "runtime.h"
 #include "hostrt.h"
 #include "os_file.h"

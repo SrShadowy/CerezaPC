@@ -5,6 +5,7 @@
 
 # Compilação e Artefatos Gerados
 /build/
+/build-win/
 /bin/
 /obj/
 /targets/

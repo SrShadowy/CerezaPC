@@ -7,15 +7,21 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+#ifndef _WIN32
 #include <pthread.h>
 #include <time.h>
 #include <unistd.h>
 #include <sched.h>
 #include <signal.h>
 #include <sys/types.h>
+#endif
 
 #define OS_TICK_HZ 19200000ULL
 
+#ifdef _WIN32
+/* Fase 8.4: mesmo contrato, implementacao isolada em os_sync_win.c. */
+#include "os_sync_win.h"
+#else
 typedef pthread_mutex_t os_mutex_t;
 typedef pthread_cond_t  os_cond_t;
 
@@ -67,6 +73,9 @@ static inline void os_yield(void) {
     sched_yield();
 }
 
+/* Fase 8.5: trava recursiva e leitura/escrita (corpo POSIX em arquivo proprio). */
+#include "os_lock_posix.h"
+
 static inline uint32_t os_get_pid(void) {
     return (uint32_t)getpid();
 }
@@ -95,5 +104,7 @@ static inline int32_t os_atomic_add32(volatile int32_t *ptr, int32_t val) {
 static inline int64_t os_atomic_add64(volatile int64_t *ptr, int64_t val) {
     return __atomic_fetch_add(ptr, val, __ATOMIC_SEQ_CST);
 }
+
+#endif /* _WIN32 */
 
 #endif /* CEREZAPC_OS_SYNC_H */

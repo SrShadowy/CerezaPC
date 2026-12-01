@@ -18,8 +18,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* <windows.h> aqui e o contrato portavel do runtime: no Linux resolve para o
+ * stub posix/ (FindFirstFileW/FindNextFileW implementados sobre opendir em
+ * plat_posix_fs.c); no PE resolve para o <windows.h> real do mingw-w64. */
 #include <windows.h>
 #include "sdklift.h"
+#include "os_file.h"                /* os_dir_exists: stat no Linux, GetFileAttributesW no PE */
+
+#ifndef MAX_PATH                  /* nnfs_internal.h define no Linux; no PE o <windows.h> nao entra aqui */
+#define MAX_PATH 260
+#endif
 
 #define A0 (c->x[0])
 #define A1 (c->x[1])
@@ -44,8 +52,8 @@ uint32_t fs_delete_directory(const char *guest);
 static int dir_host_path(const char *guest, char *out) {  /* superseded by fs_dir_roots (kept for the self-test's scratch folder) */
     const char *env = getenv("WT_ROMFS");
     if (!env || !env[0]) {
-        if (access("targets/romfs", F_OK) == 0) env = "targets/romfs";
-        else if (access("romfs", F_OK) == 0) env = "romfs";
+        if (os_dir_exists("targets/romfs")) env = "targets/romfs";
+        else if (os_dir_exists("romfs")) env = "romfs";
     }
     const char *colon = guest ? strchr(guest, ':') : NULL;
     if (!colon) return 0;

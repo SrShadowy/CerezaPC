@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "cvk_internal.h"
+#include "os_proc.h"                /* os_cpu_count: sysconf no Linux, GetActiveProcessorCount no PE */
 
 void prompts_cz_upload(uint64_t addr, const TexLayout *L);   /* prompts_cz.c: the button strip, painted before its upload */
 
@@ -170,7 +171,7 @@ static void *dec_worker(void *arg) {
 /* half the CPU threads (the game's own keep running), at most CVK_DEC_MAX_THREADS */
 static int dec_start(void) {
     if (g_dec.threads) return g_dec.threads > 0;
-    long n = sysconf(_SC_NPROCESSORS_ONLN) / 2;
+    long n = os_cpu_count() / 2;
     if (n > CVK_DEC_MAX_THREADS) n = CVK_DEC_MAX_THREADS;
     for (long i = 0; i < n; i++) {
         pthread_t t;

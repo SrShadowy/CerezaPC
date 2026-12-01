@@ -1074,3 +1074,62 @@ inimigo vermelho) e enviou a screenshot da cena. `state_damage.py` rodou **3×**
 - **Não alterado**: `gameplay/*.cpp` seguem maquetes sintéticas; os demais campos da aba
   Infos (magia, itens, condições, horas) continuam `—` por não terem endereço confirmado.
   Próximo passo opcional: uma rodada curta olhando o HUD de magia para cravar `cereza_magic`.
+
+---
+
+## 34. Port Windows (8.5/8.5a): revisão do diff, dois bugs e auditoria verde
+
+- **Bug A — vazamento no Linux (regressão do port)**: `nn/nnsdk2.c` alocava com `plat_alloc`
+  (no Linux um `mmap` cru, fora da tabela de regiões do stub) e liberava com
+  `VirtualFree(p, 0, MEM_RELEASE)`, que no stub só libera regiões registradas → `EINVAL` e
+  vazamento de todo `nn::os::FreeMemoryBlock`. Novo par `plat_free(p, size)` em `plat/plat.h`
+  (`munmap` no Linux, `VirtualFree(MEM_RELEASE)` no PE).
+- **Bug B — deadlock no Windows no primeiro acesso a arquivo**: o `os_rmutex_t` do PE era uma
+  `CRITICAL_SECTION`, mas `fs/nnfs.c:18` usa `OS_RMUTEX_INITIALIZER` (zeros) sem `os_rmutex_init()`.
+  `CRITICAL_SECTION` zerada é lida como travada. Reimplementado em `platform/os_sync_win.c` como
+  `SRWLOCK` + dono atômico (`InterlockedExchange64`) + profundidade — zero-init válido, mesmo
+  algoritmo do Linux. Reproduzido com mingw-w64 + wine: antes **deadlock**, depois 1,6 M travas
+  aninhadas em 8 threads com contagem exata.
+- **Linux**: `os_rmutex_t` com dono atômico; corpo POSIX de rmutex/rwlock movido para o novo
+  `platform/os_lock_posix.h` (só incluível via `os_sync.h`); `os_sync.h` 165 → 110 linhas.
+  Teste com ThreadSanitizer: zero corridas.
+- **QA**: `build_target_selftest.py` soma `os_lock_posix.h` na paridade com `os_sync_win.h` e
+  pula (SKIP) a checagem de toolchain PE quando o host não tem uma. `hid/nnhid.c` voltou a 300
+  linhas (linha em branco solta, comentário de include e stub fraco de 1 linha).
+- **Verificado**: 14 unidades do port compilam no Linux com `-Wall`; `os_sync_win.c` compila para
+  PE com `-Wall -Wextra`; build Linux completo; rota `Demage` até 900 quadros, saída 0;
+  `audit.sh` 0 erros / 12 avisos (antes: 4 erros).
+- **Não alterado**: build `--windows` completo não executado neste host (`mingw_env.py` só detecta
+  cadeias clang); `cvk/*` segue com `pthread_*` (coberto por winpthreads, intencional).
+
+---
+
+## 35. Saída PE em `build-win/` e DLLs ao lado do `.exe`
+
+- **Colisão**: Linux e Windows gravavam `build/wt_glslang.dll`; o build Linux trocou o DLL PE por um
+  alias ELF. O alvo `--windows` (`tools/build/build_target.py`) agora usa `<raiz>/build-win/` —
+  irmã de `build/` para preservar `<exe>/../config` e `<exe>/../mods`. `.gitignore` ganhou `/build-win/`.
+- **`tools/build/pe_deps.py` (novo)**: parser PE32/PE32+ em Python puro (imports normais e
+  delay-load) + fecho transitivo dentro de `<toolchain>/bin`, sem diferenciar maiúsculas;
+  DLLs do sistema e `vulkan-1.dll` ficam de fora. `step_runtime_dlls` (`build_game.py`) copia o
+  fecho de `.exe` + `game.dll` + `wt_glslang.dll` + `libopus-0.dll` para a pasta do `.exe` e avisa
+  se SDL3/FFmpeg/glslang/libc++ não estiverem na toolchain. `libunwind.dll` saiu: nenhum PE a importa.
+- **Verificado**: parser = `objdump` nos PEs reais; simulação com toolchain falsa; `pe_deps
+  --selftest` e 5 novas checagens em `build_target_selftest.py`, ambos no `audit.sh` (0 erros);
+  build Linux completo inalterado em `build/`.
+- **Não verificado**: build `--windows` real e execução no Windows (fazer lá).
+
+---
+
+## 36. Build + zip Windows em `dist/`
+
+- **`build_windows.bat`** (raiz): acha `py -3`/`python` e chama `tools/build/package_windows.py`.
+- **`tools/build/package_windows.py` (novo)**: compila `--windows` (ou `--skip-build`) e gera
+  `dist/CerezaPC-windows-<data>.zip` + `.sha256`, com `bin/`, `config/*.ini.example`, `Jogar.bat`,
+  `LEIA-ME.txt`, `targets/exefs/`, `targets/romfs/`, `userdata/`. Valida antes de zipar: binários PE,
+  fecho de imports coberto (pacote ou DLL do Windows), sala limpa (`.elf/.nso/.pkz/.keys`... recusados).
+  Zip atômico (`.tmp` + rename): falha nunca deixa pacote quebrado em `dist/`.
+- **`pe_deps.write_minimal_pe`**: gerador de PE mínimo promovido a função de módulo (testes).
+- **Verificado**: selftest (layout, DLL faltando, ELF, sha256) no `audit.sh`; execução contra os PEs
+  reais de 30/11 recusou com diagnóstico exato (8 DLLs + `wt_glslang.dll` ELF), sem gerar zip.
+- **Não verificado**: pacote real (exige o build `--windows` no Windows) e boot pelo `Jogar.bat`.

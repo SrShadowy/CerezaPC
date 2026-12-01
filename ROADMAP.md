@@ -2,6 +2,8 @@
 
 Planejamento arquitetural e técnico para a implementação do port nativo de **Bayonetta Origins: Cereza and the Lost Demon** (Nintendo Switch, 2023) para PC (Linux & Windows), baseado em **recompilação estática (AOT)** e renderização direta **Vulkan 1.3 + SDL3**.
 
+> **Status de plataforma (2026-11-30)**: o binário nativo entregue hoje é **apenas ELF/Linux**. O suporte nativo a Windows está planejado na **Fase 8** (LLVM-MinGW / Clang + mingw-w64 UCRT). Até lá, as menções a Windows/PE neste documento e no `README.md` indicam o **alvo**, não um build disponível.
+
 ---
 
 ## 1. Visão Geral e Alvos Arquiteturais
@@ -10,7 +12,7 @@ Planejamento arquitetural e técnico para a implementação do port nativo de **
 |---|---|---|
 | **CPU / Arquitetura** | ARM Cortex-A57 (ARMv8-A AArch64) @ 1.02 GHz | Tradução estática AOT (AArch64 → C) executada nativamente em x86_64 / ARM64 host |
 | **API Gráfica** | NVN (Nvidia Maxwell Tegra X1) | **Vulkan 1.3** direto (com transcodificação ASTC → BC7/DXT para GPUs de 2 GB de VRAM como GTX 1050) |
-| **Sistema Operacional** | Horizon OS Microkernel (Nintendo Switch) | Camada HLE nativa em C / C++20 sobre **POSIX / Linux First** e Windows |
+| **Sistema Operacional** | Horizon OS Microkernel (Nintendo Switch) | Camada HLE nativa em C / C++20 sobre **POSIX / Linux First** e Windows (Fase 8, planejado) |
 | **Entrada (Input)** | Joy-Cons (Controle bimanual independente) | **SDL3 Gamepad API** nativo + Mapeamento ergonômico Teclado & Mouse |
 | **Áudio** | Wwise sobre `nn::audio` | Decodificação nativa / PCM direcionado via **SDL3 Audio Stream** |
 | **Vídeo / Cutscenes** | Stagefright / VP9 (`movie::`) | Descompactação e reprodução nativa via **FFmpeg** embutido |
@@ -246,7 +248,152 @@ foi versionado (`logs/`, `build/`, `targets/`, `userdata/` fora do git).
 
 ---
 
+### Fase 8: Port Nativo para Windows (LLVM-MinGW) — Em andamento
+
+> **Decisão de toolchain (2026-11-30)**: **LLVM-MinGW (Clang + mingw-w64 UCRT)**, alvo PE x86_64.
+> O MSVC `cl.exe` fica descartado: o runtime usa extensões GNU/Clang que ele não aceita
+> (`__attribute__((constructor))` em `core/gamedll.c:42`, `optnone`/`noinline`, `-mcx16`, literais `ull`).
+> O MinGW mantém o Clang (wrapper `<triple>-clang`, configurável em `build_target.py`) e permite compilar os branches `_WIN32` herdados do
+> upstream (`src/runtime/UPSTREAM.md:179-206`) contra o `windows.h` real. Continua valendo o `AGENTS.md:37`:
+> SDL3 + Vulkan + Clang/MinGW, com `<windows.h>` confinado aos backends de `src/platform/` (Regra 5.5).
+
+**Estado atual (levantamento de 2026-11-30)**: o repositório produz **apenas ELF**.
+`build/cereza-game`, `build/libgame.so`, `build/game.so` e `build/sdk_test` começam com `7F 45 4C 46`;
+`build/wt_glslang.dll` também é ELF — é o `libwt_glslang.so` renomeado pelo alvo **Linux** do build
+(alvo Windows agora gera um PE real).
+Só o `launcher.bat` roda no Windows (abre a UI; o botão Jogar procura `build/cereza-game`).
+
+- [ ] **8.1 — Dependências Windows**: fixar e documentar a obtenção local (sala limpa, nada
+  versionado) das versões Windows de SDL3, Vulkan loader/headers, FFmpeg (`avformat`/`avcodec`/
+  `swscale`/`swresample`/`avutil`), glslang e libopus. As flags de compilação/link Unix já foram
+  trocadas em `build_target.py` (`-D_GNU_SOURCE`, `-fPIC`, `-ldl`, `-lpthread`,
+  `-Wl,-rpath,$ORIGIN`, `-Wl,-z,stack-size` → `-lws2_32 -luser32 -lgdi32 -ladvapi32 -luuid
+  -lole32 -lshell32 -ldbghelp -lpsapi` e `-Wl,--stack,67108864`); `CEREZA_VULKAN_LIB` ajusta o
+  import lib do loader (padrão `vulkan-1`) e `CEREZA_CXX_LIB` o runtime C++ (padrão `-lc++`).
+- [x] **8.2 — Alvo PE no build (2026-11-30)**: `--windows` implementado em
+  `tools/build/build_game.py`, com a configuração isolada no módulo novo `tools/build/build_target.py`
+  (`BuildTarget`: compilador, flags, includes, bibliotecas e nomes de artefato). Gera `game.dll` +
+  `libgame.dll.a` (`--export-all-symbols`/`--out-implib`), `cereza-game.exe`, `wt_glslang.dll` PE de
+  verdade (sem o `.so` renomeado), `libcereza_sdk_win.a` e pastas de objeto próprias (`obj_win/`,
+  `obj_host_win/`, `obj_sdk_win/`) para nunca misturar ELF com COFF. `--show-config` inspeciona o alvo
+  sem toolchain; logs com níveis via `logging`. **Anti-regressão**: `tools/qa/build_target_selftest.py`
+  congela o alvo Linux como *golden master* (flags, includes, libs e nomes de artefato anterior à Fase 8)
+  e valida os invariantes do PE no passo 7 do `audit.sh`; o comando `bash build_sdk.sh` do Linux
+  continua com caminho absoluto, idêntico ao de antes. **Sem `bash` no PE**: `tools/build/build_sdk.py`
+  é a fonte única de verdade do mini-SDK (incremental por `-MMD`), `build_sdk.sh` virou wrapper e
+  `step_sdk()` chama o `.py` com `--cxx/--ar/--obj-dir/--lib/--no-pic`. `SDK/CMakeLists.txt` ganhou
+  `if(WIN32)`/`if(MINGW)`/`if(MSVC)`, `target_link_libraries` e manteve as flags Linux intactas.
+  **Ainda depende de 8.1/8.5**: nenhum link PE real foi feito (sem toolchain MinGW neste ambiente).
+- [x] **8.3 — Include path** (2026-11-30): o alvo Windows não recebe mais
+  `-I src/runtime/posix`; o `windows.h` real do mingw-w64 é usado. O shim `vk_glslang_shim.c` também
+  deixou de neutralizar `__declspec(dllexport)` no PE, preservando os exports da DLL. O alvo Linux
+  permanece bit a bit idêntico (stubs posix incluídos, `--embed-dir` na mesma posição).
+- [x] **8.4 — Backends de plataforma (2026-11-30)**: os contratos `os_file.h` (144 linhas) e
+  `os_sync.h` (107) ganharam um `#ifdef _WIN32` que inclui `os_file_win.h` / `os_sync_win.h`; os
+  corpos POSIX **permanecem byte-idênticos** no `#else` (zero regressão no Linux). As **mesmas
+  funções** com as **mesmas assinaturas** são declaradas nos headers Windows e implementadas em
+  arquivos `.c` separados: `os_file_win.c` (236 linhas, `CreateFileW`/`ReadFile`/`WriteFile` com
+  `OVERLAPPED` para `pread`/`pwrite`, UTF-8 → UTF-16, `MoveFileExW` para `rename`) e
+  `os_sync_win.c` (112, `SRWLOCK`/`CONDITION_VARIABLE`, `QueryPerformanceCounter`, `Sleep`,
+  `OpenProcess`). `<windows.h>` fica **só nos `.c`**, nunca nos HLE, e o tipo `os_mutex_t` do PE é
+  opaco e alinhado (64 bytes) para não vazar tipos Win32. `step_runtime()` só adiciona os
+  `_win.c` quando `TARGET.windows` — a lista de fontes do Linux não muda. `build_target_selftest.py`
+  congela os corpos POSIX, a paridade de funções entre os dois contratos e a inclusão por `ifdef`.
+  **Validação disponível**: headers Linux/PE e os dois `.c` compilam com `-fsyntax-only` (o `.c`
+  contra um stub fiel das declarações Win32); compilação real com o SDK mingw-w64 segue pendente
+  em 8.1 (não há toolchain MinGW neste ambiente).
+- [x] **8.5a — `nnfs.c` fora da abstração (2026-12-01)**: migrado para `os_rmutex_t` (recursivo
+  nos dois backends, `SRWLOCK`/`pthread_mutex_t` + dono atômico + profundidade, zero-init válido).
+  **Bug de deadlock no PE encontrado e corrigido**: a primeira versão usava `CRITICAL_SECTION`, mas
+  `nnfs.c:18` usa `OS_RMUTEX_INITIALIZER` (bytes zerados) sem `os_rmutex_init()`; `CRITICAL_SECTION`
+  zerada é lida como travada (`LockCount=0`, inicializada seria `-1`) → o primeiro `fs_lock()` do
+  jogo travaria. Reproduzido com `x86_64-w64-mingw32-gcc` + `wine`: versão antiga em **deadlock**;
+  versão nova com 1,6 M travas aninhadas em 8 threads, contagem exata. Linux: mesmo teste sob
+  ThreadSanitizer, zero corridas. O corpo POSIX de rmutex/rwlock foi para `os_lock_posix.h`
+  (`os_sync.h` 165 → 110 linhas, teto 150) e `build_target_selftest.py` passou a somá-lo na
+  paridade de funções com `os_sync_win.h`; a checagem "toolchain PE por caminho absoluto" agora é
+  **SKIP** (não falha) em hosts sem toolchain PE. `nnhid.c` voltou a 300 linhas. Validação final:
+  build Linux completo, rota `Demage` até 900 quadros com saída 0, `audit.sh` 0 erros.
+  Obs.: este host tem `x86_64-w64-mingw32-gcc` (mingw-w64 GCC 16), mas `mingw_env.py` só procura
+  cadeias clang (`msys2-clang64`/`llvm-mingw`), então o build `--windows` completo segue no Windows.
+- [x] **Revisão do diff Windows (2026-12-01) — regressão Linux corrigida**: `nn/nnsdk2.c` passou a
+  alocar com `plat_alloc` (no Linux um `mmap` cru, fora da tabela de regiões) e liberar com
+  `VirtualFree(p, 0, MEM_RELEASE)`, que no stub Linux só libera regiões registradas → `EINVAL` e
+  **vazamento** de todo bloco de `nn::os::FreeMemoryBlock`. Novo par `plat_free(p, size)` em
+  `plat/plat.h` (`munmap` no Linux, `VirtualFree(MEM_RELEASE)` no PE). As 14 unidades do runtime
+  tocadas pelo port compilam limpas no Linux com `-Wall`.
+- [x] **Achado: winpthreads encolhe a 8.5**: o build PE de 2026-11-30 (MSYS2 clang64) **já gerou
+  `cereza-game.exe` e `game.dll`** (PE32+ x86-64) mesmo com ~200 chamadas `pthread_*`/`clock_gettime`
+  ainda cruas em `cvk/`, porque o mingw-w64 traz **winpthreads**. A 8.5 não precisa trocar esses
+  mutexes; o porte real é só o que winpthreads/CRT **não** cobrem (`mmap/mprotect`,
+  `readlink("/proc/self/exe")`, `sysconf`, `posix_memalign`, `fsync`) e o que compila mas falha em
+  runtime (como o rmutex acima). A afirmação "nenhum link PE real foi feito" (8.2/8.4) está superada.
+- [ ] **8.5 — Runtime POSIX sem guard** (mapa arquivo-a-arquivo em
+  [`docs/windows-port-8.5.md`](docs/windows-port-8.5.md)): isolar as ~40 unidades compiladas incondicionalmente pelo
+  `step_runtime()` de `build_game.py` (`cvk/*` com pthread/`clock_gettime`/`sysconf`, `plat_posix_mem.c` com
+  userfaultfd + `/proc/self/pagemap`, `hostrt_crash.c` com sinais + `/proc/self/task`,
+  `cvk_drawtrace.c` com `perf_event_open`, `boot.c:211` com `prctl`, `movie/*`, `hid/*`,
+  `hooks_timing.c:35`). Completar o branch `_WIN32` de `plat/plat.h:15-30` (faltam ~200 declarações
+  que só existem no lado POSIX) e ligar o que já é nativo: `MEM_WRITE_WATCH`/`GetWriteWatch`
+  (`nn/r2_imports.c:75`, `cvk/cvk_watch.c`), vblank `D3DKMT` (`display/display_vblank.c`),
+  `waveOut` + `libopus-0.dll` (`audio/nnaudio.c:277-309,603-626`), janela/raw input/DPI
+  (`display/display_window.c`, `display/display_wincompat.c`) e unwind Win32
+  (`core/hostrt_crash.c:97-131`).
+- [x] **Saída PE em `build-win/` + DLLs ao lado do `.exe` (2026-12-01)**: o repo é compartilhado entre
+  Linux e Windows e os dois alvos gravavam `build/wt_glslang.dll` (o build Linux trocou o DLL PE por um
+  alias **ELF**, confirmado com `file`). O alvo `--windows` passou a gravar tudo em `build-win/` —
+  **irmã** de `build/`, não filha, porque `graphics.ini`, `controllers.ini` e `mods.ini` são achados em
+  `<pasta do exe>/../config` (`build-win/../config` = `<raiz>/config`). Novo `tools/build/pe_deps.py`
+  (Python puro) lê a tabela de importação normal e delay-load do PE e resolve o **fecho transitivo**
+  dentro de `<toolchain>/bin`: `step_runtime_dlls` copia para `build-win/` tudo que `cereza-game.exe`,
+  `game.dll` e `wt_glslang.dll` puxam (SDL3, FFmpeg e suas dependências, glslang, libc++,
+  winpthread), mais `libopus-0.dll` (carregada por `LoadLibrary`). `vulkan-1.dll` fica de fora de
+  propósito (loader do driver em System32). Validado: parser idêntico ao `objdump` nos PEs reais
+  (32 e 14 DLLs); simulação ponta a ponta; `pe_deps --selftest` e novas checagens no
+  `build_target_selftest.py` dentro do `audit.sh`. `build-win/` no `.gitignore`.
+  **Pendente no Windows**: recompilar (o `.exe` de 30/11 em `build/` é anterior à correção do
+  deadlock) e validar o primeiro boot (8.8a).
+- [x] **Pacote Windows em `dist/` (2026-12-01)**: `build_windows.bat` (raiz) → `tools/build/package_windows.py`
+  compila `--windows` e gera `dist/CerezaPC-windows-<data>.zip` + `.sha256`. Layout: `bin/` (exe + DLLs),
+  `config/` (`*.ini.example`; irmão de `bin/` para `<exe>/../config`), `Jogar.bat` (caminhos absolutos
+  `%~dp0` para `main.elf`, `WT_ROMFS`, `WT_USERDATA`), `LEIA-ME.txt`, `targets/` e `userdata/` vazios
+  (BYOG). Antes de zipar, cada binário precisa ser PE e toda DLL importada precisa estar no pacote ou
+  ser do Windows; arquivos de dump/chave são recusados (sala limpa); o zip só aparece completo
+  (escrita em `.tmp` + rename). Testado contra os PEs reais de 30/11: recusou com os 8 DLLs faltantes
+  e o `wt_glslang.dll` ELF. `--selftest` no `audit.sh`.
+- [ ] **8.6 — Launcher**: `launcher/core/runner.py:22` passa a procurar `cereza-game.exe`; `:118`
+  deixa de forçar `WT_OPUS_DLL=libopus.so.0`; `core/script_runner.py:36` troca o `bash` por detecção
+  de plataforma (`.ps1`/`.bat`); `ui/tabs/tools.py` e `ui/tabs/dev.py` deixam de disparar `.sh`;
+  `core/launch_options.py` desabilita MangoHud, GameMode, Gamescope, Wayland/X11 e PRIME no Windows
+  (`config/launcher.ini` já vem com `mangohud = true`).
+- [ ] **8.7 — QA anti-regressão**: portar `sdk_test.sh` e `audit.sh` (exigidos em 100% pelo `AGENTS.md`
+  §6) e as rotas `route.sh` (`systemd-run`, `nice`, `/proc`), `perf_monitor.sh`/`leak_check.sh`
+  (`nvidia-smi`, `/proc`, `pgrep`, `kill -9`); `state_probe.py`/`state_damage.py`/`state_confirm.py`
+  leem `/proc/<pid>/mem` e precisam de `ReadProcessMemory`. Hoje são 9 scripts bash sem equivalente
+  `.bat`/`.ps1`.
+- [x] **8.8 — Documentação alinhada (2026-11-30)**: `README.md` e `CLEANROOM.md` deixaram de afirmar
+  que o Windows já roda — resíduo da época em que o upstream era Win32, antes do Linux First. Ambos
+  apontam para a Fase 8; `README.md` ganhou nota de status, requisito de Windows marcado como
+  planejado e o `launcher.bat` documentado como "só a interface". `docs/windows-port-8.5.md` registra
+  o mapa do isolamento POSIX.
+- [ ] **8.8a — Validação empírica no Windows**: primeiro boot → gameplay com
+  `VK_LAYER_KHRONOS_validation` e bateria em GPU NVIDIA (GTX 1050 2 GB, orçamento de VRAM < 1 GB),
+  itens ainda pendentes mesmo no Linux (§3, "Renderer"). WSL2/WSLg **não** conta como port nativo.
+
+> **Critério de conclusão**: `cereza-game.exe`, `game.dll` e `wt_glslang.dll` são PE; o launcher inicia
+> o jogo; `sdk_test` e `audit` passam 100% no Windows; nenhum artefato de dump versionado.
+
+---
+
 ## 3. Pendências Conhecidas
+
+### Plataforma Windows (Fase 8, planejada)
+- [ ] **O suporte a Windows é alvo, não entrega**: nenhum PE é gerado ainda (`build/wt_glslang.dll`
+  é o ELF renomeado do alvo Linux) e `README.md:9,33,122` / o cabeçalho e a §1 do `ROADMAP.md`
+  falam em Windows como se estivesse pronto — resíduo da época em que o upstream rodava em Win32.
+  Checklist completo na **Fase 8**.
+- [ ] **Toolchain definida**: LLVM-MinGW (Clang + mingw-w64 UCRT); MSVC descartado pelas extensões
+  GNU/Clang do runtime (`core/gamedll.c:42`). Nenhum build ou execução Windows foi testado até aqui.
 
 ### Desempenho
 - [x] **Anti-teleporte nas primeiras cenas + telemetria fora do frame** (2026-11-29, `logs/game.log`):
@@ -356,3 +503,4 @@ foi versionado (`logs/`, `build/`, `targets/`, `userdata/` fora do git).
 | **Sistema de Logs (Launcher & Software)** | 🟢 Concluído | Níveis de log, arquivo persistente e monitor na UI |
 | **Validação Empírica Anti-Regressão** | 🟢 Concluído | Suíte de testes `sdk_test.sh`, `audit.sh` e rotas de QA determinísticas |
 | **Launcher Gráfico (PyQt6)** | 🟢 Concluído | Interface com controle total e monitoramento |
+| **Port nativo Windows (LLVM-MinGW)** | 🟡 Em andamento | Fase 8: 8.2/8.3/8.4/8.8 ✅; faltam 8.1 (deps), 8.5/8.5a (POSIX), 8.6 (launcher), 8.7 (QA), 8.8a (validação); hoje só ELF |

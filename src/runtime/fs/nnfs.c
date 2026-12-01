@@ -15,11 +15,11 @@ Mount g_mounts[MOUNT_MAX];
 char g_rom_root[MAX_PATH];
 char g_user_root[MAX_PATH];
 
-static pthread_mutex_t g_fs_mutex = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+static os_rmutex_t g_fs_mutex = OS_RMUTEX_INITIALIZER;
 static struct { intptr_t h; int mode; Mount *mount; } g_open[OPEN_MAX];
 
-void fs_lock(void) { pthread_mutex_lock(&g_fs_mutex); }
-void fs_unlock(void) { pthread_mutex_unlock(&g_fs_mutex); }
+void fs_lock(void) { os_rmutex_lock(&g_fs_mutex); }
+void fs_unlock(void) { os_rmutex_unlock(&g_fs_mutex); }
 
 void fs_close_mount_files(Mount *m) {
     for (int i = 0; i < OPEN_MAX; i++) {
@@ -36,8 +36,8 @@ void fs_roots(void) {
     if (g_rom_root[0]) return;
     const char *env = getenv("WT_ROMFS"), *user = getenv("WT_USERDATA");
     if (!env || !env[0]) {
-        if (access("targets/romfs", F_OK) == 0) env = "targets/romfs";
-        else if (access("romfs", F_OK) == 0) env = "romfs";
+        if (os_dir_exists("targets/romfs")) env = "targets/romfs";
+        else if (os_dir_exists("romfs")) env = "romfs";
     }
     strncpy(g_rom_root, (env && env[0]) ? env : "../romfs", MAX_PATH - 1);
     strncpy(g_user_root, (user && user[0]) ? user : "../userdata", MAX_PATH - 1);

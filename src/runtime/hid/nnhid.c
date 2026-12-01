@@ -4,9 +4,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 #include "nnhid_internal.h"
 #include "hostrt.h"
+#include "plat.h"                   /* GetForegroundWindow/GetAsyncKeyState: <windows.h> real no PE, stub no Linux (5.5) */
+#include "os_proc.h"               /* os_setenv: _putenv_s no PE, setenv no Linux */
+#include "os_sync.h"               /* os_get_pid: GetCurrentProcessId no PE, getpid no Linux */
 
 static volatile int64_t g_sampling;
 int64_t nnhid_sampling_inc(void) { return __sync_add_and_fetch(&g_sampling, 1); }
@@ -55,8 +57,8 @@ int nnhid_keyboard_ours(void) {
     if (checked_at != samp) {
         checked_at = samp;
         void *fg = GetForegroundWindow();
-        uint32_t pid = 0;
-        ours = fg && GetWindowThreadProcessId(fg, &pid) && (pid == (uint32_t)getpid());
+        DWORD pid = 0;
+        ours = fg && GetWindowThreadProcessId(fg, &pid) && (pid == os_get_pid());
     }
     return ours;
 }
@@ -259,7 +261,7 @@ static void hid_GetKeyboardState(Ctx *c) {
     wr64(A0, (uint64_t)nnhid_sampling_inc());
 }
 
-void nnhid_test_set_mode(int on) { g_pad_test = on; if (on) { setenv("WT_REC", "/dev/null", 1); hid_setup(); } }
+void nnhid_test_set_mode(int on) { g_pad_test = on; if (on) { os_setenv("WT_REC", "/dev/null", 1); hid_setup(); } }
 void nnhid_test_set_kb(int on) {
     static int saved = -2;
     if (on && saved == -2) saved = g_keyboard_player;
@@ -269,9 +271,7 @@ void nnhid_test_set_kb(int on) {
 }
 void nnhid_test_key(int vk, int down) { g_kb_test[vk & 0xff] = (unsigned char)(down != 0); }
 
-__attribute__((weak)) int nnhid_pad_selftest(void) {
-    return 0;
-}
+__attribute__((weak)) int nnhid_pad_selftest(void) { return 0; }
 
 #define H(n) "_ZN2nn3hid" n
 static const ImportDef hid_imports[] = {

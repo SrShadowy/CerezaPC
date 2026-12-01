@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "cvk_sh.h"
+#include "os_proc.h"                /* os_cpu_count / os_worker_below_normal (Fase 8.1) */
 
 #define CVK_PIPEQ_MAX_WORKERS 8
 
@@ -48,7 +49,7 @@ VkPipelineCache cvk_pipeq_cache(void) {
 
 static void *worker(void *arg) {
     (void)arg;
-    if (nice(5) == -1) { /* a lower priority is a wish: the workers run anyway */ }
+    if (os_worker_below_normal() == -1) { /* a lower priority is a wish: the workers run anyway */ }
     for (;;) {
         pthread_mutex_lock(&g_lock);
         while (!g_head[0] && !g_head[1]) pthread_cond_wait(&g_work, &g_lock);
@@ -68,7 +69,7 @@ static void *worker(void *arg) {
 }
 
 static void start_workers(void) {
-    long n = sysconf(_SC_NPROCESSORS_ONLN) / 2;
+    long n = os_cpu_count() / 2;
     if (n < 1) n = 1;
     if (n > CVK_PIPEQ_MAX_WORKERS) n = CVK_PIPEQ_MAX_WORKERS;
     for (long i = 0; i < n; i++) {

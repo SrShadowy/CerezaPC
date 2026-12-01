@@ -14,9 +14,9 @@ static char **g_pkz_top;
 static int g_pkz_tops, g_pkz_new_bytes;
 
 static PromptSwap g_pswap[16];
-static pthread_rwlock_t g_pswap_lock = PTHREAD_RWLOCK_INITIALIZER;
+static os_rwlock_t g_pswap_lock = OS_RWLOCK_INITIALIZER;
 static PkzOpen g_pkz_open[256];
-static pthread_rwlock_t g_pkz_lock = PTHREAD_RWLOCK_INITIALIZER;
+static os_rwlock_t g_pkz_lock = OS_RWLOCK_INITIALIZER;
 
 static int pkz_table(const char *path, PkzEnt **ent, int *n, uint64_t *fsize, char **blob) {
     uint8_t h[0x20];
@@ -196,15 +196,15 @@ void prompt_swap_open(intptr_t h, const char *path) {
     }
     free(offs); free(sizes); free(ext);
     if (!ps.n) return;
-    pthread_rwlock_wrlock(&g_pswap_lock);
+    os_rwlock_wrlock(&g_pswap_lock);
     for (int i = 0; i < 16; i++) if (!g_pswap[i].h) { g_pswap[i] = ps; break; }
-    pthread_rwlock_unlock(&g_pswap_lock);
+    os_rwlock_unlock(&g_pswap_lock);
     printf("romfs mods: %s: pictures of A/B and X/Y exchanged\n", path + lr);
 }
 
 void prompt_swap_read(intptr_t h, uint64_t off, uint8_t *buf, uint64_t got) {
     if (!g_prompt_swap) return;
-    pthread_rwlock_rdlock(&g_pswap_lock);
+    os_rwlock_rdlock(&g_pswap_lock);
     for (int i = 0; i < 16; i++) {
         if (g_pswap[i].h != h) continue;
         for (int k = 0; k < g_pswap[i].n; k++) {
@@ -214,16 +214,16 @@ void prompt_swap_read(intptr_t h, uint64_t off, uint8_t *buf, uint64_t got) {
         }
         break;
     }
-    pthread_rwlock_unlock(&g_pswap_lock);
+    os_rwlock_unlock(&g_pswap_lock);
 }
 
 void prompt_swap_close(intptr_t h) {
     if (!g_prompt_swap) return;
-    pthread_rwlock_wrlock(&g_pswap_lock);
+    os_rwlock_wrlock(&g_pswap_lock);
     for (int i = 0; i < 16; i++) {
         if (g_pswap[i].h == h) memset(&g_pswap[i], 0, sizeof g_pswap[i]);
     }
-    pthread_rwlock_unlock(&g_pswap_lock);
+    os_rwlock_unlock(&g_pswap_lock);
 }
 
 uint64_t read_host(intptr_t h, uint64_t pos, void *buf, uint64_t size) {
@@ -239,35 +239,35 @@ uint64_t read_host(intptr_t h, uint64_t pos, void *buf, uint64_t size) {
 
 int pkz_open_add(intptr_t h, PkzView *v) {
     int ok = 0;
-    pthread_rwlock_wrlock(&g_pkz_lock);
+    os_rwlock_wrlock(&g_pkz_lock);
     for (int i = 0; i < 256 && !ok; i++) {
         if (!g_pkz_open[i].h) {
             g_pkz_open[i] = (PkzOpen){h, v, OS_INVALID_FILE, 0};
             ok = 1;
         }
     }
-    pthread_rwlock_unlock(&g_pkz_lock);
+    os_rwlock_unlock(&g_pkz_lock);
     return ok;
 }
 
 PkzOpen *pkz_open_of(intptr_t h) {
     PkzOpen *o = NULL;
     if (!g_pkz_views) return NULL;
-    pthread_rwlock_rdlock(&g_pkz_lock);
+    os_rwlock_rdlock(&g_pkz_lock);
     for (int i = 0; i < 256 && !o; i++) {
         if (g_pkz_open[i].h == h) o = &g_pkz_open[i];
     }
-    pthread_rwlock_unlock(&g_pkz_lock);
+    os_rwlock_unlock(&g_pkz_lock);
     return o;
 }
 
 void pkz_open_close(intptr_t h) {
     PkzOpen *o = pkz_open_of(h);
     if (!o) return;
-    pthread_rwlock_wrlock(&g_pkz_lock);
+    os_rwlock_wrlock(&g_pkz_lock);
     if (o->src != OS_INVALID_FILE) os_file_close(o->src);
     memset(o, 0, sizeof *o);
-    pthread_rwlock_unlock(&g_pkz_lock);
+    os_rwlock_unlock(&g_pkz_lock);
 }
 
 uint64_t pkz_view_read(PkzOpen *o, uint64_t off, uint8_t *buf, uint64_t size) {
@@ -298,21 +298,21 @@ uint64_t pkz_view_read(PkzOpen *o, uint64_t off, uint8_t *buf, uint64_t size) {
         intptr_t s = o->h;
         if (n > p->voff + p->size - at) n = p->voff + p->size - at;
         if (k) {
-            pthread_rwlock_wrlock(&g_pkz_lock);
+            os_rwlock_wrlock(&g_pkz_lock);
             s = (o->src != OS_INVALID_FILE && o->src_part == k) ? o->src : OS_INVALID_FILE;
             if (s != OS_INVALID_FILE) o->src = OS_INVALID_FILE;
-            pthread_rwlock_unlock(&g_pkz_lock);
+            os_rwlock_unlock(&g_pkz_lock);
             if (s == OS_INVALID_FILE) s = os_file_open(p->path, OS_FILE_READ);
             if (s == OS_INVALID_FILE) break;
         }
         uint64_t got = read_host(s, at - p->voff, buf + total, n);
         if (k) {
             intptr_t old = OS_INVALID_FILE;
-            pthread_rwlock_wrlock(&g_pkz_lock);
+            os_rwlock_wrlock(&g_pkz_lock);
             old = o->src;
             o->src = s;
             o->src_part = k;
-            pthread_rwlock_unlock(&g_pkz_lock);
+            os_rwlock_unlock(&g_pkz_lock);
             if (old != OS_INVALID_FILE) os_file_close(old);
         }
         total += got;

@@ -1,9 +1,10 @@
 /* CerezaPC - nn::fs RomFS LayeredFS & Path Resolution
  * Linux First: Pure POSIX, zero <windows.h> leakage.
  * Budget: <= 450 lines. */
-#include <sys/mman.h>
 #include "nnfs_internal.h"
 #include "nnpad.h"
+#include "os_proc.h"               /* os_self_exe_path / os_resolve_path (Fase 8.1) */
+#include "plat.h"                  /* VirtualProtect: mprotect no Linux, VirtualProtect no PE */
 
 char g_rom_mod[ROM_MOD_MAX][MAX_PATH];
 int g_rom_mods;
@@ -54,9 +55,7 @@ static void mods_ini_path(char *out) {
         } else snprintf(out, MAX_PATH, "mods.ini");
         return;
     }
-    ssize_t len = readlink("/proc/self/exe", tmp, sizeof(tmp) - 1);
-    if (len > 0) tmp[len] = 0;
-    else tmp[0] = 0;
+    os_self_exe_path(tmp, sizeof tmp);
     char *s = strrchr(tmp, '/'), *s2 = strrchr(tmp, '\\');
     if (s2 > s) s = s2;
     if (s) *s = 0;
@@ -126,9 +125,10 @@ static void prompt_places_by_letter(void) {
     static const uint32_t letter[4] = {0x80, 0x40, 0x20, 0x10};
     if (memcmp(t, sw, sizeof sw) != 0) return;
     uintptr_t page = (uintptr_t)t & ~(4095ull);
-    mprotect((void *)page, 4096, PROT_READ | PROT_WRITE);
+    DWORD old = 0;
+    VirtualProtect((void *)page, 4096, PAGE_READWRITE, &old);
     memcpy(t, letter, sizeof letter);
-    mprotect((void *)page, 4096, PROT_READ | PROT_EXEC);
+    VirtualProtect((void *)page, 4096, PAGE_EXECUTE_READ, &old);
 }
 
 void rom_mods_init(void) {
@@ -138,14 +138,13 @@ void rom_mods_init(void) {
     if (env && env[0]) {
         snprintf(tmp, sizeof tmp, "%s", env);
     } else {
-        ssize_t len = readlink("/proc/self/exe", tmp, sizeof(tmp) - 1);
-        if (len > 0) tmp[len] = 0; else tmp[0] = 0;
+        os_self_exe_path(tmp, sizeof tmp);
         char *s = strrchr(tmp, '/'), *s2 = strrchr(tmp, '\\');
         if (s2 > s) s = s2;
         if (s) *s = 0;
         strncat(tmp, "/../mods", sizeof tmp - strlen(tmp) - 1);
     }
-    if (!realpath(tmp, dir)) snprintf(dir, sizeof dir, "%s", tmp);
+    if (os_resolve_path(tmp, dir, sizeof dir) != 0) snprintf(dir, sizeof dir, "%s", tmp);
     if (!is_dir(dir)) return;
 
     char *names[64];
