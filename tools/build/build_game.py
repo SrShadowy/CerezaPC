@@ -412,7 +412,7 @@ def step_runtime_dlls():
     importacao do .exe, do game.dll e do wt_glslang.dll e resolve o fecho
     transitivo dentro de <toolchain>/bin (SDL3, FFmpeg e as dezenas de DLLs que
     ele puxa, glslang, libc++, winpthread...). libopus nao e importada (vem por
-    LoadLibrary em nnaudio.c), entao entra como raiz extra. vulkan-1.dll fica de
+    LoadLibrary em nncodec_opus.c), entao entra como raiz extra. vulkan-1.dll fica de
     fora de proposito: o loader do driver de video (System32) e o correto.
     Sala limpa: nada e versionado, so copiado do sysroot local para build-win/.
     """

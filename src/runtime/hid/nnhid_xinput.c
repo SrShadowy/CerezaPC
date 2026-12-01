@@ -44,7 +44,6 @@ static uint32_t (WINAPI *x_get_caps)(uint32_t, uint32_t, XCaps *);
 static struct {
     int present;
     int wireless;
-    int dropped;
     uint64_t checked;
     uint64_t read;
     XState st;
@@ -160,17 +159,9 @@ int nnhid_x_present(int slot) {
             memset(&caps, 0, sizeof(caps));
             g_x[slot].present = 1;
             g_x[slot].read = now;
-            g_x[slot].dropped = 0;
             g_x[slot].wireless = (x_get_caps && x_get_caps((uint32_t)slot, 0, &caps) == 0 && (caps.flags & 0x0002));
             memset(&g_x[slot].sent, 0, sizeof(g_x[slot].sent));
             printf("nn::hid: pad %d connected (%s)\n", slot + 1, g_x[slot].wireless ? "wireless" : "wired");
-        }
-    }
-    if (g_x[slot].present && g_x[slot].dropped) {
-        if (g_x[slot].st.pad.buttons) {
-            g_x[slot].dropped = 0;
-        } else {
-            return 0;
         }
     }
     return g_x[slot].present;
@@ -201,15 +192,6 @@ int nnhid_x_read(int slot, uint64_t *buttons, int *lx, int *ly, int *rx, int *ry
     *ry = (g->ry < -STICK_MAX) ? -STICK_MAX : g->ry;
     *wired = !g_x[slot].wireless;
     return 1;
-}
-
-void nnhid_x_disconnect(int slot) {
-    if (slot >= 0 && slot < 4 && g_x[slot].present) {
-        XVibration off = {0, 0};
-        if (x_set_state) x_set_state((uint32_t)slot, &off);
-        g_x[slot].sent = off;
-        g_x[slot].dropped = 1;
-    }
 }
 
 void nnhid_x_set_vib(int slot, uint16_t left, uint16_t right) {

@@ -172,7 +172,7 @@ void astc_block(const uint8_t *blk, uint8_t *out, int pitch, int bw, int bh, int
     AstcRd r = {blk, 0, 128};
     uint32_t mode = ar_get(&r, 11);
     int gw, gh, dual = 0, high, R, layout, wlevel, nparts, part_index = 0, cem[4] = {0}, base_cem = 0;
-    int nweights, wbits, extra = 0, ccs = 0, color_start, color_bits, nvals = 0, cidx, clevel = -1;
+    int nweights, wbits, extra = 0, ccs = 0, color_start, color_bits, nvals = 0, clevel = -1;
     uint8_t cm[18], ctq[18], wm[128], wtq[128], cbuf[16], wbuf[16];
     int cv[18], e0[4][4], e1[4][4], wq[2][144], wt[2][144], hdr[4] = {0};
     AstcEnc cenc = {0, 0, 0}, wenc;

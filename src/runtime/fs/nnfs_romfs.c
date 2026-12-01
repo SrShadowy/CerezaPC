@@ -302,15 +302,6 @@ int fs_rom_hidden(const char *guest_dir, const char *name) {
     return r;
 }
 
-static int view_parent_is_dir(Mount *m, const char *rel) {
-    char parent[MAX_PATH], host[MAX_PATH];
-    snprintf(parent, sizeof parent, "%s", rel);
-    char *s = strrchr(parent, '/');
-    if (!s) return 1;
-    *s = 0;
-    return view_path(m, parent, host) && is_dir(host);
-}
-
 int fs_dir_roots(const char *guest, char roots[][MAX_PATH], uint32_t *result) {
     Mount *m;
     char rel[MAX_PATH], host[MAX_PATH];

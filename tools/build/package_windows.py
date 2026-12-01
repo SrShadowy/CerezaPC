@@ -40,7 +40,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LOG = logging.getLogger("package_windows")
 
 REQUIRED = ("cereza-game.exe", "game.dll", "wt_glslang.dll")
-OPTIONAL = ("libopus-0.dll",)     # LoadLibrary em nnaudio.c: sem ela o jogo roda mudo
+OPTIONAL = ("libopus-0.dll",)     # LoadLibrary em nncodec_opus.c: sem ela o jogo roda mudo
 
 # DLLs que o Windows ja traz (ou o driver de video, no caso do vulkan-1).
 SYSTEM_DLLS = frozenset(name.lower() for name in (

@@ -21,8 +21,8 @@ void os_signal_event(uint64_t key);
 static uint8_t g_oe_event[0x40];
 static uint32_t g_oe_queue[16];
 static int g_oe_count, g_oe_event_ready, g_oe_focus_state = 1, g_oe_focus_mode = 0, g_oe_was_foreground;
-static int g_oe_opmode_notify, g_oe_focus_pending, g_oe_focus_recheck;
-static int g_oe_exit_locked, g_oe_exit_requested;
+static int g_oe_focus_pending, g_oe_focus_recheck;
+static int g_oe_exit_locked;
 static HWND g_oe_window;
 static CRITICAL_SECTION g_oe_lock;
 
@@ -82,7 +82,6 @@ int oe_exit_request(void) {
     int locked;
     EnterCriticalSection(&g_oe_lock);
     locked = g_oe_exit_locked;
-    if (locked) g_oe_exit_requested = 1;
     LeaveCriticalSection(&g_oe_lock);
     if (!locked) return 0;
     trace_printf("     nn::oe: exit requested inside an exit-request handling section: MessageExitRequest posted\n");
@@ -107,7 +106,7 @@ static void oe_TryPopNotificationMessage(Ctx *c) {
 
 static void oe_GetCurrentFocusState(Ctx *c) { oe_track_focus(); RET(g_oe_focus_state); }
 static void oe_SetFocusHandlingMode(Ctx *c) { g_oe_focus_mode = (int)(uint32_t)A0; g_oe_focus_recheck = 1; oe_track_focus(); }
-static void oe_SetOperationModeChangedNotificationEnabled(Ctx *c) { g_oe_opmode_notify = (int)(A0 & 1); }
+static void oe_SetOperationModeChangedNotificationEnabled(Ctx *c) { (void)c; }      /* the operation mode never changes here */
 
 static uint64_t language_code(uint32_t lang) {
     uint64_t v = 0;

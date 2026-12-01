@@ -107,44 +107,6 @@ static void pkz_index(void) {
     closedir(d);
 }
 
-static PkzEnt *g_pe;
-static int g_pn, g_pbase, *g_pidx;
-
-static int pe_cmp(const void *a, const void *b) {
-    return strcasecmp(g_pe[*(const int *)a].name, g_pe[*(const int *)b].name);
-}
-
-static int pe_find(const char *name) {
-    for (int lo = 0, hi = g_pbase - 1; lo <= hi; ) {
-        int mid = (lo + hi) / 2;
-        int c = strcasecmp(name, g_pe[g_pidx[mid]].name);
-        if (!c) return g_pidx[mid];
-        if (c < 0) hi = mid - 1; else lo = mid + 1;
-    }
-    for (int k = g_pbase; k < g_pn; k++) {
-        if (!strcasecmp(name, g_pe[k].name)) return k;
-    }
-    return -1;
-}
-
-static void pe_put(PkzEnt e, int *repl, int *added) {
-    int k = pe_find(e.name);
-    if (k < 0) {
-        const char *leaf = strrchr(e.name, '/');
-        g_pe = realloc(g_pe, sizeof *g_pe * (size_t)(g_pn + 1));
-        k = g_pn++;
-        (*added)++;
-        g_pkz_new_bytes += (int)strlen(leaf ? leaf + 1 : e.name) + 1;
-    } else {
-        if (k < g_pbase && g_pe[k].part == 0) (*repl)++;
-        e.name = g_pe[k].name;
-    }
-    g_pe[k] = e;
-}
-
-static void put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
-static void put64(uint8_t *p, uint64_t v) { memcpy(p, &v, 8); }
-
 void pkz_views_build(const char *dir) {
     (void)dir;
     pkz_index();

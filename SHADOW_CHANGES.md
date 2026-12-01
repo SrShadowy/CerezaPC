@@ -1133,3 +1133,156 @@ inimigo vermelho) e enviou a screenshot da cena. `state_damage.py` rodou **3×**
 - **Verificado**: selftest (layout, DLL faltando, ELF, sha256) no `audit.sh`; execução contra os PEs
   reais de 30/11 recusou com diagnóstico exato (8 DLLs + `wt_glslang.dll` ELF), sem gerar zip.
 - **Não verificado**: pacote real (exige o build `--windows` no Windows) e boot pelo `Jogar.bat`.
+
+---
+
+## 37. `plat/plat.h` fatiado por plataforma e por assunto
+
+- **`plat.h`** (465 → 39 linhas): virou só o seletor `#ifdef _WIN32` → `plat_win32.h`, senão os headers POSIX em ordem
+  fixa (tipos primeiro). Os ~40 arquivos que incluem `plat.h` (e o stub `posix/windows.h`) não mudaram.
+- **Novos headers** (todos ≤ 120 linhas, texto movido verbatim, só reagrupado por assunto):
+  `plat_win32.h` (Windows: `<windows.h>` + `plat_*` sobre `VirtualAlloc`), `plat_posix_types.h`,
+  `plat_posix_memory.h`, `plat_posix_atomic.h`, `plat_posix_threads.h`, `plat_posix_time.h`,
+  `plat_posix_files.h`, `plat_posix_process.h`, `plat_posix_crt.h`.
+- **`tools/qa/audit.sh`**: `plat.h` saiu do `KNOWN_DEBT` (agora está abaixo do teto).
+- **Verificado**: `clang -E -P -dD` de `posix/windows.h` antes/depois com o mesmo conjunto de linhas (Linux x86-64,
+  `-D__APPLE__`, `-D__aarch64__`), sem contar as 8 guards novas; rebuild completo do runtime Linux (162 unidades);
+  `plat_win32.h` compilado com `x86_64-w64-mingw32-gcc -Wall -Wextra`; `audit.sh` (0 erros) e `sdk_test.sh` (100%).
+- **Não verificado**: build `--windows` completo (`x86_64-w64-mingw32-clang` só existe na máquina Windows) e build
+  real em macOS.
+
+---
+
+## 38. Display e crash reporter separados por plataforma
+
+- **`display.c`** (unity build): a inclusão dos submódulos de janela agora é escolhida por `#ifdef _WIN32` em um só
+  bloco. `display/display_window.c` ficou só com a parte comum (API da câmera de mouse, `g_title`, 25 linhas).
+- **`display/display_win32.c`** (novo, 156): DPI awareness, `wndproc`, captura do mouse por `ClipCursor`
+  (`mouse_clip`/`mouse_release`/`fills_monitor`/`mouse_update`) e `window_thread` Win32. Essas quatro funções de mouse
+  antes também eram compiladas no Linux, sem uso, contra stubs de `win32_absent.h`; agora entram só no PE.
+- **`display/display_sdl_input.c`** (novo, 150): nomes Win32 de janela respondidos pela janela SDL, estado de
+  teclas/botões, modo relativo do mouse e `WT_KBM_SCRIPT`. **`display/display_sdl_window.c`** (novo, 160): criação da
+  janela SDL, `display_window_apply`, laço de eventos (thread no Linux, thread principal no macOS).
+  `display/display_wincompat.c` saiu (o conteúdo foi dividido entre `display_win32.c` e `display_sdl_input.c`).
+- **`core/hostrt_crash.c`** → **`hostrt_crash_posix.c`** (inteiro sob `#ifndef _WIN32`) + **`hostrt_crash_win.c`**
+  (inteiro sob `#ifdef _WIN32`), cada um com o seu `hostrt_crash_install`. O build já compila todo `core/*.c`.
+- Código movido verbatim; docs atualizados (`hostrt-modules.md`, `windows-port-8.5.md`, `env_vars.md`, `ROADMAP.md`,
+  `src/runtime/UPSTREAM.md`).
+- **Verificado**: build Linux + link (símbolos `hostrt_crash_install`, `crash_signal`, `window_thread`,
+  `kbm_script_thread` presentes); `clang -Wall` sem avisos novos (os 3 restantes são de `display_pacing.c`/
+  `display_telemetry.c`, já existentes); `x86_64-w64-mingw32-gcc -fsyntax-only` de `display.c` e
+  `hostrt_crash_{win,posix}.c` sem erro; `audit.sh` (0 erros) e `sdk_test.sh` (100%).
+- **Não verificado**: build `--windows` completo e o jogo rodando (janela, mouse, crash report) em Linux/Windows/macOS.
+
+---
+
+## 39. `plat/plat_posix_mem.c` separado em comum + Linux + macOS
+
+- **`plat_posix_mem.c`** (447 → 118): só o que é igual em todo POSIX: tabela de regiões, `VirtualAlloc`/`VirtualFree`/
+  `VirtualProtect`/`IsBadReadPtr`/`GetWriteWatch`/`ResetWriteWatch`, sem nenhum `#ifdef __APPLE__`.
+- **`plat_posix_mem_linux.c`** (novo, 123, `#if !_WIN32 && !__APPLE__`): `MAP_FIXED_NOREPLACE`, write watch por
+  userfaultfd + `PAGEMAP_SCAN`, `VirtualQuery` por `/proc/self/maps`.
+- **`plat_posix_mem_apple.c`** (novo, 246, `#if __APPLE__`): `plat_mprotect` (páginas de 16 KB), espaço do guest por
+  Mach, `plat_map_at`, write watch por falha de escrita, `VirtualQuery` por `mach_vm_region`. Código movido verbatim.
+- **`plat_posix_mem_internal.h`** (novo, 29): contrato entre os três (`plat_mem_lock`, `plat_mem_ww_of`, `plat_mem_map`,
+  `plat_mem_decommit`, `plat_ww_*`). Os pontos que eram `#ifdef` dentro das funções viraram chamadas a esse contrato; os
+  ganchos sem efeito no Linux (`plat_ww_stop`/`rearm`/`unprotect`) retornam 0 / nada, como o código antigo.
+- **Verificado**: build Linux + link; `clang -Wall -Wextra` limpo nos três (Linux) e, com headers Mach de mentira,
+  também com `-D__APPLE__` (o original dava 2 avisos lá); programa de teste (alloc com write watch, 3 escritas,
+  `GetWriteWatch`, reset, query, protect, commit/decommit, `IsBadReadPtr`, free) com saída **idêntica** ligado ao código
+  antigo e ao novo, pelo caminho userfaultfd/PAGEMAP_SCAN do kernel; `audit.sh` (0 erros), `sdk_test.sh` (100%).
+- **Não verificado**: build real em macOS; o caminho de fallback sem userfaultfd (kernel sem `UFFD_FEATURE_WP_ASYNC`).
+
+---
+
+## 40. `nn/os_threads.c` fatiado por domínio
+
+- **`os_threads.c`** (785 → 53): orquestrador. `register_thread_imports()` chama o registro de cada módulo; ficaram
+  aqui só `ConvertToTimeSpan`, `GenerateRandomBytes` e `host_fixed_random` (`WT_FIXED_SEED`).
+- **`os_threads_sync.c`** (310): tabela de objetos guest (`obj`, lock-free opcional), mutex (+ `WT_MUTEXSTAT`),
+  eventos, condvars, semáforos, MultiWait. A tabela ficou no mesmo arquivo dos locks de propósito: `obj()` continua
+  `static` (inlinável) no caminho de todo lock/unlock; os outros módulos usam `os_obj()`.
+- **`os_threads_thread.c`** (273): criação/início de threads, nome, prioridade, core mask, lista de threads para
+  relatórios (`dump_guest_threads`, `guest_thread_info`, `os_thread_report`), slots TLS e fibers.
+- **`os_threads_sched.c`** (166): `SleepThread`/`YieldThread` (timer de alta resolução, `WT_SHORT_SLEEP_US`,
+  `WT_SLEEP_LOG`), prioridades do host e o modelo de núcleos do console (`WT_OS_CONSOLE_CORES`).
+- **`os_threads_internal.h`** (67): `Obj`, macros `A0..A4`/`RET`/`L1O` e as funções entre módulos.
+- Código movido verbatim; só as chamadas entre arquivos ganharam prefixo `os_` (`os_obj`, `os_apply_sched`,
+  `os_host_priority`, `os_console_cores`, `os_ns_to_ms`) e `GetCurrentCoreNumber` pergunta a `os_console_core_now()`.
+  `os_threads.c` saiu do `KNOWN_DEBT` do `audit.sh`.
+- **Verificado**: build Linux + link; as 74 entradas de import (nome → handler) idênticas às do original; `clang -Wall
+  -Wextra` com exatamente os mesmos 5 avisos do original; harness com os handlers reais (mutex com 4 threads ×100000,
+  eventos auto/manual/timed, semáforo saturando, condvar entre threads, TLS, core mask, MultiWait, fibers, sleep,
+  relatório) com saída **idêntica** ao código antigo em 3 rodadas; `audit.sh` (0 erros), `sdk_test.sh` (100%).
+- **Não verificado**: o jogo rodando (FPS, travamentos), build `--windows` completo.
+
+---
+
+## 41. `nn/nnfontll.c` fatiado; modo de teste fora do runtime
+
+- **`nnfontll.c`** (832 → 249): o comentário de engenharia reversa (layouts do SDK) e as chamadas do guest
+  (`ScalableFontEngine`: tabela de engines, `fe_*`, `WT_FONTLOG`, registro dos imports).
+- **`fontll_sfnt.c`** (199): diretório de tabelas (inclusive `.ttc`), cmap, nomes, avanços `hmtx`, lista de arquivos de
+  fonte compartilhada (`WT_FONTDUMP`) e `Metrics`. **`fontll_raster.c`** (174): cobertura por área exata, efeito de
+  contorno, layout do `GlyphMap`. **`fontll_outline_gdi.c`** (107): contornos via GDI, o lock e o DC.
+  **`fontll_internal.h`** (87): tipos, constantes e as funções entre módulos (prefixo `fontll_`).
+- **Regra 5.5**: o `#ifdef FONTLL_TEST` (um `main()` dentro de `src/runtime/`) virou **`tests/fontll/fonttest.c`**. Fica
+  numa subpasta porque o `build_game.py` liga todo `tests/*.c` no runtime. Os três módulos não precisam do runtime, então
+  o teste liga só eles.
+- **Achado (não corrigido)**: no Linux os glifos do `nn::fontll` saem em branco (as chamadas GDI são stubs que falham).
+  Não afeta Cereza: o jogo não importa `ScalableFontEngine` (só o `sdk.elf` tem esses nomes). Registrado no ROADMAP e
+  num `shortcut:` em `fontll_outline_gdi.c`.
+- **Verificado**: build Linux + link; 12 imports idênticos; `clang -Wall -Wextra` com os mesmos 5 avisos do original;
+  `mingw-gcc` sem erro; ferramenta de teste **original** (mingw, `-DFONTLL_TEST`) e **nova** rodadas no wine com GDI real:
+  saída idêntica em 7 casos (Liberation Sans 9–48 px, contorno 0–3, preenchido/vazado; Noto Sans CJK `.ttc`, CFF, cmap
+  12, hiragana); `audit.sh` (0 erros), `sdk_test.sh` (100%).
+- **Não verificado**: as chamadas do guest (`fe_*`, tabela de engines) rodando dentro do jogo no Windows.
+
+---
+
+## 42. `audio/nnaudio.c` fatiado por assunto
+
+- **`nnaudio.c`** (775 → 46): as notas de como o jogo usa AudioOut e o layout do `HardwareOpusDecoder`, e
+  `register_audio_imports()`, que inicia o AudioOut e registra os imports de cada módulo, na mesma ordem de antes.
+- **`nnaudio_out.c`** (380): fila de buffers, waveOut, modo por relógio, folga do host (`WT_AUDIO_LEAD`), thread de
+  áudio, `audio_report`. **`nnaudio_pcm.c`** (90): cópia estéreo (mixagem 6→2, volume), `WT_AUDIO_TONE`, dump
+  `WT_WAV`. **`nnaudio_device.c`** (103): nomes das saídas, volume do dispositivo, notificação de troca de saída do
+  Windows. **`nncodec_opus.c`** (179): `HardwareOpusDecoder` sobre libopus. **`nnaudio_internal.h`** (66): contrato.
+- Mudanças além de mover: `convert`/`add_tone`/`wav_header` recebem canais, volume e taxa por parâmetro em vez de ler
+  globais de outro arquivo; o WAV ganhou `nnaudio_wav_open/append/update` (o mesmo código de antes, atrás de funções).
+  Comentários das ferramentas de build que citavam `nnaudio.c` foram apontados para o arquivo certo.
+- **Verificado**: build Linux + link; 16 imports idênticos; `clang -Wall -Wextra` com os mesmos 3 avisos do original;
+  `mingw-gcc` sem erro; harness com os handlers reais (WT_AUDIO_MUTE, 24 buffers, 2 e 6 canais, volume 0,5, tom,
+  WT_WAV, nomes, notificação, 30 pacotes Opus codificados pela libopus e decodificados pela vtable, Reset, Finalize):
+  WAV byte a byte e saída **idênticos** ao código antigo; `audit.sh` (0 erros), `sdk_test.sh` (100%).
+- **Não verificado**: som real num dispositivo (SDL/waveOut) e o jogo rodando.
+
+---
+
+## 43. Warnings do compilador: formatos de printf e código morto
+
+O build compila com `-w`. Com `-Wall -Wextra` sobre todo o runtime: Linux (clang) 150 → 125, PE (mingw-gcc) 70 → 64,
+nenhum aviso novo em nenhum dos dois; depois da remoção dos handlers abaixo, Linux 123.
+- **`-Wformat` (6, bug real no Linux)**: `%lu`/`%ld` recebiam `DWORD`/`LONG` (32 bits) onde `unsigned long`/`long`
+  têm 64 bits no Linux; cast explícito em `core/watch.c`, `display/display_telemetry.c`, `nn/os_threads.c`,
+  `nn/os_threads_sched.c` (2), `nn/r2_imports.c`. No Windows o cast não muda nada.
+- **Tipos**: `socklen_t` em `getpeername`/`getsockname`/`getsockopt` (`nn/nnnet_c4a.inc`); `nnhid.c` deixou de
+  comparar um `int` com `NULL`.
+- **Código morto, só o que é morto nos DOIS alvos** (cruzado com o mingw; o que só parece morto no Linux porque a
+  chamada Win32 vira macro-stub ficou, ex.: `on_exception`, `k_standin`, GUIDs de `nnaudio_device.c`, GDI de
+  `fontll_outline_gdi.c`): bloco `g_pe`..`put64` de `fs/nnfs_pkz.c`, `dir_host_path` (`fs/nnfsdir.c`),
+  `view_parent_is_dir` (`fs/nnfs_romfs.c`), contadores nunca lidos (`n_long`, `waited`, `l1_ticks`, `zero`), `cidx`
+  sombreado em `tex/tex_astc.c`, globais só escritas (`g_audio_out`, `g_touch_ready`, `g_oe_opmode_notify`,
+  `g_oe_exit_requested`). A chamada `nnhid_mark_seen("fight")` ficou (tem efeito).
+- **Handlers nunca registrados, removidos em cascata**: `fs_CreateDirectory` (`fs/nnfs.c`) e `hid_DisconnectNpad`
+  (`hid/nnhid.c`) vieram sem registro desde o primeiro commit e o jogo não importa essas funções (`main.elf`). Com o
+  segundo saiu o recurso inteiro que só ele ligava: `nnpad_disconnect` (`nnpad_sdl.c`, `nnpad.h`),
+  `nnhid_x_disconnect` (`nnhid_xinput.c`, `nnhid_internal.h`) e o campo `dropped` (sempre 0 sem eles) com as suas
+  leituras em `nnpad_present`/`nnpad_get`/`nnhid_x_present`. O histórico do git guarda a implementação. Como
+  `nnpad_internal.h` mudou o layout de `Dev`, todo `hid/` foi recompilado (o build incremental não segue esses
+  headers). Ruído que não vale mexer: 54 `-Wmissing-field-initializers`, 28 `-Wc23-extensions`
+  (`#embed`), helpers `static` de `ui/prompt_art.h`, `nvn_devinfo.h` gerado.
+- **Verificado**: build Linux; recontagem nos dois alvos; harness de áudio (WAV e saída idênticos) e de `nn::os`
+  (saída idêntica); `audit.sh` (0 erros), `sdk_test.sh` (100%).
+- **Não verificado**: 63 arquivos não compilam com o mingw desta máquina (faltam headers SDL/Vulkan para Windows);
+  para eles, o "morto também no Windows" foi conferido lendo o código.

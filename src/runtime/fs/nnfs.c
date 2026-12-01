@@ -237,16 +237,6 @@ static void fs_DeleteFile(Ctx *c) {
     RET(r);
 }
 
-static void fs_CreateDirectory(Ctx *c) {
-    char rel[MAX_PATH], path[MAX_PATH];
-    Mount *m;
-    fs_lock();
-    uint32_t r = create_target(STR(0), &m, rel, path);
-    if (!r && os_dir_create(path) != 0) r = RESULT_GENERIC_FAILURE;
-    fs_unlock();
-    RET(r);
-}
-
 static void fs_GetEntryType(Ctx *c) {
     char rel[MAX_PATH], path[MAX_PATH];
     Mount *m;

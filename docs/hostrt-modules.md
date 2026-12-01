@@ -20,7 +20,8 @@ orquestrador fino. A suíte `audit.sh`, o `sdk_test.sh` e o link real do `cereza
 | `hostrt_dispatch.c` | 238 | Hash/busca guest→host, `guest_function_of`, `call_indirect`, `call_guest`, `bad_icall`, tabela de host functions (`hostfn_*`), diagnóstico `icall_*`/`WT_ICALLS`/`WT_EXPERIMENT_POKE`, `stx_diag`. |
 | `hostrt_import.c` | 198 | `register_imports`, `import_lookup*`, `import_set_address`/`import_data`/`import_address`, `host_import` (+ `WT_IMPORT_WATCH`), contagens, `print_import_summary`, `g_guest_frozen`. |
 | `hostrt_image.c` | 100 | `plat_map_fixed` do ELF, leitura, relocações, proteção R-X/R-- (`WT_NO_PROTECT`) e `code_prefetch` (`WT_CODE_PREFETCH`). |
-| `hostrt_crash.c` | 132 | `crash_signal` (POSIX), `stack_signal`/`stacks_signal` (`SIGUSR1`, só Linux), `crash_filter` (Win32) e `hostrt_crash_install`. |
+| `hostrt_crash_posix.c` | 101 | Inteiro sob `#ifndef _WIN32`: `crash_signal`, `stack_signal`/`stacks_signal` (`SIGUSR1`, só Linux) e `hostrt_crash_install` (sinais). |
+| `hostrt_crash_win.c` | 41 | Inteiro sob `#ifdef _WIN32`: `crash_filter` (`RtlVirtualUnwind`) e `hostrt_crash_install` (`SetUnhandledExceptionFilter`). |
 | `hostrt_audit.c` | 192 | Fake audit / `WT_STRICT`, `WT_AUDIT_DUMP`, `WT_AUDIT_COUNTS`, `audit_trivial`, listas geradas `fake_whitelist.h` / `fake_openlist.h`. |
 
 Todos ficaram abaixo até da **meta ideal de 350 linhas** (nenhum acima de 450).
@@ -40,7 +41,7 @@ Todos ficaram abaixo até da **meta ideal de 350 linhas** (nenhum acima de 450).
   | `g_handlers`, `g_import_calls`, `g_import_addr`, `g_guest_frozen` | `hostrt_import.c` | `hostrt_audit.c`, `hostrt_image.c`, `pcmenu.c` |
   | `g_import_open` | `hostrt_audit.c` | `hostrt_import.c` |
   | `g_by_host`, `g_hostfn`, `g_hostfn_count` | `hostrt_dispatch.c` | `hostrt_image.c`, `hostrt_audit.c` |
-  | `t_cur_ctx` (`_Thread_local`) | `hostrt_report.c` | `hostrt_dispatch.c`, `hostrt_crash.c` |
+  | `t_cur_ctx` (`_Thread_local`) | `hostrt_report.c` | `hostrt_dispatch.c`, `hostrt_crash_posix.c` |
 
 - Funções de fronteira explicitadas no contrato: `hostrt_*_init/install/load/start`,
   `audit_hostfn`/`audit_path_hostfn`/`audit_path_hit`/`audit_strict_on`/`audit_exit_counts`,

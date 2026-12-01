@@ -49,24 +49,6 @@ int fs_dir_roots(const char *guest, char roots[][MAX_PATH], uint32_t *result);  
 int fs_dir_hidden(const char *guest_dir, const char *name);
 int fs_rom_hidden(const char *guest_dir, const char *name);       /* nnfs.c, #181 / #46: a mod's single files of the archives */
 uint32_t fs_delete_directory(const char *guest);
-static int dir_host_path(const char *guest, char *out) {  /* superseded by fs_dir_roots (kept for the self-test's scratch folder) */
-    const char *env = getenv("WT_ROMFS");
-    if (!env || !env[0]) {
-        if (os_dir_exists("targets/romfs")) env = "targets/romfs";
-        else if (os_dir_exists("romfs")) env = "romfs";
-    }
-    const char *colon = guest ? strchr(guest, ':') : NULL;
-    if (!colon) return 0;
-    size_t n = (size_t)(colon - guest);
-    const char *rest = colon + 1;
-    while (*rest == '/' || *rest == '\\') rest++;
-    if (n == 3 && strncmp(guest, "rom", 3) == 0) snprintf(out, MAX_PATH, "%s\\%s", env && env[0] ? env : "..\\romfs", rest);
-    else snprintf(out, MAX_PATH, "..\\userdata\\%.*s\\%s", (int)n, guest, rest);
-    for (char *p = out; *p; p++) if (*p == '/') *p = '\\';
-    size_t len = strlen(out);
-    while (len > 1 && out[len - 1] == '\\') out[--len] = 0;
-    return 1;
-}
 
 static void fs_OpenDirectory(Ctx *c) {                    /* (DirectoryHandle *out, const char *path, int mode) -> Result */
     uint64_t out = A0;

@@ -320,7 +320,7 @@ Só o `launcher.bat` roda no Windows (abre a UI; o botão Jogar procura `build/c
   alocar com `plat_alloc` (no Linux um `mmap` cru, fora da tabela de regiões) e liberar com
   `VirtualFree(p, 0, MEM_RELEASE)`, que no stub Linux só libera regiões registradas → `EINVAL` e
   **vazamento** de todo bloco de `nn::os::FreeMemoryBlock`. Novo par `plat_free(p, size)` em
-  `plat/plat.h` (`munmap` no Linux, `VirtualFree(MEM_RELEASE)` no PE). As 14 unidades do runtime
+  `plat/plat.h` (`munmap` no Linux em `plat_posix_memory.h`, `VirtualFree(MEM_RELEASE)` no PE em `plat_win32.h`). As 14 unidades do runtime
   tocadas pelo port compilam limpas no Linux com `-Wall`.
 - [x] **Achado: winpthreads encolhe a 8.5**: o build PE de 2026-11-30 (MSYS2 clang64) **já gerou
   `cereza-game.exe` e `game.dll`** (PE32+ x86-64) mesmo com ~200 chamadas `pthread_*`/`clock_gettime`
@@ -330,15 +330,15 @@ Só o `launcher.bat` roda no Windows (abre a UI; o botão Jogar procura `build/c
   runtime (como o rmutex acima). A afirmação "nenhum link PE real foi feito" (8.2/8.4) está superada.
 - [ ] **8.5 — Runtime POSIX sem guard** (mapa arquivo-a-arquivo em
   [`docs/windows-port-8.5.md`](docs/windows-port-8.5.md)): isolar as ~40 unidades compiladas incondicionalmente pelo
-  `step_runtime()` de `build_game.py` (`cvk/*` com pthread/`clock_gettime`/`sysconf`, `plat_posix_mem.c` com
-  userfaultfd + `/proc/self/pagemap`, `hostrt_crash.c` com sinais + `/proc/self/task`,
+  `step_runtime()` de `build_game.py` (`cvk/*` com pthread/`clock_gettime`/`sysconf`, `plat_posix_mem_linux.c` com
+  userfaultfd + `/proc/self/pagemap`, `hostrt_crash_posix.c` com sinais + `/proc/self/task` (já guardado por `_WIN32`),
   `cvk_drawtrace.c` com `perf_event_open`, `boot.c:211` com `prctl`, `movie/*`, `hid/*`,
-  `hooks_timing.c:35`). Completar o branch `_WIN32` de `plat/plat.h:15-30` (faltam ~200 declarações
+  `hooks_timing.c:35`). Completar o branch `_WIN32` de `plat/plat_win32.h` (faltam ~200 declarações
   que só existem no lado POSIX) e ligar o que já é nativo: `MEM_WRITE_WATCH`/`GetWriteWatch`
   (`nn/r2_imports.c:75`, `cvk/cvk_watch.c`), vblank `D3DKMT` (`display/display_vblank.c`),
-  `waveOut` + `libopus-0.dll` (`audio/nnaudio.c:277-309,603-626`), janela/raw input/DPI
-  (`display/display_window.c`, `display/display_wincompat.c`) e unwind Win32
-  (`core/hostrt_crash.c:97-131`).
+  `waveOut` + `libopus-0.dll` (`audio/nnaudio_out.c`, `audio/nncodec_opus.c`), janela/raw input/DPI
+  (`display/display_win32.c`) e unwind Win32
+  (`core/hostrt_crash_win.c`).
 - [x] **Saída PE em `build-win/` + DLLs ao lado do `.exe` (2026-12-01)**: o repo é compartilhado entre
   Linux e Windows e os dois alvos gravavam `build/wt_glslang.dll` (o build Linux trocou o DLL PE por um
   alias **ELF**, confirmado com `file`). O alvo `--windows` passou a gravar tudo em `build-win/` —
@@ -459,11 +459,30 @@ Só o `launcher.bat` roda no Windows (abre a UI; o botão Jogar procura `build/c
   verbatim em `cxxrt_mem.c`, `cxxrt_rtti.c`, `cxxrt_ehobj.c`, `cxxrt_ehstate.c`, `cxxrt_ehimage.c`,
   `cxxrt_ehflow.c` e `cxxrt_abi.c`, contrato `cxxrt_internal.h` (110 linhas). O `cxxrt_selftest.h` continua incluído
   no orquestrador. Detalhes em `docs/cxxrt-modules.md`.
-- [ ] **10 arquivos acima do teto de 450 linhas** (contagem de 2026-11-29, agora acusada pelo `audit.sh`):
-  `nvn/mx_ops.h` (854), `nn/nnfontll.c` (832), `nn/os_threads.c` (785),
-  `audio/nnaudio.c` (775), `ui/gfx_options.c` (623), `nn/nntime.c` (586), `cxx/clib.c` (497), `cvk/cvk_fg.c` (488),
-  `plat/plat.h` (461), `cvk/cvk_buf.c` (454).
-- [ ] **Headers com implementação inline**: `cvk/cvk_internal.h` (136 > 120), além de `plat/plat.h`, `nvn/mx_ops.h`
+- [x] **`plat/plat.h` fatiado** (465 → 39, 2026-12-01): virou seletor de plataforma. Windows em `plat_win32.h`;
+  POSIX, verbatim e por assunto, em `plat_posix_{types,memory,atomic,threads,time,files,process,crt}.h` (todos
+  ≤ 120 linhas). Saída do pré-processador idêntica antes/depois (Linux x86-64, macOS, ARM64); includers intocados.
+- [x] **`nn/os_threads.c` fatiado** (785 → 53, 2026-12-01): orquestrador de `register_thread_imports()`; o código foi
+  movido para `os_threads_sync.c` (tabela de objetos + mutex/evento/condvar/semáforo/MultiWait, 310),
+  `os_threads_thread.c` (threads, core masks, TLS, fibers, 273) e `os_threads_sched.c` (sleep, prioridades, modelo de
+  núcleos, 166), contrato `os_threads_internal.h`. Mesmas 74 entradas de import; harness com os handlers reais dá saída
+  idêntica ao código antigo.
+- [x] **`nn/nnfontll.c` fatiado** (832 → 249, 2026-12-01): orquestrador das chamadas do guest; arquivo de fonte em
+  `fontll_sfnt.c` (199), rasterização em `fontll_raster.c` (174), contornos GDI em `fontll_outline_gdi.c` (107),
+  contrato `fontll_internal.h`. O modo `FONTLL_TEST` saiu de `src/runtime/` (regra 5.5) para `tests/fontll/fonttest.c`;
+  compilado com mingw e rodado no wine, dá saída idêntica ao original (Liberation Sans e Noto CJK `.ttc`).
+- [ ] **`nn::fontll` sem glifos no Linux** (baixa prioridade: Cereza não importa `ScalableFontEngine`, só o `sdk.elf`
+  tem esses nomes; vale para outro jogo do mesmo runtime): `fontll_outline_gdi.c` usa GDI, e no Linux as chamadas são
+  os stubs que falham de `posix/win32_absent.h` (métricas e avanços certos, mapas de glifo vazios). Saída: um
+  `fontll_outline_stb.c` com o `stb_truetype.h` que já está em `third_party/`, no lugar do GDI fora do PE.
+- [x] **`audio/nnaudio.c` fatiado** (775 → 46, 2026-12-01): orquestrador de `register_audio_imports()`; AudioOut em
+  `nnaudio_out.c` (380), amostras/tom/WAV em `nnaudio_pcm.c` (90), dispositivo em `nnaudio_device.c` (103), Opus em
+  `nncodec_opus.c` (179), contrato `nnaudio_internal.h`. Mesmos 16 imports; harness com os handlers reais (2 e 6
+  canais, volume, tom, WAV, 30 pacotes Opus reais) dá saída e WAV idênticos ao código antigo.
+- [ ] **6 arquivos acima do teto de 450 linhas** (contagem de 2026-11-29, agora acusada pelo `audit.sh`):
+  `nvn/mx_ops.h` (854), `ui/gfx_options.c` (623), `nn/nntime.c` (586), `cxx/clib.c` (497), `cvk/cvk_fg.c` (488),
+  `cvk/cvk_buf.c` (454).
+- [ ] **Headers com implementação inline**: `cvk/cvk_internal.h` (136 > 120), além de `plat/plat_posix_{memory,time,crt}.h` (inline curto de hot path), `nvn/mx_ops.h`
   e `core/rt_ext.h` (356) — mover o corpo para `.c`, deixando no header só declarações.
 - [ ] **20 arquivos entre 351 e 450 linhas** (acima da meta ideal de 350, dentro do teto): listados na etapa 4/8.
 - [ ] `src/runtime/` segue fora da checagem de compactação (Regra 1): 240 ocorrências do padrão, quase todas em

@@ -11,9 +11,9 @@ Levantamento de 2026-11-30 sobre 246 arquivos `.c`/`.h` (`src/runtime/`, `src/ho
 O runtime **não é POSIX por acidente**: ele é escrito contra **nomes Win32**.
 
 - No Linux, `#include <windows.h>` resolve para o stub `src/runtime/posix/windows.h`,
-  que inclui `plat/plat.h`. O branch POSIX de `plat.h` (L31–459) **declara** ~60 funções
+  que inclui `plat/plat.h`. O branch POSIX de `plat.h` (`plat_posix_*.h`) **declara** ~60 funções
   Win32 e os `plat_posix*.c` as **implementam** sobre POSIX.
-- No PE, `plat.h` (L15–30) inclui o `<windows.h>` **real** do mingw-w64 (8.3) e define
+- No PE, `plat.h` → `plat_win32.h` inclui o `<windows.h>` **real** do mingw-w64 (8.3) e define
   5 helpers `plat_*` inline via `VirtualAlloc`/`VirtualProtect`. Os `plat_posix*.c`
   **já estão** inteiramente `#ifndef _WIN32`.
 
@@ -31,7 +31,9 @@ já avisa isso ("~40 unidades"). A conta bate: **37 WIN32 + 1 EXCLUIR = 38**.
 |---|---|
 | Dois branches no header + implementação em `*_win.c` | `src/platform/os_file.h`, `os_sync.h` |
 | `#ifdef __linux__` isolando uma chamada Linux | `core/boot.c:9` (include) e `:211` (`prctl`) |
-| Branch Win32 completo ao lado do POSIX | `core/hostrt_crash.c:10/97/127`, `core/hostrt_image.c:13/26` |
+| Um arquivo por plataforma, cada um inteiro sob guard | `core/hostrt_crash_posix.c` / `core/hostrt_crash_win.c` |
+| Inclusão escolhida por `#ifdef` no orquestrador (unity build) | `display.c` → `display/display_win32.c` ou `display/display_sdl_{input,window}.c` |
+| Branch Win32 completo ao lado do POSIX | `core/hostrt_image.c:13/26` |
 
 ---
 
@@ -39,11 +41,11 @@ já avisa isso ("~40 unidades"). A conta bate: **37 WIN32 + 1 EXCLUIR = 38**.
 
 | Grupo | Qtd. | Arquivos |
 |---|---|---|
-| **GUARD já aplicado** (5 `.c`, viram unidade vazia no PE) | 5 | `plat/plat_posix.c`, `plat/plat_posix_fs.c`, `plat/plat_posix_mem.c`, `plat/plat_posix_sync.c`, `audio/plat_audio_sdl.c` |
-| **JA_WIN32** (branch Win32 completo) | 24 | `plat/plat.h`, `core/runtime_abi.h`, `core/game_shim.c`, `core/hostrt_crash.c`, `core/hostrt_image.c`, `audio/nnaudio.c`, `display.c`, `display/display_wincompat.c`, `display/display_window.c`, `display/display_internal.h`, `fs/pkz_dump.c`, `nn/nnpl.c`, `tex/tex_pack.c`, `nvn/vk_glslang_shim.c`, `hid/nnhid_internal.h`, `ui/pcmenu.c`, os 6 `src/platform/*`, `tests/runtime_selftests.c`, `tests/test_pad.c` |
+| **GUARD já aplicado** (5 `.c`, viram unidade vazia no PE) | 5 | `plat/plat_posix.c`, `plat/plat_posix_fs.c`, `plat/plat_posix_mem.c` (+ `_linux.c`, `_apple.c`), `plat/plat_posix_sync.c`, `audio/plat_audio_sdl.c` |
+| **JA_WIN32** (branch Win32 completo) | 24 | `plat/plat.h`, `core/runtime_abi.h`, `core/game_shim.c`, `core/hostrt_crash_win.c`, `core/hostrt_image.c`, `audio/nnaudio_out.c`, `display.c`, `display/display_win32.c`, `display/display_window.c`, `display/display_internal.h`, `fs/pkz_dump.c`, `nn/nnpl.c`, `tex/tex_pack.c`, `nvn/vk_glslang_shim.c`, `hid/nnhid_internal.h`, `ui/pcmenu.c`, os 6 `src/platform/*`, `tests/runtime_selftests.c`, `tests/test_pad.c` |
 | **PORTÁVEL puro** | ~164 | C padrão, SDL3, Vulkan, `__atomic_*`, `__int128`, vector builtins, tabelas de imports HLE |
 
-**Falsos positivos confirmados** (não são dependência POSIX): `nn/os_threads.c:749/764`,
+**Falsos positivos confirmados** (não são dependência POSIX): `nn/os_threads_sync.c` (imports `pthread_*` na tabela),
 `nn/nnsdk.c:243-244`, `cxx/libcxx.c:262`, `nn/nnsdk2.c:131-134`,
 `nn/cereza_imports.c:21` = **strings de nomes de imports / comentários**;
 `cvk.h:13`, `cvk_res.h:62`, `cvk_watch.c:5` = comentários sobre userfaultfd;
@@ -109,14 +111,14 @@ Do `<windows.h>` real: `CreateThread`, `InitOnceExecuteOnce`, `FlsAlloc`,
 | `movie/nnmovie_decoder.c` | `<unistd.h>`:9, `clock_gettime`:20, `getpid`:22 | QPC + `GetCurrentProcessId` |
 | `movie/nnmovie_extractor.c` | `clock_gettime`:90 | QPC |
 | `nn/nnsdk.c` | `posix_memalign`:188 | `_aligned_malloc` (L243-244 são **strings** de imports) |
-| `nn/nnsdk2.c` | `<sys/mman.h>`:12, `mmap`:91-92, `munmap`:101, `mprotect`:112 | `plat_alloc`/`plat_reserve`/`plat_protect` (`plat.h:19-29`). L131-134 são strings |
+| `nn/nnsdk2.c` | `<sys/mman.h>`:12, `mmap`:91-92, `munmap`:101, `mprotect`:112 | `plat_alloc`/`plat_reserve`/`plat_protect` (`plat_win32.h` / `plat_posix_memory.h`). L131-134 são strings |
 | `hooks/hooks_timing.c` | `clock_gettime(CLOCK_MONOTONIC)`:37 | **Compilado em `step_game_lib()`**; `hooks_common.h` não traz `plat.h` → usar QPC/`GetTickCount64` próprio |
 
 ### 3.4 EXCLUIR do alvo PE (1)
 
 | Arquivo | Motivo |
 |---|---|
-| `cvk/cvk_drawtrace.c` | Diagnóstico Linux puro de RE: `<linux/perf_event.h>`:24, `perf_event_open`, `sigaction`:160, `/proc/self/task`:165-166, `dladdr`:184, `pthread_mutex_t`:195. **Nenhum guard**. Retirar da lista de fontes quando `TARGET.windows` (ou guardar inteiro + stub vazio). Alternativa: `plat_posix_mem.c` (userfaultfd) também pode sair em vez de só guard. |
+| `cvk/cvk_drawtrace.c` | Diagnóstico Linux puro de RE: `<linux/perf_event.h>`:24, `perf_event_open`, `sigaction`:160, `/proc/self/task`:165-166, `dladdr`:184, `pthread_mutex_t`:195. **Nenhum guard**. Retirar da lista de fontes quando `TARGET.windows` (ou guardar inteiro + stub vazio). Alternativa: `plat_posix_mem_linux.c` (userfaultfd) também pode sair em vez de só guard. |
 
 ---
 

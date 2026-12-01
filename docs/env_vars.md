@@ -42,7 +42,7 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | `WT_TZDIR` | Pasta do banco de fusos horários (padrão `../sysdata/zoneinfo`). | `nntime.c` |
 | `WT_LANGUAGE` | Idioma do jogo (ex.: `en-US`, `pt-BR`); sem ela, o idioma do sistema. | `nnmisc.c` |
 | `WT_NICKNAME` | Apelido da conta que o jogo vê. | `nnfs_account.c` |
-| `WT_OPUS_DLL` | Biblioteca do decodificador Opus (as rotas usam `libopus.so.0`). | `nnaudio.c` |
+| `WT_OPUS_DLL` | Biblioteca do decodificador Opus (as rotas usam `libopus.so.0`). | `nncodec_opus.c` |
 | `WT_SDK_ELF` | ELF do SDK a carregar (padrão: o mesmo argumento do `main.elf`). | `sdklift_rt.c` |
 | `WT_TRACE` | Arquivo do trace de boot (padrão `boot_trace.txt`). | `boot.c` |
 | `CEREZA_LOG_LEVEL` | Nível mínimo do log: `DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL`. | `cereza_log.c` |
@@ -50,10 +50,10 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | `CEREZA_INFOS_FILE` | Telemetria `key=value` da página **Infos** do launcher (padrão: desligada; o launcher define `logs/infos.txt`). Sem ela o tick não faz I/O. | `infos_export.cpp` |
 | `WT_INFOS_EVERY_MS` | Intervalo de escrita da telemetria em **milissegundos** (padrão `10000`). Cadência por tempo, não por quadros: a 144 fps o antigo `600` quadros disparava a cada 4,2 s. A escrita é assíncrona (thread de telemetria, `tmp` + `rename`) e não bloqueia a thread do jogo. `WT_INFOS_EVERY` é aceito como alias. | `infos_export.cpp` |
 | `CEREZA_STATE_ADDRS` | Endereços de estado descobertos empiricamente, **sem recompilar**: `slot=0x...;slot=0x...` (nomes de `runtime_address_name()`, ex.: `cereza_health=0x71050c1eb4`). Lido uma vez no boot; nomes desconhecidos geram aviso. Os endereços são metadados locais do usuário — nenhum fica versionado. | `runtime.cpp` |
-| `WT_TITLE` | Título da janela (padrão `CerezaOrigins`). | `display_window.c` |
-| `WT_SHOW` | `0` esconde a janela (testes sem tela); `1` mostra. | `display_window.c` |
+| `WT_TITLE` | Título da janela (padrão `CerezaOrigins`). | `display_win32.c`, `display_sdl_window.c` |
+| `WT_SHOW` | `0` esconde a janela (testes sem tela); `1` mostra. | `display_win32.c`, `display_sdl_window.c` |
 | `WT_WINDOW` | Tamanho da janela `<l>x<a>`; vence `width`/`height` do ini. | `gfx_options.c` |
-| `WT_DPI`, `WT_DPI_AWARE` | Teste de escala de monitor (Windows): DPI simulado; `0` volta ao comportamento antigo. | `display_window.c` |
+| `WT_DPI`, `WT_DPI_AWARE` | Teste de escala de monitor (Windows): DPI simulado; `0` volta ao comportamento antigo. | `display_win32.c` |
 | `WT_PROGRAM`, `WT_PROGRAM_SWITCH` | Troca de programa do jogo: índice do programa e arquivo de troca. | `cereza_imports.c` |
 
 ## 2. Gráficos (equivalentes ao `graphics.ini`)
@@ -121,7 +121,7 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | `WT_SCRIPT` | Script de entrada. | `nnhid_script.c` |
 | `WT_PRESS` | `<tecla>,<primeiro s>,<período s>`: aperta a tecla periodicamente. | `nnhid_script.c` |
 | `WT_AUTOKEY` | `<letra>,<primeiro s>,<a cada n s>`: aperta uma tecla da janela de tempos em tempos. | `display_vsync.c` |
-| `WT_KBM_SCRIPT` | `"<s>[+<duração>]:<entrada> ..."`: eventos SDL sintéticos de teclado e mouse. | `display_window.c` |
+| `WT_KBM_SCRIPT` | `"<s>[+<duração>]:<entrada> ..."`: eventos SDL sintéticos de teclado e mouse. | `display_sdl_input.c` |
 | `WT_FIXED_SEED` | Semente fixa para `nn::os::GenerateRandomBytes` e UUIDs. Não cobre o gerador próprio do jogo (esse as rotas fixam sozinhas). | `os_threads.c` |
 | `WT_KEYBOARD_PLAYER` | Jogador do teclado (`1` a `8`; `0` = nenhum). | `nnhid.c`, `nnpad_sdl.c` |
 | `WT_PAD_BACKEND` | `xinput` usa o backend XInput em vez do SDL3. | `nnhid.c` |
@@ -155,30 +155,30 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | `WT_SPEED` | Modo lockstep: um refresh por quadro, em n x 60 Hz ou sem limite. | `display_pacing.c` |
 | `WT_LATENCY`, `WT_LATENCY_MARGIN` | `latency` do ini (`0`/`1`/`2` ou o nome) e a margem em ms. | `display_telemetry.c` |
 | `WT_TIMER_PERIOD` | Período do timer do sistema em ms (padrão 1). | `display.c` |
-| `WT_SHORT_SLEEP_US` | Limite para sleeps curtos com espera ativa; `0` usa o timer sempre. | `os_threads.c` |
-| `WT_PCORES` | `0` não prende as threads do jogo nos núcleos de desempenho. | `os_threads.c`, `display_pacing.c` |
-| `WT_OS_CONSOLE_CORES` | `1` imita o agendamento de núcleos do console (opcional). | `os_threads.c` |
+| `WT_SHORT_SLEEP_US` | Limite para sleeps curtos com espera ativa; `0` usa o timer sempre. | `os_threads_sched.c` |
+| `WT_PCORES` | `0` não prende as threads do jogo nos núcleos de desempenho. | `os_threads_thread.c`, `display_pacing.c` |
+| `WT_OS_CONSOLE_CORES` | `1` imita o agendamento de núcleos do console (opcional). | `os_threads_sched.c` |
 | `WT_PACESTAT`, `WT_CLOCKSTAT` | Estatísticas de apresentação e do relógio a cada 600 quadros. | `display_pacing.c`, `display_telemetry.c` |
 | `WT_LATELOG` | Uma linha por quadro que não ficou exatamente 2 refreshes na tela. | `display_pacing.c` |
 | `WT_FRAMELOG` | `frame-mark: <n>` a cada k quadros, para alinhar eventos do log com quadros. | `display_telemetry.c` |
 | `WT_HITCH` | Registra todo quadro acima de N ms, com o que cada thread fazia. | `hitch.c` |
-| `WT_L1`, `WT_L1_EARLY`, `WT_L1_TRACE` | Medições de latência (só teste). | `display_telemetry.c`, `os_threads.c` |
+| `WT_L1`, `WT_L1_EARLY`, `WT_L1_TRACE` | Medições de latência (só teste). | `display_telemetry.c`, `os_threads_internal.h` (`L1O`) |
 | `WT_VBLANK_DRIFT`, `WT_VBLANK_GAP` | Simulam deriva ou falha de vblank (só teste). | `display_vblank.c` |
 | `WT_TICK_CALLERS` | Lista quem do jogo lê o relógio do sistema (`GetSystemTick`, `GetCurrentTime`). | `nnsdk.c`, `nntime.c` |
-| `WT_TIMING_PROBE`, `WT_SLEEP_LOG`, `WT_MUTEXSTAT` | Registros de sleeps, yields, eventos e mutexes (medição). | `os_threads.c` |
+| `WT_TIMING_PROBE`, `WT_SLEEP_LOG`, `WT_MUTEXSTAT` | Registros de sleeps, yields, eventos e mutexes (medição). | `os_threads_sched.c`, `os_threads_sync.c` |
 
 ## 7. Áudio e vídeos
 
 | Variável | O que faz | Arquivo |
 |---|---|---|
-| `WT_VOLUME` | Volume de 0 a 100. | `nnaudio.c` |
-| `WT_AUDIO_MUTE` | `1` sem dispositivo de áudio (relógio próprio). | `nnaudio.c` |
-| `WT_AUDIO_CHANNELS` | `6` concede 5.1 quando o jogo pede (padrão estéreo). | `nnaudio.c` |
-| `WT_AUDIO_LEAD` | Máximo de buffers de folga do host (padrão 16, `0` = nunca). | `nnaudio.c` |
-| `WT_AUDIO_LOG` | `1` estatísticas a cada segundo em vez de a cada 10 s. | `nnaudio.c` |
-| `WT_AUDIO_TONE` | `1` toca um tom de 440 Hz no primeiro segundo (testa a saída). | `nnaudio.c` |
-| `WT_AUDIO_HASH`, `WT_AUDIO_STEP_MS` | Hash por buffer e dispositivo que reporta buffers com atraso (só teste). | `nnaudio.c`, `plat_audio_sdl.c` |
-| `WT_WAV` | Grava os primeiros 30 s do áudio num WAV. | `nnaudio.c` |
+| `WT_VOLUME` | Volume de 0 a 100. | `nnaudio_out.c` |
+| `WT_AUDIO_MUTE` | `1` sem dispositivo de áudio (relógio próprio). | `nnaudio_out.c` |
+| `WT_AUDIO_CHANNELS` | `6` concede 5.1 quando o jogo pede (padrão estéreo). | `nnaudio_out.c` |
+| `WT_AUDIO_LEAD` | Máximo de buffers de folga do host (padrão 16, `0` = nunca). | `nnaudio_out.c` |
+| `WT_AUDIO_LOG` | `1` estatísticas a cada segundo em vez de a cada 10 s. | `nnaudio_out.c` |
+| `WT_AUDIO_TONE` | `1` toca um tom de 440 Hz no primeiro segundo (testa a saída). | `nnaudio_out.c`, `nnaudio_pcm.c` |
+| `WT_AUDIO_HASH`, `WT_AUDIO_STEP_MS` | Hash por buffer e dispositivo que reporta buffers com atraso (só teste). | `nnaudio_out.c`, `plat_audio_sdl.c` |
+| `WT_WAV` | Grava os primeiros 30 s do áudio num WAV. | `nnaudio_pcm.c` |
 | `WT_MOVIE` | `0` desliga o decodificador de vídeos. | `nnmovie_mf.c` |
 | `WT_SKIP_MOVIES` | `1` pula os vídeos. | `nnmovie_ffmpeg.c` |
 | `WT_MOVIE_LOG`, `WT_MOVIE_SAVE`, `WT_MOVIE_FAIL_AT`, `WT_MOVIE_NO_AUDIO_FORMAT_EVENT` | Log, extração, falha simulada e vídeo sem evento de formato de áudio (só teste). | `nnmovie_*.c` |
@@ -196,7 +196,7 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | `CVK_UI_TRACE_EVERY` | Também um trace a cada S segundos, sem precisar do `go`. | `cvk_uitrace.c` |
 | `CVK_DRAW_TRACE` | Agrupa desenhos pela cadeia de chamadas do jogo (`1`); `2` e `3` seguem o job de desenho de modelos. | `cvk_drawtrace.c` |
 | `WT_DRAWTAG_DUMP`, `WT_SHOT_DIR`, `WT_SHOT_FIGHT` | Bytes brutos de desenhos escolhidos e capturas de quadros marcados (herdado). | `nvn_dt.h` |
-| `WT_FONTLOG`, `WT_FONTDUMP` | Log das chamadas de fonte e dump de cada glifo. | `nnfontll.c` |
+| `WT_FONTLOG`, `WT_FONTDUMP` | Log das chamadas de fonte e dump de cada glifo. | `nnfontll.c`, `fontll_sfnt.c` |
 
 ## 9. Runtime de baixo nível (depuração do port)
 
@@ -222,7 +222,7 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | `WT_GUEST_SPACE_TRY` | Tentativa de reservar o espaço de endereços guest (uso interno no reinício). | `plat_posix.c` |
 | `WT_CODE_PREFETCH` | `0` desliga a pré-leitura do código ao iniciar. | `hostrt_image.c` |
 | `WT_LIFT_INSTALL`, `WT_LIFT_SKIP` | `0` não instala as funções do SDK recompiladas; ou pula as listadas. | `nnsdk2.c` |
-| `WT_OBJ_LOCKFREE` | `0` volta a travar a busca de objetos do `nn::os`. | `os_threads.c` |
+| `WT_OBJ_LOCKFREE` | `0` volta a travar a busca de objetos do `nn::os`. | `os_threads_sync.c` |
 | `WT_EH_STATE`, `WT_UNWIND_LOG` | Tabela antiga de exceções e log de cada quadro de cada `throw`. | `cxxrt_ehstate.c`, `nnunwind.c` |
 | `WT_NO_READABLE_CACHE`, `WT_READABLE_FORGET_ALL` | Comportamentos antigos do cache de memória legível. | `cxxrt_mem.c` |
 | `WT_CXXRT_SELFTEST`, `WT_SDK_SELFTEST`, `WT_NVN_GLTEST` | Autotestes do runtime C++, do SDK e do OpenGL. | `nncxxrt.c` (orquestrador + selftest), `nnsdk2.c`, `nvn_c4.c` |

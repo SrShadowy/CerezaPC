@@ -18,8 +18,14 @@ Kept although test/diagnostic only: `hitch.c` (frame-timing log, woven into rend
 (`#include`d by `boot.c`; wall-time window only, since upstream's fight trigger read Smash's `FighterManager`).
 
 ## Changed
+- `audio/nnaudio.c` (2026-12-01, refactor): split into `nnaudio_out.c`, `nnaudio_pcm.c`, `nnaudio_device.c` and
+  `nncodec_opus.c` behind `nnaudio_internal.h`; `nnaudio.c` only registers the imports. Notes below that name
+  `nnaudio.c` refer to the code now in those files.
+- `nn/os_threads.c` (2026-12-01, refactor): split verbatim into `os_threads_sync.c`, `os_threads_thread.c` and
+  `os_threads_sched.c` behind `os_threads_internal.h`; `os_threads.c` only registers the imports. Notes below that name
+  `os_threads.c` refer to the code now in those files.
 - `hostrt.c` (2026-11-29, refactor): the 911-line upstream host runtime was split into `hostrt_report.c`,
-  `hostrt_dispatch.c`, `hostrt_import.c`, `hostrt_image.c`, `hostrt_crash.c` and `hostrt_audit.c`, with one
+  `hostrt_dispatch.c`, `hostrt_import.c`, `hostrt_image.c`, `hostrt_crash.c` (since 2026-12-01 `hostrt_crash_posix.c` + `hostrt_crash_win.c`) and `hostrt_audit.c`, with one
   shared contract `hostrt_internal.h`; `hostrt.c` is now just the `runtime_init()` orchestrator. The code was
   moved verbatim (no behaviour change) — see `docs/hostrt-modules.md`. The historical notes below still name
   `hostrt.c` as the upstream file they describe.

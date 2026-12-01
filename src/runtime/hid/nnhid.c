@@ -15,7 +15,7 @@ int64_t nnhid_sampling_inc(void) { return __sync_add_and_fetch(&g_sampling, 1); 
 int64_t nnhid_sampling_get(void) { return g_sampling; }
 
 static int g_source[8] = {0, 1, 2, 3, -1, -1, -1, -1};
-static int g_keyboard_player = -1, g_hid_ready, g_touch_ready, g_label_layout;
+static int g_keyboard_player = -1, g_hid_ready, g_label_layout;
 static int g_sdl_pad, g_pad_test, g_used = -1, g_supported_id_count = -1;
 static uint32_t g_supported_styles = 0xffffffffu, g_supported_ids[16];
 static unsigned char g_kb_test[256];
@@ -69,7 +69,7 @@ int nnhid_devices_live(void) {
 
 static int scripted_run(void) {
     static int m = -1;
-    if (m < 0) m = (getenv("WT_SEQ") || getenv("WT_PLAY") || getenv("WT_PRESS") || getenv("WT_SCRIPT")) != NULL;
+    if (m < 0) m = getenv("WT_SEQ") || getenv("WT_PLAY") || getenv("WT_PRESS") || getenv("WT_SCRIPT");
     return m;
 }
 
@@ -118,10 +118,9 @@ static void fill_pad(uint64_t out, uint32_t id, int style_is_fullkey) {
     memset((void *)(uintptr_t)out, 0, 0x28);
     wr64(out, (uint64_t)nnhid_sampling_inc());
     if (id > 7 || !style_is_fullkey) return;
-    static long long l1_ticks;
     if (id == 0) {
         nnhid_fight_shot_poll(1);
-        if (nnhid_mark_seen("fight")) l1_ticks++;
+        nnhid_mark_seen("fight");
         nnhid_seq_tick();
     }
     if (!nnhid_player_connected(id)) return;
@@ -244,13 +243,7 @@ void hid_GetPlayerLedPattern(Ctx *c) {
     RET(id < 8 && nnhid_player_connected(id) ? led[id] : 0);
 }
 static void hid_joycon_only(Ctx *c) { hid_setup(); (void)c; }
-static void hid_DisconnectNpad(Ctx *c) {
-    uint32_t id = rd32(A0);
-    if (id > 7) return;
-    if (nnhid_sdl_on()) { nnpad_disconnect((int)id); return; }
-    nnhid_x_disconnect(g_source[id]);
-}
-static void hid_InitializeTouchScreen(Ctx *c) { (void)c; g_touch_ready = 1; }
+static void hid_InitializeTouchScreen(Ctx *c) { (void)c; }      /* nothing to set up: touch input is not emulated */
 static void hid_GetTouchScreenState(Ctx *c) {
     memset((void *)(uintptr_t)A0, 0, 0x290);
     wr64(A0, (uint64_t)nnhid_sampling_inc());

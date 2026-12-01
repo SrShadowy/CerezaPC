@@ -128,8 +128,13 @@ static void adjust_rect(RECT *r, DWORD style, UINT dpi);
 #endif
 
 /* Submodules */
-#include "display/display_wincompat.c"
-#include "display/display_window.c"
+#include "display/display_window.c"         /* common: mouse camera API, window title */
+#ifdef _WIN32
+#include "display/display_win32.c"          /* Win32 window, DPI, wndproc, ClipCursor capture */
+#else
+#include "display/display_sdl_input.c"      /* SDL3: Win32 window calls, key state, relative mouse, WT_KBM_SCRIPT */
+#include "display/display_sdl_window.c"     /* SDL3: the window and its event loop */
+#endif
 #include "display/display_vblank.c"
 #include "display/display_vsync.c"
 #include "display/display_telemetry.c"

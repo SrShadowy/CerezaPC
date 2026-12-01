@@ -21,14 +21,10 @@ WARNINGS=0
 # nncxxrt.c refatorados por outra sessão) quanto um eventual revert sem quebrar o verde.
 KNOWN_DEBT=(
     "src/runtime/nvn/mx_ops.h"
-    "src/runtime/nn/nnfontll.c"
-    "src/runtime/nn/os_threads.c"
-    "src/runtime/audio/nnaudio.c"
     "src/runtime/ui/gfx_options.c"
     "src/runtime/nn/nntime.c"
     "src/runtime/cxx/clib.c"
     "src/runtime/cvk/cvk_fg.c"
-    "src/runtime/plat/plat.h"
     "src/runtime/cvk/cvk_buf.c"
     "src/runtime/cvk/cvk_internal.h"
 )

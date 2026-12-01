@@ -70,7 +70,7 @@ static LONG CALLBACK on_exception(EXCEPTION_POINTERS *e) {
         if (g_rw == 1) memcpy(&val, (void *)(uintptr_t)addr, (size_t)g_len);      /* a read watch would fire again on this read */
         printf("watch: [%llx] = %llx  accessed at host %llx = in f_%llx; thread %lu, last guest function f_%llx, lr %llx\n",
                (unsigned long long)addr, (unsigned long long)val, (unsigned long long)rip, (unsigned long long)guest_function_of(rip),
-               GetCurrentThreadId(), c ? (unsigned long long)c->fn : 0ull, c ? (unsigned long long)c->x[30] : 0ull);
+               (unsigned long)GetCurrentThreadId(), c ? (unsigned long long)c->fn : 0ull, c ? (unsigned long long)c->x[30] : 0ull);
         if (c && g_reports <= 30) {                      /* [Recomps#1] the guest's frame-pointer chain: [x29] = caller's x29, [x29 + 8] = return address */
             uint64_t fp = c->x[29];
             printf("watch:   guest frames:");

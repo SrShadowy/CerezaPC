@@ -1,79 +1,9 @@
 /*
- * CerezaPC Host Display — Windows Compatibility & Win32 Shims
- * Linux First: Pure POSIX / C11, zero <windows.h> leakage.
- * Budget: <= 350 lines.
+ * CerezaPC Host Display — SDL3 input side (Linux, macOS): the Win32 window calls the runtime makes, answered from the
+ * SDL window, the key / mouse-button state, the mouse capture over SDL's relative mode and the WT_KBM_SCRIPT test aid.
+ * Included by display.c only when not _WIN32 (Windows: display_win32.c).
  */
 
-#ifdef _WIN32
-static int g_dpi_aware;
-static void dpi_aware_init(void) {
-    const char *e = getenv("WT_DPI_AWARE"), *how = "no";
-    if (e && !atoi(e)) { printf("display: DPI awareness off (WT_DPI_AWARE=0): on a scaled screen Windows enlarges the picture\n"); return; }
-    HMODULE u = GetModuleHandleA("user32.dll"), s;
-    BOOL (WINAPI *ctx)(HANDLE) = u ? (BOOL (WINAPI *)(HANDLE))(void *)GetProcAddress(u, "SetProcessDpiAwarenessContext") : NULL;
-    HRESULT (WINAPI *pa)(int) = NULL;
-    if (ctx && ctx((HANDLE)(LONG_PTR)-4)) how = "per monitor (v2)";      /* DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 */
-    else if ((s = LoadLibraryA("shcore.dll")) != NULL && (pa = (HRESULT (WINAPI *)(int))(void *)GetProcAddress(s, "SetProcessDpiAwareness")) != NULL && pa(2) == S_OK) how = "per monitor";
-    else if (SetProcessDPIAware()) how = "system";
-    g_dpi_aware = IsProcessDPIAware();               /* also when compatibility settings or a manifest had set it already */
-    printf("display: DPI aware: %s%s\n", g_dpi_aware ? how : "no", g_dpi_aware && !strcmp(how, "no") ? " (set before us: compatibility settings)" : "");
-}
-static UINT dpi_of(HMONITOR m, int test) {           /* the monitor's scaling as a DPI (96 = 100 %); test: WT_DPI wins */
-    const char *t = test ? getenv("WT_DPI") : NULL;
-    UINT x = 96, y = 96;
-    if (t && atoi(t) >= 48) return (UINT)atoi(t);
-    if (!g_dpi_aware) return 96;
-    HMODULE s = LoadLibraryA("shcore.dll");
-    HRESULT (WINAPI *gd)(HMONITOR, int, UINT *, UINT *) = s ? (HRESULT (WINAPI *)(HMONITOR, int, UINT *, UINT *))(void *)GetProcAddress(s, "GetDpiForMonitor") : NULL;
-    if (gd && gd(m, 0, &x, &y) == S_OK && x >= 48) return x;      /* MDT_EFFECTIVE_DPI */
-    HDC dc = GetDC(NULL);
-    int v = dc ? GetDeviceCaps(dc, LOGPIXELSX) : 96;
-    if (dc) ReleaseDC(NULL, dc);
-    return v >= 48 ? (UINT)v : 96;
-}
-static void adjust_rect(RECT *r, DWORD style, UINT dpi) {   /* the frame around a client rect, at the window's DPI */
-    HMODULE u = GetModuleHandleA("user32.dll");
-    BOOL (WINAPI *af)(RECT *, DWORD, BOOL, DWORD, UINT) = u && g_dpi_aware ? (BOOL (WINAPI *)(RECT *, DWORD, BOOL, DWORD, UINT))(void *)GetProcAddress(u, "AdjustWindowRectExForDpi") : NULL;
-    if (!af || !af(r, style, FALSE, 0, dpi)) AdjustWindowRect(r, style, FALSE);
-}
-static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
-    if (m == 0x02E0) {                               /* WM_DPICHANGED (finding 131): a window moved to a monitor of another scaling */
-        if (!gfx_options()->window_mode) { const RECT *s = (const RECT *)l; SetWindowPos(h, NULL, s->left, s->top, s->right - s->left, s->bottom - s->top, SWP_NOZORDER | SWP_NOACTIVATE); }
-        return 0;                                    /* borderless / fullscreen: the monitor's pixels did not change */
-    }
-    if (m == WM_INPUT) {
-        if (g_mouse_want && g_mouse_grab) {
-            RAWINPUT ri;
-            UINT n = sizeof ri;
-            if (GetRawInputData((HRAWINPUT)l, RID_INPUT, &ri, &n, sizeof(RAWINPUTHEADER)) != (UINT)-1 && ri.header.dwType == RIM_TYPEMOUSE
-                && !(ri.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
-                InterlockedAdd(&g_mdx, ri.data.mouse.lLastX); InterlockedAdd(&g_mdy, ri.data.mouse.lLastY);
-                if (!g_mouse_clipped) mouse_update(h);
-            }
-        }
-        return DefWindowProcA(h, m, w, l);
-    }
-    if ((m == WM_LBUTTONDOWN || m == WM_RBUTTONDOWN || m == WM_MBUTTONDOWN || m == WM_XBUTTONDOWN) && g_mouse_want && !g_mouse_grab
-        && GetForegroundWindow() == h) {
-        g_mouse_grab = 1;
-        InterlockedExchange(&g_mouse_hold, 1);
-        mouse_update(h);
-    }
-    if (m == WM_KEYDOWN && w == VK_ESCAPE && g_mouse_grab && !fills_monitor(h)) { g_mouse_grab = 0; mouse_update(h); }
-    if (m == WM_APP + 7 || m == WM_ACTIVATE || m == WM_SIZE || m == WM_MOVE) { mouse_update(h); if (m == WM_APP + 7) return 0; }
-    if (m == WM_SETCURSOR && g_mouse_want && g_mouse_grab && LOWORD(l) == HTCLIENT && GetForegroundWindow() == h) { SetCursor(NULL); return TRUE; }
-    if (m == WM_CLOSE) {                             /* the exit request: nn::oe decides (nnmisc.c oe_exit_request) whether the game ends now or after its exit-request handling section */
-        mouse_release();
-        printf("\nwindow closed by the user after %lld frames\n", (long long)g_frames);
-        { extern volatile LONG g_display_close; InterlockedExchange(&g_display_close, 1); }      /* a hold of ours (the first-run shader preparation) ends at once */
-        if (!oe_exit_request()) report_and_exit(0);
-        return 0;
-    }
-    if (m == WM_ERASEBKGND) return 1;
-    return DefWindowProcA(h, m, w, l);
-}
-
-#else
 /* Linux: an SDL3 window with Vulkan (X11 or Wayland), its handle where the HWND goes (nvn_gl.c, nvn_vk.c), and the window
  * calls those files make on it (posix/win32_absent.h). Borderless and fullscreen are SDL's desktop fullscreen. Keys and
  * mouse buttons are kept as the window's events leave them (GetAsyncKeyState below); WT_KBM_SCRIPT feeds synthetic
@@ -218,4 +148,3 @@ static DWORD WINAPI kbm_script_thread(LPVOID arg) {
     }
     return 0;
 }
-#endif

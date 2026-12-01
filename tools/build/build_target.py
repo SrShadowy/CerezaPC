@@ -182,7 +182,7 @@ def _windows_target(inc, runtime, build, stamp):
         "-L", str(out), "-lgame", "-lSDL3", vulkan_lib,
     ) + FFMPEG_LIBS + GLSLANG_LIBS + (
         pthread_lib,
-        # winmm: waveOut*/timeBeginPeriod (nnaudio.c, plat_audio); o backend
+        # winmm: waveOut*/timeBeginPeriod (nnaudio_out.c, plat_audio); o backend
         # Win32 de audio usa a API de ondas do sistema, nao SDL.
         "-lwinmm",
         # opengl32/wgl: o caminho GL legado de nvn_c4.c (wglGetProcAddress,

@@ -126,9 +126,7 @@ void display_present_done(int fight) {
              * can be given its cause. Frames 100 ms or more apart are NOT in the display-timing counts (the test above):
              * they are printed here as well, marked. */
             static int ll = -1;
-            static LONG64 n_long;
             if (ll < 0) ll = getenv("WT_LATELOG") && atoi(getenv("WT_LATELOG"));
-            if (fight && ms >= 100.0) n_long++;
             if (ll && fight && (refs != 2 || ms >= 100.0))
                 printf("display-late: the frame shown before presented frame %lld was on screen for %lld refreshes; %.1f ms between the two presents%s\n", (long long)g_prof15_frame, (long long)refs, ms,
                        ms >= 100.0 ? " (100 ms or more: NOT counted in the display-timing lines)" : "");
@@ -207,13 +205,12 @@ int display_wait_refresh(void) {
     ReleaseSRWLockExclusive(&g_vsync_lock);
     if (ca && n0 > 0) {
         LARGE_INTEGER t0, t1;
-        static LONG64 waited, timed_out;
+        static LONG64 timed_out;
         QueryPerformanceCounter(&t0);
         while (rd64(ca) - c0 < (uint64_t)n0) {
             QueryPerformanceCounter(&t1);
             if ((t1.QuadPart - t0.QuadPart) * 1000 > 3 * g_freq.QuadPart) { if (timed_out++ < 5) printf("display: the game had not counted the refresh 3 ms after it (count wait)%c", 10); break; }
             Sleep(0);
-            waited++;
         }
     }
     lat_release();                                         /* L1: latency = low / lowest; the release time */

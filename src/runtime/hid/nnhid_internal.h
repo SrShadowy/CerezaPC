@@ -74,7 +74,6 @@ int64_t nnhid_seq_polls(void);
 void nnhid_x_init(void);
 int  nnhid_x_present(int slot);
 int  nnhid_x_read(int slot, uint64_t *buttons, int *lx, int *ly, int *rx, int *ry, int *wired, int label_layout);
-void nnhid_x_disconnect(int slot);
 void nnhid_x_set_vib(int slot, uint16_t left, uint16_t right);
 int  nnhid_x_synth_mode(void);
 void nnhid_x_set_synth_mode(int mode);

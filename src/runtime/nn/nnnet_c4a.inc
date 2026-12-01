@@ -355,7 +355,7 @@ static void so_name(Ctx *c, int peer) {                   /* (fd, sockaddr *, so
     SoObj *o = so_get((int)A0, NULL);
     if (!o) { so_fail(c, 9); return; }
     struct sockaddr_in a;
-    int alen = sizeof a;
+    socklen_t alen = sizeof a;
     memset(&a, 0, sizeof a);
     int e = (peer ? getpeername(o->s, (struct sockaddr *)&a, &alen) : getsockname(o->s, (struct sockaddr *)&a, &alen)) != 0 ? so_wsa_errno(WSAGetLastError(), 0) : 0;
     if (!e && !peer && o->bound_any) a.sin_addr.s_addr = 0;
@@ -455,7 +455,7 @@ static void socket_GetSockOpt(Ctx *c) {                   /* (fd, level, name, v
     uint32_t cap = M32(lenp);
     if (level == 0xffff || (level == 6 && name == 1)) {
         char tmp[64];
-        int tl = sizeof tmp;
+        socklen_t tl = sizeof tmp;
         if (name == 0x800 && level == 0xffff) { memset(tmp, 0, 4); tl = 4; }          /* SO_NOSIGPIPE: there are no signals */
         else if (getsockopt(o->s, level == 0xffff ? SOL_SOCKET : IPPROTO_TCP, so_host_name(level, name), tmp, &tl) != 0) e = so_wsa_errno(WSAGetLastError(), 0);
         if (!e) {

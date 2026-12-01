@@ -65,13 +65,13 @@ DEPS = (
         dlls=("glslang.dll", "libglslang-default-resource-limits.dll")),
     Dep("libopus", f"{MSYS2_PACKAGE_PREFIX}-opus",
         dlls=("libopus-0.dll",),
-        note="carregada em runtime por LoadLibrary (nnaudio.c), nao e linkada"),
+        note="carregada em runtime por LoadLibrary (nncodec_opus.c), nao e linkada"),
 )
 
 # DLLs de apoio que a cadeia clang64 (libc++) exige ao lado do .exe.
 RUNTIME_DLLS = ("libc++.dll", "libunwind.dll", "libwinpthread-1.dll")
 
-# libopus e carregada por LoadLibrary (nnaudio.c), nao pelo loader do PE: mesmo
+# libopus e carregada por LoadLibrary (nncodec_opus.c), nao pelo loader do PE: mesmo
 # assim precisa estar ao lado do .exe para o audio nao cair em silencio.
 RUNTIME_OPTIONAL_DLLS = ("libopus-0.dll",)
 

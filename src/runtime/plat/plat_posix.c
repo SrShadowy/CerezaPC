@@ -1,5 +1,5 @@
 /* Linux and macOS builds: core handle pool, errors, modules, time, system info, RNG and CryptoAPI.
- * Synchronization/fibers live in plat_posix_sync.c, memory/write-watch in plat_posix_mem.c, and files/maps in plat_posix_fs.c. */
+ * Synchronization/fibers live in plat_posix_sync.c, memory/write-watch in plat_posix_mem.c (+ _linux.c / _apple.c), and files/maps in plat_posix_fs.c. */
 #ifndef _WIN32
 #include "plat_posix_internal.h"
 #include "plat_hash.h"                        /* SHA-1 / MD5 of our own: no libcrypto */

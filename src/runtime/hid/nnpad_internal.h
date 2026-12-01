@@ -56,7 +56,7 @@ typedef struct {
     SDL_JoystickID id;
     SDL_Gamepad *gp;
     SDL_Joystick *js;
-    int slot, wireless, dropped, nbtn, naxes, nhats, gtype, has_accel, has_gyro, virt;
+    int slot, wireless, nbtn, naxes, nhats, gtype, has_accel, has_gyro, virt;
     char guid[40], name[80];
     Uint16 rl, rh;
     ULONGLONG rsent;

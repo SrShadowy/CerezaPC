@@ -314,8 +314,7 @@ int nnpad_present(int player) {
     nnpad_poll(0);
     nnpad_lock();
     Dev *d = nnpad_dev_of(player);
-    if (d && d->dropped) { NnPadState s; nnpad_dev_state(d, &s); if (s.buttons) d->dropped = 0; }
-    int r = d && !d->dropped;
+    int r = d != NULL;
     nnpad_unlock();
     return r;
 }
@@ -326,16 +325,9 @@ int nnpad_get(int player, NnPadState *out) {
     nnpad_poll(0);
     nnpad_lock();
     Dev *d = nnpad_dev_of(player);
-    if (d && !d->dropped) { nnpad_dev_state(d, out); r = 1; }
+    if (d) { nnpad_dev_state(d, out); r = 1; }
     nnpad_unlock();
     return r;
-}
-
-void nnpad_disconnect(int player) {
-    nnpad_lock();
-    Dev *d = nnpad_dev_of(player);
-    if (d) { d->dropped = 1; if (d->gp) SDL_RumbleGamepad(d->gp, 0, 0, 0); d->rl = d->rh = 0; }
-    nnpad_unlock();
 }
 
 void nnpad_rumble(int player, float low, float high) {

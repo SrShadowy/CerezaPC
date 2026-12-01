@@ -374,7 +374,7 @@ static void sa_log(const char *op, uint64_t self, uint64_t p, uint64_t size, uin
     AcquireSRWLockExclusive(&g_sa_log_lock);
     if (!state) { const char *e = getenv("RECOMPS_SA_LOG"); g_sa_log = e && e[0] ? fopen(e, "w") : NULL; state = g_sa_log ? 1 : 2; }
     if (g_sa_log) fprintf(g_sa_log, "%s\t%llx\t%llx\t%llx\t%llx\t%llx\t%lu\n", op, (unsigned long long)self, (unsigned long long)p,
-                          (unsigned long long)size, (unsigned long long)align, (unsigned long long)caller, GetCurrentThreadId());
+                          (unsigned long long)size, (unsigned long long)align, (unsigned long long)caller, (unsigned long)GetCurrentThreadId());
     ReleaseSRWLockExclusive(&g_sa_log_lock);
 }
 
