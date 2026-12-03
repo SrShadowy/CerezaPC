@@ -1,10 +1,10 @@
 """Aba Diário: o que o próprio launcher anotou (logs/launcher.log), com filtro de nível."""
 from pathlib import Path
-import subprocess
 
 from PyQt6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QTextEdit, QVBoxLayout, QWidget
 
 from core.i18n import tr
+from core.runner import open_with_system
 from ..theme import THEME_COLORS
 
 
@@ -78,4 +78,4 @@ class LogsTab(QWidget):
 
     def _open_log_file(self):
         if self.log_file.exists():
-            subprocess.Popen(["xdg-open", str(self.log_file)])
+            open_with_system(self.log_file)

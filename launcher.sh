@@ -26,7 +26,7 @@ VENV_PYTHON="${VENV_DIR}/bin/python"
 VENV_PIP="${VENV_DIR}/bin/pip"
 
 # Verifica se o PyQt6 está disponível; caso contrário, instala via requirements.txt
-if ! "${VENV_PYTHON}" -c "import PyQt6" >/dev/null 2>&1; then
+if ! "${VENV_PYTHON}" -c "import PyQt6, lz4" >/dev/null 2>&1; then
     echo "📥 Instalando dependências do Launcher (PyQt6)..."
     "${VENV_PIP}" install -q -r launcher/requirements.txt
 fi

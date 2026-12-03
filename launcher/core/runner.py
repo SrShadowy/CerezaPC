@@ -12,6 +12,29 @@ from .logger import get_logger
 log = get_logger("Runner")
 
 
+def find_game_binary(root_dir: Path) -> Path:
+    """O executável do jogo: no pacote Windows (dist) bin/cereza-game.exe; no repositório build-win/cereza-game.exe no
+    Windows e build/cereza-game no Linux / macOS. Sem nenhum, o primeiro candidato (as mensagens dizem qual falta)."""
+    if os.name == "nt":
+        candidates = (root_dir / "bin" / "cereza-game.exe", root_dir / "build-win" / "cereza-game.exe")
+    else:
+        candidates = (root_dir / "build" / "cereza-game",)
+    for path in candidates:
+        if path.exists():
+            return path
+    return candidates[0]
+
+
+def open_with_system(path) -> None:
+    """Abre um arquivo no programa padrão do sistema (Windows: associação do arquivo; macOS: open; Linux: xdg-open)."""
+    if os.name == "nt":
+        os.startfile(str(path))
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(path)])
+    else:
+        subprocess.Popen(["xdg-open", str(path)])
+
+
 class GameRunner:
     """Controlador funcional de lançamento e preparação do jogo."""
 
@@ -19,7 +42,8 @@ class GameRunner:
         self.root_dir = root_dir
         self.exefs_dir = self.root_dir / "targets" / "exefs"
         self.main_elf = self.exefs_dir / "main.elf"
-        self.cereza_bin = self.root_dir / "build" / "cereza-game"
+        self.cereza_bin = find_game_binary(self.root_dir)
+        self.cereza_rel = self.cereza_bin.relative_to(self.root_dir).as_posix()      # for the messages
         self.romfs_dir = self.root_dir / "targets" / "romfs"
         self.game_proc: Optional[subprocess.Popen] = None
 
@@ -36,11 +60,11 @@ class GameRunner:
 
         if self.cereza_bin.exists():
             bin_ok = True
-            bin_msg = tr("Native binary: ✔ Ready to run (build/cereza-game).")
+            bin_msg = tr("Native binary: ✔ Ready to run ({path}).", path=self.cereza_rel)
             log.debug(f"Verificação de binário: {self.cereza_bin} [PRESENTE]")
         else:
             bin_ok = False
-            bin_msg = tr("Native binary: ✘ Waiting for a build (build/cereza-game).")
+            bin_msg = tr("Native binary: ✘ Waiting for a build ({path}).", path=self.cereza_rel)
             log.debug(f"Verificação de binário: {self.cereza_bin} [AUSENTE]")
 
         return dump_ok, dump_msg, bin_ok, bin_msg
@@ -95,7 +119,7 @@ class GameRunner:
         """Inicia o executável nativo cereza-game (com as opções de lançamento) gravando logs em logs/."""
         log.info("Solicitação de início de jogo recebida.")
         if not self.cereza_bin.exists():
-            msg = tr("The native binary build/cereza-game was not found.\nRun: python3 tools/build/build_game.py")
+            msg = tr("The native binary {path} was not found.\nRun: python3 tools/build/build_game.py", path=self.cereza_rel)
             log.error(msg)
             return False, msg
 
@@ -115,7 +139,8 @@ class GameRunner:
 
         env = os.environ.copy()
         env["WT_VOLUME"] = "100"
-        env["WT_OPUS_DLL"] = "libopus.so.0"
+        if os.name != "nt":
+            env["WT_OPUS_DLL"] = "libopus.so.0"      # Windows: the runtime's default, libopus-0.dll beside the .exe
         if self.romfs_dir.exists():
             env["WT_ROMFS"] = str(self.romfs_dir)
             log.info(f"Configurado WT_ROMFS={self.romfs_dir}")

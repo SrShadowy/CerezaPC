@@ -69,8 +69,9 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.tab_game_log, tr("Game Chronicle"), tr("What the game tells, in real time."))
         self.tabs.addTab(self.tab_infos, tr("Infos"),
                          tr("Life, items, chapter, map, saves and the addresses the SDK discovered."))
-        self.tabs.addTab(self.tab_tools, tr("Tools"), tr("Project tests and audit."))
-        self.tabs.addTab(self.tab_dev, tr("Development"), tr("Record and replay QA test routes."))
+        if (self.root_dir / "tools" / "qa").is_dir():      # the repository; the Windows package has no QA tools
+            self.tabs.addTab(self.tab_tools, tr("Tools"), tr("Project tests and audit."))
+            self.tabs.addTab(self.tab_dev, tr("Development"), tr("Record and replay QA test routes."))
         self.tabs.addTab(self.tab_logs, tr("Diary"), tr("What the launcher wrote down."))
 
         main_layout.addWidget(self.tabs)

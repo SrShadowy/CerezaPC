@@ -3,7 +3,6 @@ from collections import deque
 from html import escape
 from pathlib import Path
 import re
-import subprocess
 from typing import Callable, Deque
 
 from PyQt6.QtCore import QTimer
@@ -12,6 +11,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.i18n import tr
+from core.runner import open_with_system
 from core.logger import get_logger
 from ..theme import THEME_COLORS
 
@@ -178,4 +178,4 @@ class GameLogTab(QWidget):
 
     def _open_file(self):
         if self.log_path.exists():
-            subprocess.Popen(["xdg-open", str(self.log_path)])
+            open_with_system(self.log_path)

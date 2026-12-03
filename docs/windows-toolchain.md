@@ -32,6 +32,12 @@ CEREZA_MINGW_SYSROOT=~/.cache/cereza-toolchain/llvm-mingw-20261202-ucrt-ubuntu-2
 O resultado é `dist/CerezaPC-windows-<data>.zip` (+ `.sha256`). Testado em 2026-12-03: o pacote roda no wine até o
 jogo (tela de título, áudio, 30 fps), ver `SHADOW_CHANGES.md` §46.
 
+O pacote traz o jogo (`bin/`, `Jogar.bat`) e o **launcher** como código (`Launcher.bat`, `launcher/`,
+`tools/extract/nso2elf.py`; só arquivos versionados no git, a capa local `launcher/resources/` fica de fora). O
+`Launcher.bat` precisa de Python 3.10+ no PATH e instala PyQt6 + lz4 numa `.venv` na primeira vez; o launcher acha o
+jogo em `bin\cereza-game.exe` (no repositório, `build-win\cereza-game.exe`) e esconde as abas de QA, que dependem dos
+scripts do repositório.
+
 Para rodar no wine a partir da pasta extraída (os arquivos do jogo são os SEUS, em `targets/`):
 
 ```bash

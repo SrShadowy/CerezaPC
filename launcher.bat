@@ -29,7 +29,7 @@ if not exist "%VENV_DIR%" (
 )
 
 rem Verifica se o PyQt6 esta instalado; se nao estiver, instala
-"%VENV_PYTHON%" -c "import PyQt6" >nul 2>nul
+"%VENV_PYTHON%" -c "import PyQt6, lz4" >nul 2>nul
 if %errorlevel% neq 0 (
     echo [INFO] Instalando dependencias do Launcher (PyQt6)...
     "%VENV_PIP%" install -q -r launcher\requirements.txt

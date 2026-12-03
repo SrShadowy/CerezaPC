@@ -1356,3 +1356,26 @@ nenhum aviso novo em nenhum dos dois; depois da remoção dos handlers abaixo, L
 - **Não verificado**: Windows real (driver de vídeo nativo, entrada, áudio no waveOut real), jogar além da tela de
   título. No wine com a janela escondida a swapchain saiu 1280x728 em vez de 720 (janela fora da tela; a visível não
   foi medida).
+
+---
+
+## 47. O launcher no pacote Windows
+
+- **`launcher/core/runner.py`**: `find_game_binary()` acha o jogo pelo layout e pela plataforma (dist Windows
+  `bin/cereza-game.exe`, repositório Windows `build-win/cereza-game.exe`, Linux/macOS `build/cereza-game`); antes era
+  fixo `build/cereza-game`, então nem o `launcher.bat` do repositório achava o jogo no Windows. `WT_OPUS_DLL` só fora do
+  Windows. `open_with_system()` no lugar de `xdg-open` (Windows `os.startfile`, macOS `open`). Mensagens com `{path}`
+  (`locales/en.json`, `pt_BR.json`).
+- **`launcher/ui/window.py`**: as abas Ferramentas e Desenvolvimento (scripts `.sh` de QA) só aparecem onde existe
+  `tools/qa/`.
+- **`tools/build/package_windows.py`**: o zip leva `Launcher.bat` (cria a `.venv`, instala PyQt6 + lz4 na 1ª vez, define
+  `WT_USERDATA` como o `Jogar.bat`), os arquivos **versionados** de `launcher/` e `tools/extract/nso2elf.py` (`git
+  ls-files`: a capa local `launcher/resources/`, fora do git, nunca entra); LEIA-ME com os dois caminhos. Selftest
+  estendido.
+- **`launcher.sh` / `launcher.bat`**: conferiam só o PyQt6 antes de instalar as dependências; o `lz4` (conversão de
+  NSO) faltava na `.venv` existente. Agora conferem os dois.
+- **Verificado**: `find_game_binary` nos 3 layouts (simulando o Windows); janela do launcher aberta (offscreen) no
+  repositório (9 abas, status certo) e na pasta extraída do zip (7 abas, sem as de QA); `package_windows --selftest`;
+  zip regerado (`dist/CerezaPC-windows-20261203-1042.zip`): 114 PE válidos, launcher presente, nada de `resources/` ou
+  `__pycache__`.
+- **Não verificado**: o `Launcher.bat` num Windows real (Python do Windows, `pip`, `os.startfile`, conversão de NSO lá).

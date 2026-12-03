@@ -75,14 +75,47 @@ cereza-game.exe "%ROOT%targets\exefs\main.elf" %*
 if errorlevel 1 pause
 """
 
+LAUNCHER_BAT = r"""@echo off
+rem CerezaPC — o launcher (Python 3.10+ e PyQt6): converte os NSOs do seu dump, ajusta as opcoes e inicia o jogo.
+setlocal
+set "ROOT=%~dp0"
+cd /d "%ROOT%"
+where python >nul 2>nul
+if errorlevel 1 (
+    echo [ERRO] Python 3.10+ nao encontrado no PATH. Instale pelo python.org ^(marque "Add python.exe to PATH"^)
+    echo        ou use Jogar.bat, que inicia o jogo sem o launcher.
+    pause
+    exit /b 1
+)
+if not exist "%ROOT%.venv\Scripts\python.exe" (
+    echo [INFO] Primeira execucao: criando o ambiente do launcher ^(.venv^)...
+    python -m venv "%ROOT%.venv" || (pause & exit /b 1)
+)
+"%ROOT%.venv\Scripts\python.exe" -c "import PyQt6, lz4" >nul 2>nul
+if errorlevel 1 (
+    echo [INFO] Instalando PyQt6 e lz4 ^(uma vez, ~70 MB^)...
+    "%ROOT%.venv\Scripts\python.exe" -m pip install -q -r launcher\requirements.txt || (pause & exit /b 1)
+)
+set "WT_USERDATA=%ROOT%userdata"
+"%ROOT%.venv\Scripts\python.exe" launcher\main.py %*
+if errorlevel 1 pause
+"""
+
+# O launcher vai como codigo: so os arquivos VERSIONADOS (sala limpa: launcher/resources/, a capa local, fica de fora)
+# e o conversor NSO -> ELF que ele chama.
+LAUNCHER_PATHS = ("launcher", "tools/extract/nso2elf.py")
+
 README = """CerezaPC — port nativo para Windows (build {stamp})
 
 Este pacote contem SOMENTE o port. Nenhum arquivo do jogo vem junto.
 
-1. Converta os NSOs do SEU dump com o launcher/ferramentas do projeto e copie:
-     targets\\exefs\\main.elf  e  targets\\exefs\\sdk.elf
-     targets\\romfs\\          (a pasta romfs do seu dump)
-2. Execute Jogar.bat.
+Com o launcher (precisa do Python 3.10+ no PATH; na 1a vez ele instala o PyQt6):
+1. Execute Launcher.bat. Na aba Jogar, aponte a pasta do SEU dump: ele converte os NSOs em
+   targets\\exefs\\main.elf e sdk.elf. Copie a pasta romfs do dump para targets\\romfs\\.
+2. Ajuste graficos e controles nas abas e clique em Jogar.
+
+Sem o launcher: coloque main.elf e sdk.elf em targets\\exefs\\ e o romfs em targets\\romfs\\,
+e execute Jogar.bat.
 
 Saves ficam em userdata\\, configuracoes em config\\ (criadas na 1a execucao).
 Requisitos: Windows 10/11 x64 e driver de video com Vulkan 1.3.
@@ -129,6 +162,19 @@ def validate(files: list[Path]) -> None:
     LOG.info("Validacao OK: %d binarios PE, todas as dependencias presentes", len(files))
 
 
+def launcher_files() -> list[str]:
+    """Arquivos do launcher que vao no pacote: os versionados no git (nunca um arquivo local fora dele)."""
+    try:
+        out = subprocess.run(["git", "-C", str(ROOT), "ls-files", *LAUNCHER_PATHS], capture_output=True,
+                             text=True, check=True).stdout.split()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SystemExit(f"[ERRO] git ls-files falhou ({exc}): o launcher so entra no pacote a partir do repositorio git")
+    bad = [f for f in out if f.lower().endswith(FORBIDDEN_SUFFIXES)]
+    if bad or not out:
+        raise SystemExit(f"[ERRO] arquivos do launcher recusados: {bad or 'nenhum arquivo versionado'}")
+    return out
+
+
 def write_zip(files: list[Path], out_dir: Path, name: str, stamp: str) -> Path:
     out_dir.mkdir(parents=True, exist_ok=True)
     zip_path = out_dir / f"{name}.zip"
@@ -139,6 +185,9 @@ def write_zip(files: list[Path], out_dir: Path, name: str, stamp: str) -> Path:
         for example in sorted((ROOT / "config").glob("*.ini.example")):
             zf.write(example, f"{name}/config/{example.name}")
         zf.writestr(f"{name}/Jogar.bat", BAT.replace("\n", "\r\n"))
+        zf.writestr(f"{name}/Launcher.bat", LAUNCHER_BAT.replace("\n", "\r\n"))
+        for rel in launcher_files():
+            zf.write(ROOT / rel, f"{name}/{rel}")
         zf.writestr(f"{name}/LEIA-ME.txt", README.format(stamp=stamp).replace("\n", "\r\n"))
         for folder in ("targets/exefs/", "targets/romfs/", "userdata/"):
             zf.writestr(f"{name}/{folder}", "")
@@ -172,9 +221,12 @@ def selftest() -> int:
         with zipfile.ZipFile(zip_path) as zf:
             listed = set(zf.namelist())
         for entry in ("teste/bin/cereza-game.exe", "teste/bin/SDL3.dll", "teste/Jogar.bat",
-                      "teste/LEIA-ME.txt", "teste/targets/exefs/", "teste/userdata/"):
+                      "teste/LEIA-ME.txt", "teste/targets/exefs/", "teste/userdata/", "teste/Launcher.bat",
+                      "teste/launcher/main.py", "teste/launcher/core/runner.py", "teste/launcher/requirements.txt",
+                      "teste/tools/extract/nso2elf.py"):
             assert entry in listed, entry
         assert not any(e.endswith((".elf", ".a")) for e in listed)
+        assert not any("__pycache__" in e or e.startswith("teste/launcher/resources/") for e in listed)
         assert (out / "teste.zip.sha256").is_file()
 
         (good / "SDL3.dll").unlink()                       # dependencia faltando
@@ -191,7 +243,7 @@ def selftest() -> int:
         except SystemExit:
             pass
         assert not (out / "faltando.zip").exists() and not (out / "elf.zip").exists()
-    print("package_windows selftest: OK (layout, validacao de DLLs, ELF recusado, sha256)")
+    print("package_windows selftest: OK (layout, launcher versionado, validacao de DLLs, ELF recusado, sha256)")
     return 0
 
 
