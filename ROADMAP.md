@@ -328,6 +328,11 @@ Só o `launcher.bat` roda no Windows (abre a UI; o botão Jogar procura `build/c
   mutexes; o porte real é só o que winpthreads/CRT **não** cobrem (`mmap/mprotect`,
   `readlink("/proc/self/exe")`, `sysconf`, `posix_memalign`, `fsync`) e o que compila mas falha em
   runtime (como o rmutex acima). A afirmação "nenhum link PE real foi feito" (8.2/8.4) está superada.
+- [x] **Primeiro build Windows que roda o jogo (2026-12-03)**: compilado no Linux (llvm-mingw + pacotes MSYS2 clang64,
+  `tools/build/fetch_win_toolchain.py`, [`docs/windows-toolchain.md`](docs/windows-toolchain.md)) e empacotado em
+  `dist/`. No wine chega à tela de título (captura conferida), com áudio e 30 fps; a preparação de shaders roda
+  (18.505 estágios na 1ª vez). Faltava a surface Vulkan do Windows: o `cvk` pedia ao SDL uma janela que no Windows é
+  Win32 (`cvk/cvk_wsi.h`, `cvk_wsi_sdl.c` / `cvk_wsi_win32.c`). **Não testado ainda num Windows real.**
 - [ ] **8.5 — Runtime POSIX sem guard** (mapa arquivo-a-arquivo em
   [`docs/windows-port-8.5.md`](docs/windows-port-8.5.md)): isolar as ~40 unidades compiladas incondicionalmente pelo
   `step_runtime()` de `build_game.py` (`cvk/*` com pthread/`clock_gettime`/`sysconf`, `plat_posix_mem_linux.c` com
@@ -479,10 +484,23 @@ Só o `launcher.bat` roda no Windows (abre a UI; o botão Jogar procura `build/c
   `nnaudio_out.c` (380), amostras/tom/WAV em `nnaudio_pcm.c` (90), dispositivo em `nnaudio_device.c` (103), Opus em
   `nncodec_opus.c` (179), contrato `nnaudio_internal.h`. Mesmos 16 imports; harness com os handlers reais (2 e 6
   canais, volume, tom, WAV, 30 pacotes Opus reais) dá saída e WAV idênticos ao código antigo.
-- [ ] **6 arquivos acima do teto de 450 linhas** (contagem de 2026-11-29, agora acusada pelo `audit.sh`):
-  `nvn/mx_ops.h` (854), `ui/gfx_options.c` (623), `nn/nntime.c` (586), `cxx/clib.c` (497), `cvk/cvk_fg.c` (488),
-  `cvk/cvk_buf.c` (454).
-- [ ] **Headers com implementação inline**: `cvk/cvk_internal.h` (136 > 120), além de `plat/plat_posix_{memory,time,crt}.h` (inline curto de hot path), `nvn/mx_ops.h`
+- [x] **`nvn/mx_ops.h` separado** (854 → 22, 2026-12-01): o header virou só o contrato (enum e `extern`s); as tabelas
+  saíram do header (antes `static const`, uma cópia por unidade que as usava) para `mx_ops.c`, definidas uma vez; os
+  dados ficaram em `mx_ops_list.inc` e `mx_ops_match.inc` (X-macros, uma linha por opcode). O `gen_mxops.py` citado no
+  arquivo não existe no disco nem no repo: as listas passam a ser a fonte. Dump de enum, nomes, 280 padrões e 2 milhões
+  de decodificações idêntico ao do header antigo.
+- [x] **`ui/gfx_options.c` separado** (623 → 271, 2026-12-01): leitor das opções em `gfx_options.c`, texto padrão do
+  `graphics.ini` (byte a byte, o `gfx_ini_refresh` compara com ele) em `gfx_options_default.c`, edição do arquivo
+  (`gfx_ini_get`, `gfx_ini_refresh`, `gfx_ini_write_key`) em `gfx_options_ini.c`. Harness de 5 cenários (arquivo
+  ausente, customizado + 3 `gfx_option_set`, perfil low, refresh de arquivo velho, aspect auto): struct, saída,
+  ambiente e arquivos gravados idênticos ao original.
+- [x] **`nn/nntime.c` separado** (586 → 61, 2026-12-01): imports em `nntime.c`; `nntime_tz.c`, `nntime_winzone.c`,
+  `nntime_rule.c`, contrato `nntime_internal.h`. O `nntime_selftest` (nunca chamado, regra 5.5) virou
+  `tests/nntime/tztest.c`: compilado com mingw e rodado no wine (142 zonas, 22,5 milhões de conversões), saída
+  idêntica ao original com e sem `WT_TZDIR`.
+- [ ] **3 arquivos acima do teto de 450 linhas** (contagem de 2026-11-29, agora acusada pelo `audit.sh`):
+  `cxx/clib.c` (497), `cvk/cvk_fg.c` (488), `cvk/cvk_buf.c` (454).
+- [ ] **Headers com implementação inline**: `cvk/cvk_internal.h` (136 > 120), além de `plat/plat_posix_{memory,time,crt}.h` (inline curto de hot path)
   e `core/rt_ext.h` (356) — mover o corpo para `.c`, deixando no header só declarações.
 - [ ] **20 arquivos entre 351 e 450 linhas** (acima da meta ideal de 350, dentro do teto): listados na etapa 4/8.
 - [ ] `src/runtime/` segue fora da checagem de compactação (Regra 1): 240 ocorrências do padrão, quase todas em

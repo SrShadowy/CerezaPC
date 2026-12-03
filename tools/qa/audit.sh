@@ -20,9 +20,6 @@ WARNINGS=0
 # Baseline mantido como superconjunto deliberado: tolera tanto o estado atual (hostrt.c e
 # nncxxrt.c refatorados por outra sessão) quanto um eventual revert sem quebrar o verde.
 KNOWN_DEBT=(
-    "src/runtime/nvn/mx_ops.h"
-    "src/runtime/ui/gfx_options.c"
-    "src/runtime/nn/nntime.c"
     "src/runtime/cxx/clib.c"
     "src/runtime/cvk/cvk_fg.c"
     "src/runtime/cvk/cvk_buf.c"

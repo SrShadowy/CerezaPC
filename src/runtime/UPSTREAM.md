@@ -18,6 +18,10 @@ Kept although test/diagnostic only: `hitch.c` (frame-timing log, woven into rend
 (`#include`d by `boot.c`; wall-time window only, since upstream's fight trigger read Smash's `FighterManager`).
 
 ## Changed
+- `ui/gfx_options.c` and `nn/nntime.c` (2026-12-01, refactor): split. graphics.ini's default text is now in
+  `gfx_options_default.c` (unchanged byte for byte) and the file editor in `gfx_options_ini.c`; nn::time's zone code is
+  in `nntime_tz.c`, `nntime_winzone.c` and `nntime_rule.c`, its self-test in `tests/nntime/tztest.c`. Notes below
+  that name `gfx_options.c`'s default text or `nntime.c` refer to the code now in those files.
 - `audio/nnaudio.c` (2026-12-01, refactor): split into `nnaudio_out.c`, `nnaudio_pcm.c`, `nnaudio_device.c` and
   `nncodec_opus.c` behind `nnaudio_internal.h`; `nnaudio.c` only registers the imports. Notes below that name
   `nnaudio.c` refer to the code now in those files.

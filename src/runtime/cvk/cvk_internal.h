@@ -28,7 +28,7 @@ enum { CVK_K_DEV = 0x6476636bu, CVK_K_TEX = 0x7476636bu, CVK_K_WIN = 0x7776636bu
 #define CVK_EXEC_SLOTS 2
 
 typedef struct {
-    SDL_Window *window;
+    void *window;                            /* SDL_Window * (Linux, macOS) or HWND (Windows): cvk_wsi_*.c */
     VkInstance inst;
     VkPhysicalDevice gpu;
     VkDevice dev;
@@ -83,7 +83,7 @@ typedef struct {
 enum { CVK_OP_CALL = 1, CVK_OP_SET_RTS, CVK_OP_CLEAR_COLOR, CVK_OP_CLEAR_DS, CVK_OP_PENDING, CVK_OP_SET, CVK_OP_DEFER,
        CVK_OP_DRAW, CVK_OP_UBO_UPDATE, CVK_OP_BARRIER, CVK_OP_DISPATCH, CVK_OP_XFER };
 
-int cvk_device_init(SDL_Window *window);
+int cvk_device_init(void *window);
 uint32_t cvk_memory_type(uint32_t bits, VkMemoryPropertyFlags want);
 int cvk_swap_init(void);
 void cvk_swap_present(CvkTex *t);

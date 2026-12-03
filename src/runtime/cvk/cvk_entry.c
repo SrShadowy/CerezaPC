@@ -19,7 +19,7 @@ int cvk_start(void *sdl_window) {
         LOG_E("CVK", "no game window: the engine cannot start");
         return 0;
     }
-    g_active = cvk_device_init((SDL_Window *)sdl_window);
+    g_active = cvk_device_init(sdl_window);
     if (!g_active) LOG_E("CVK", "the Vulkan device could not be started: nothing will be drawn");
     return g_active;
 }

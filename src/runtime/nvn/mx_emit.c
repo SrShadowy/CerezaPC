@@ -1,14 +1,14 @@
 #include "mx_internal.h"
 
 const char *mx_opcode_name(uint64_t insn) {
-    for (size_t k = 0; k < sizeof mx_op_table / sizeof mx_op_table[0]; k++) {
+    for (size_t k = 0; k < mx_op_table_count; k++) {
         if ((insn & mx_op_table[k].mask) == mx_op_table[k].value) return mx_op_name[mx_op_table[k].op];
     }
     return "INVALID";
 }
 
 int mx_decode(uint64_t insn) {
-    for (size_t k = 0; k < sizeof mx_op_table / sizeof mx_op_table[0]; k++) {
+    for (size_t k = 0; k < mx_op_table_count; k++) {
         if ((insn & mx_op_table[k].mask) == mx_op_table[k].value) return mx_op_table[k].op;
     }
     return MXOP_INVALID;

@@ -167,7 +167,7 @@ def candidate_roots() -> list[Path]:
 def _flavour_of(root: Path) -> str:
     if (root.parent / "var" / "lib" / "pacman").is_dir():
         return "msys2-clang64"
-    if (root / "bin" / "llvm-ar.exe").exists():
+    if (root / "bin" / "llvm-ar.exe").exists() or (root / "bin" / "llvm-ar").exists():
         return "llvm-mingw"
     return "desconhecida"
 
@@ -181,7 +181,8 @@ def _toolchain_from(root: Path) -> Toolchain | None:
     cxx = _existing((bin_dir / f"{TRIPLE}-clang++.exe", bin_dir / f"{TRIPLE}-clang++",
                      bin_dir / "clang++.exe")) or clang
     ar = _existing((bin_dir / f"{TRIPLE}-ar.exe", bin_dir / "llvm-ar.exe",
-                    bin_dir / "ar.exe"))
+                    bin_dir / "ar.exe",
+                    bin_dir / f"{TRIPLE}-ar", bin_dir / "llvm-ar"))      # llvm-mingw hospedado no Linux (cross-compile)
     if ar is None:
         return None
     return Toolchain(root=root, clang=clang, cxx=cxx, ar=ar,

@@ -160,8 +160,10 @@ def _windows_target(inc, runtime, build, stamp):
     # HLE/plataforma: __USE_MINGW_ANSI_STDIO=0 mantem o printf do msvcrt (o
     # mesmo que o jogo ja usa no Linux via glibc); _CRT_SECURE_NO_WARNINGS so
     # silencia o aviso MSVC que o Clang/Mingw nem emite.
+    # _WIN32_WINNT: Windows 10 (PrefetchVirtualMemory, CPU sets, SetProcessInformation). MSYS2 clang64 ja assume isso;
+    # o llvm-mingw para Linux (cross-compile) assume Windows 7 (0x601) e esconderia essas declaracoes.
     compat = POSIX_COMPAT_DEFS + ("-D__USE_MINGW_ANSI_STDIO=0",
-                                 "-D_CRT_SECURE_NO_WARNINGS")
+                                 "-D_CRT_SECURE_NO_WARNINGS", "-D_WIN32_WINNT=0x0A00")
     common = (
         "-O2", "-ffp-contract=off", "-w", "-fno-strict-aliasing", "-mcx16",
         "-D__declspec(x)=", "-D__stdcall=", "-D__cdecl=",

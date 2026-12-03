@@ -1286,3 +1286,73 @@ nenhum aviso novo em nenhum dos dois; depois da remoção dos handlers abaixo, L
   (saída idêntica); `audit.sh` (0 erros), `sdk_test.sh` (100%).
 - **Não verificado**: 63 arquivos não compilam com o mingw desta máquina (faltam headers SDL/Vulkan para Windows);
   para eles, o "morto também no Windows" foi conferido lendo o código.
+
+---
+
+## 44. `nvn/mx_ops.h`: contrato no header, tabelas em `mx_ops.c`, dados em listas X-macro
+
+- **`mx_ops.h`** (854 → 22): só o `enum` (montado a partir da lista), o tipo `MxOpMatch` e os `extern`s
+  `mx_op_name`, `mx_op_table`, `mx_op_table_count`. Antes as duas tabelas eram `static const` no header, incluído por 9
+  unidades via `mx_internal.h`: cada unidade que as usava levava a sua cópia.
+- **`mx_ops.c`** (17): define as tabelas uma vez. **`mx_ops_list.inc`** (`MXOP(id, "nome")`, 281 linhas) e
+  **`mx_ops_match.inc`** (`MXOP_MATCH(máscara, valor, id)`, 280 linhas, o mais específico primeiro): os dados, um
+  opcode por linha. `mx_emit.c` passa a usar `mx_op_table_count` (o `sizeof` não vale para um `extern`).
+- **Gerador**: o `gen_mxops.py` citado no cabeçalho antigo ("Do not edit") não existe no repositório nem no disco; os
+  comentários agora dizem isso e que as listas são editáveis mantendo o formato de uma linha.
+- `mx_ops.h` saiu do `KNOWN_DEBT` do `audit.sh`. Os arquivos `mx_*` entram no carimbo do tradutor (`CVK_MX_STAMP`),
+  então o cache de shaders traduzidos é refeito uma vez na próxima execução.
+- **Verificado**: programa que imprime os 282 valores do enum, os 281 nomes, as 280 linhas da tabela e o hash de 2
+  milhões de decodificações aleatórias: saída **idêntica** com o header antigo e com a estrutura nova; build Linux
+  (todo `nvn/` recompilado); `mx_ops.c` limpo com `clang` e `mingw-gcc -Wall -Wextra`; nenhum aviso em `nvn/mx_*.c`;
+  `audit.sh` (0 erros), `sdk_test.sh` (100%).
+- **Não verificado**: o jogo rodando (tradução real dos shaders).
+
+---
+
+## 45. `ui/gfx_options.c` e `nn/nntime.c` separados
+
+- **`gfx_options.c`** (623 → 271): o leitor das opções (caminho, chaves, ambiente, ritmo de quadros) e
+  `gfx_option_set` (aplica as chaves que valem com o jogo rodando). **`gfx_options_default.c`** (242): o texto de um
+  `graphics.ini` novo, **idêntico byte a byte** (o `gfx_ini_refresh` compara o arquivo do jogador com ele; qualquer
+  mudança, até nos comentários, reescreveria o arquivo de todo jogador). **`gfx_options_ini.c`** (126): `gfx_ini_get`,
+  `gfx_ini_refresh` e `gfx_ini_write_key`, a primeira metade do antigo `gfx_option_set`, com as mesmas mensagens.
+  **`gfx_options_internal.h`** (19).
+- **`nntime.c`** (586 → 61): os imports do `nn::time`. **`nntime_tz.c`** (82): aritmética de calendário, localsub,
+  inversa. **`nntime_winzone.c`** (90): a zona do registro do Windows como lista de transições. **`nntime_rule.c`**
+  (205): a regra de 0x4000 bytes (TZif do tz database + Windows), a regra da localização, o nome da localização.
+  **`nntime_internal.h`** (62).
+- **Regra 5.5**: o `nntime_selftest` (130 linhas de teste dentro do runtime, e sem nenhum chamador) virou
+  **`tests/nntime/tztest.c`**, ferramenta Windows como a `tests/fontll/fonttest.c`.
+- **Verificado**: `gfx_options`: harness com os 5 cenários, struct `GfxOptions` byte a byte, saída, variáveis de ambiente
+  exportadas e arquivos gravados (incl. `.bak`) **idênticos** ao original. `nntime`: o próprio selftest compilado com
+  mingw contra o código antigo e o novo, rodado no wine (142 zonas, 22.515.520 conversões comparadas com
+  `SystemTimeToTzSpecificLocalTimeEx`, zona local, Asia/Tokyo, casos de erro), sem e com `WT_TZDIR`: saída
+  **idêntica** (as 4 falhas são do wine e aparecem igual nos dois). 6 imports idênticos; avisos `clang`/`mingw`
+  iguais aos do original. `audit.sh` (0 erros), `sdk_test.sh` (100%).
+- **Não verificado**: o jogo rodando (menu de PC, fuso horário real no Windows).
+
+---
+
+## 46. Build Windows compilado no Linux, e o renderizador no Windows
+
+- **Toolchain no Linux**: `tools/build/fetch_win_toolchain.py` monta em `~/.cache/cereza-toolchain` o llvm-mingw
+  `20261202` (hospedado no Linux) e 113 pacotes MSYS2 clang64 (SDL3, Vulkan, FFmpeg com dependências, glslang, opus),
+  conferidos pelo SHA-256 do índice oficial, e junta as bibliotecas ao llvm-mingw. Guia: `docs/windows-toolchain.md`
+  (a mensagem de erro do build já citava esse arquivo, que não existia).
+- **Ferramental de build**: `mingw_env.py` não achava toolchain hospedada no Linux (procurava o `ar` só como
+  `.exe`); `build_target.py` fixa `_WIN32_WINNT=0x0A00` no PE (o llvm-mingw assume Windows 7 e escondia CPU sets,
+  `SetProcessInformation`, `PrefetchVirtualMemory`; o MSYS2 já assumia Windows 10); `package_windows.py` conhece 8 DLLs
+  do Windows que as dependências do FFmpeg atual importam (msimg32, wldap32, dnsapi, usp10, rpcrt4, dwrite,
+  bcryptprimitives, wsock32).
+- **`cvk` no Windows**: o renderizador pedia ao SDL as extensões Vulkan, a surface e o tamanho da janela, mas no
+  Windows a janela é Win32 (`display_win32.c`) e o vídeo do SDL nunca é iniciado: o primeiro build caía em
+  `create_instance` (leitura em 0x210 dentro do `SDL3.dll`). Agora `cvk/cvk_wsi.h` (4 funções): `cvk_wsi_sdl.c`
+  (Linux/macOS, as mesmas chamadas de antes) e `cvk_wsi_win32.c` (`VK_KHR_win32_surface`, `vkCreateWin32SurfaceKHR`,
+  `GetClientRect`). `g_cvk.window` virou `void *`.
+- **Verificado**: build Linux e PE; jogo Linux 60 s (824 frames, 6.895 shaders traduzidos, áudio) — vale também para as
+  refatorações §37–§45; pacote `dist/CerezaPC-windows-*.zip` validado (114 PE, dependências presentes) e rodado no wine:
+  device Vulkan e swapchain, preparação de shaders (18.505 estágios; 0,9 s com o cache), tela de título capturada pela
+  janela (`CEREZA_SHOT_WINDOW`) e conferida, áudio com som, 30 fps.
+- **Não verificado**: Windows real (driver de vídeo nativo, entrada, áudio no waveOut real), jogar além da tela de
+  título. No wine com a janela escondida a swapchain saiu 1280x728 em vez de 720 (janela fora da tela; a visível não
+  foi medida).

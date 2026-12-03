@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "cvk_sh.h"
+#include "cvk_wsi.h"
 #include "cvk_post.h"
 #include "cvk_fg.h"
 #include "gfx_options.h"
@@ -59,7 +60,7 @@ static VkPresentModeKHR present_mode(void) {
     int opt = gfx_options()->present;
     if (opt < 0 || opt > 5) opt = 5;
     /* Wayland: KWin FIFO blocks vkAcquireNextImageKHR (~38 ms at 144 Hz); MAILBOX is tear-free and paced by display.c. */
-    const char *video = SDL_GetCurrentVideoDriver();
+    const char *video = cvk_wsi_video_driver();
     if ((opt == 1 || opt == 4) && video && !strcmp(video, "wayland")) opt = 3;
     for (int k = 0; k < 2; k++) {
         for (uint32_t i = 0; i < n; i++) {
@@ -73,7 +74,7 @@ static int create_swapchain(void) {
     VkSurfaceCapabilitiesKHR caps;
     vkGetPhysicalDeviceSurfaceCapabilitiesKHR(g_cvk.gpu, g_cvk.surface, &caps);
     int pw = 1280, ph = 720;
-    SDL_GetWindowSizeInPixels(g_cvk.window, &pw, &ph);
+    cvk_wsi_size_in_pixels(g_cvk.window, &pw, &ph);
     VkExtent2D ext = {(uint32_t)pw, (uint32_t)ph};
     if (caps.currentExtent.width != UINT32_MAX) ext = caps.currentExtent;
     if (ext.width == 0 || ext.height == 0) return 0;      /* minimised: try again at the next present */
@@ -120,10 +121,7 @@ static int create_swapchain(void) {
 }
 
 int cvk_swap_init(void) {
-    if (!SDL_Vulkan_CreateSurface(g_cvk.window, g_cvk.inst, NULL, &g_cvk.surface)) {
-        LOG_E("CVK", "SDL_Vulkan_CreateSurface failed: %s", SDL_GetError());
-        return 0;
-    }
+    if (!cvk_wsi_create_surface(g_cvk.window, g_cvk.inst, &g_cvk.surface)) return 0;      /* cvk_wsi_*.c */
     VkSemaphoreCreateInfo si = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     VkFenceCreateInfo fi = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
     vkCreateSemaphore(g_cvk.dev, &si, NULL, &g_cvk.sem_acquired);

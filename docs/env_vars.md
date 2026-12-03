@@ -39,7 +39,7 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | `WT_MODS` | Pasta de mods do RomFS; `none` ou `0` desliga. | `nnfs_romfs.c` |
 | `WT_PROMPT_SWAP` | Força (`1`) ou desliga (`0`) a troca de posição dos ícones de botão por letra. | `nnfs_romfs.c` |
 | `WT_FONTS` | Pasta das fontes do sistema (padrão `../sysdata/fonts`). | `nnpl.c` |
-| `WT_TZDIR` | Pasta do banco de fusos horários (padrão `../sysdata/zoneinfo`). | `nntime.c` |
+| `WT_TZDIR` | Pasta do banco de fusos horários (padrão `../sysdata/zoneinfo`). | `nntime_rule.c` |
 | `WT_LANGUAGE` | Idioma do jogo (ex.: `en-US`, `pt-BR`); sem ela, o idioma do sistema. | `nnmisc.c` |
 | `WT_NICKNAME` | Apelido da conta que o jogo vê. | `nnfs_account.c` |
 | `WT_OPUS_DLL` | Biblioteca do decodificador Opus (as rotas usam `libopus.so.0`). | `nncodec_opus.c` |
@@ -226,5 +226,5 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 | `WT_EH_STATE`, `WT_UNWIND_LOG` | Tabela antiga de exceções e log de cada quadro de cada `throw`. | `cxxrt_ehstate.c`, `nnunwind.c` |
 | `WT_NO_READABLE_CACHE`, `WT_READABLE_FORGET_ALL` | Comportamentos antigos do cache de memória legível. | `cxxrt_mem.c` |
 | `WT_CXXRT_SELFTEST`, `WT_SDK_SELFTEST`, `WT_NVN_GLTEST` | Autotestes do runtime C++, do SDK e do OpenGL. | `nncxxrt.c` (orquestrador + selftest), `nnsdk2.c`, `nvn_c4.c` |
-| `WT_TZ_DUMP` | Dump da regra de fuso horário (checagem). | `nntime.c` |
+| `WT_TZ_DUMP` | Dump da regra de fuso horário (checagem). | `tests/nntime/tztest.c` |
 | `WT_PKZ_JOBS` | Threads do extrator de `.pkz` (padrão 8). | `pkz_dump.c` |

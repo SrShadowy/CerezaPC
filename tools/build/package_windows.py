@@ -51,6 +51,8 @@ SYSTEM_DLLS = frozenset(name.lower() for name in (
     "secur32.dll", "ncrypt.dll", "mfplat.dll", "mfreadwrite.dll", "mf.dll", "propsys.dll",
     "d3d11.dll", "d3d12.dll", "dxgi.dll", "gdiplus.dll", "comdlg32.dll", "comctl32.dll",
     "iphlpapi.dll", "userenv.dll", "msvcrt.dll", "ucrtbase.dll", "ntdll.dll", "vulkan-1.dll",
+    # importadas pelas dependencias do FFmpeg do MSYS2 (cairo, curl, gio, harfbuzz, pango, rsvg, srt): todas do Windows 10
+    "msimg32.dll", "wldap32.dll", "dnsapi.dll", "usp10.dll", "rpcrt4.dll", "dwrite.dll", "bcryptprimitives.dll", "wsock32.dll",
 ))
 SYSTEM_PREFIXES = ("api-ms-win-", "ext-ms-")
 

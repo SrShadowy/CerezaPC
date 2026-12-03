@@ -25,7 +25,8 @@
 extern "C" {
 #endif
 
-/* Starts the engine on the game window (an SDL_Window *). Returns 1 when the device is up. */
+/* Starts the engine on the game window (an SDL_Window * on Linux / macOS, a Win32 HWND on Windows: cvk_wsi.h).
+ * Returns 1 when the device is up. */
 int cvk_start(void *sdl_window);
 
 /* 1 once cvk_start succeeded. */

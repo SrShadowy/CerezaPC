@@ -2,7 +2,7 @@
  *   x86_64-w64-mingw32-gcc -Isrc/runtime/nn tests/fontll/fonttest.c src/runtime/nn/fontll_sfnt.c \
  *       src/runtime/nn/fontll_raster.c src/runtime/nn/fontll_outline_gdi.c -o fonttest.exe -lgdi32 -lm
  * fonttest <font file> <pixels> <text or U+hex ...> [outline n] [pgm prefix]: metrics, advances, glyph maps as text.
- * Not in tests/ itself: build_game.py links every tests/*.c into the runtime, and this has a main(). */
+ * Not in tests/ itself: build_game.py links every .c file of tests/ into the runtime, and this has a main(). */
 #include "fontll_internal.h"
 
 static const MAT2 identity = {{0, 1}, {0, 0}, {0, 0}, {0, 1}};

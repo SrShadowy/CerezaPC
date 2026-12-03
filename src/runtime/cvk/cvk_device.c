@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "cvk_internal.h"
+#include "cvk_wsi.h"
 #include "gfx_options.h"
 
 CvkDevice g_cvk;
@@ -18,12 +19,9 @@ uint32_t cvk_memory_type(uint32_t bits, VkMemoryPropertyFlags want) {
 }
 
 static int create_instance(void) {
-    Uint32 next = 0;
-    const char *const *exts = SDL_Vulkan_GetInstanceExtensions(&next);
-    if (!exts) {
-        LOG_E("CVK", "SDL gives no Vulkan instance extensions: %s", SDL_GetError());
-        return 0;
-    }
+    uint32_t next = 0;
+    const char *const *exts = cvk_wsi_instance_extensions(&next);      /* SDL on Linux / macOS, Win32 on Windows */
+    if (!exts) return 0;
     VkApplicationInfo app = {
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
         .pApplicationName = "CerezaPC",
@@ -275,7 +273,7 @@ static int create_engine_commands(void) {
     return 1;
 }
 
-int cvk_device_init(SDL_Window *window) {
+int cvk_device_init(void *window) {
     memset(&g_cvk, 0, sizeof g_cvk);
     g_cvk.window = window;
     if (!create_instance() || !pick_gpu() || !pick_queue_family() || !create_device()) return 0;
