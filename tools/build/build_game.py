@@ -357,6 +357,7 @@ def step_runtime():
     sources = [p for p in RUNTIME.glob("*.c") if p.name not in ignore]
     for sub in RUNTIME_MODULES + ("nvn_vk", "cvk"):
         sources.extend(p for p in sorted((RUNTIME / sub).glob("*.c")) if p.name not in ignore)
+    sources.append(GENRT / "sdkdata.c")             # derived from the player's sdk.elf: lives only in gen/ (cleanroom)
     # QA: the runtime selftests (nnsdk2.c calls run_all_sdk_selftests under WT_SDK_SELFTEST). They live in tests/
     # by rule (no *_selftest code in src/runtime) and link against the runtime units, so they are built here.
     tests_dir = ROOT / "tests"

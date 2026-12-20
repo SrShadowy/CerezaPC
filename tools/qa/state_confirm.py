@@ -4,7 +4,7 @@
 Lança build/cereza-game como processo FILHO (obrigatório: ptrace_scope=1 só permite
 ao processo-pai ler /proc/<pid>/mem), espera o jogo entrar em gameplay e tira dois
 snapshots numéricos com state_probe.py. Cruza os 7 candidatos estáticos e ranqueia
-as mudanças. Nada é versionado: snapshots e logs ficam em /tmp/opencode.
+as mudanças. Nada é versionado: snapshots e logs ficam na pasta temporária do sistema ($TMPDIR/cereza_qa).
 
 Uso:
   python3 tools/qa/state_confirm.py --route fps --wait-frames 20 --interval 12
@@ -18,13 +18,14 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import state_probe as sp  # noqa: E402
 
-TEMP = Path("/tmp/opencode/cereza_confirm")
+TEMP = Path(tempfile.gettempdir()) / "cereza_qa" / "cereza_confirm"
 MAIN = sp.main_base()
 
 

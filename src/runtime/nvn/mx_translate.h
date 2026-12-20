@@ -1,6 +1,6 @@
 /* Maxwell (Tegra X1 GPU) shader machine code -> GLSL 4.60 (NVIDIA, compatibility profile, ARB_bindless_texture).
  * Used by nvn_gl.c at run time and by mxtest.exe offline. Semantics follow the suyu shader recompiler
- * (Documents/SSBU/reference/suyu/src/shader_recompiler, read as a reference; this is independent C).
+ * (suyu's src/shader_recompiler, open source, read as a reference; this is independent C).
  *
  * Conventions shared with nvn_gl.c
  *   - Hardware constant buffer n is a storage block "uint cN" at binding in->binding_base + n.

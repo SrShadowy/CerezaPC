@@ -156,7 +156,7 @@ Headers públicos continuam só com POD, enumerações e assinaturas.
 Para os campos 🔴/🟡 (HP, itens, condições, play time):
 
 1. Instrumento **somente no alvo de QA**: um snapshot numérico da memória guest via C API do SDK,
-   gravado em `/tmp/opencode` (nunca no git), sem disassembly e sem bytes de dump.
+   gravado em `${TMPDIR:-/tmp}/cereza_qa` (nunca no git), sem disassembly e sem bytes de dump.
 2. Dois snapshots com **uma única mudança conhecida**: levar dano (HP cai), pegar um item
    (contador sobe), trocar de área (ID do mapa muda), avançar ~1 minuto (play time sobe).
 3. Diff dos snapshots → offsets candidatos; confirmar com um terceiro snapshot e com uma rota
@@ -252,16 +252,16 @@ Para os campos 🔴/🟡 (HP, itens, condições, play time):
   `diff --kind damage` ranqueou `0x7105039eb0` e `--emit-capture` emitiu a linha de captura.
 - **Runbook** (com o jogo aberto, `--pid` opcional):
   ```bash
-  python3 tools/qa/state_probe.py snapshot --out /tmp/opencode/before.bin \
+  python3 tools/qa/state_probe.py snapshot --out ${TMPDIR:-/tmp}/cereza_qa/before.bin \
       --range 0x1d66810 0x338f7f0          # .bss de main
   # levar dano / pegar item / trocar de area / esperar ~1 min
-  python3 tools/qa/state_probe.py snapshot --out /tmp/opencode/after.bin \
+  python3 tools/qa/state_probe.py snapshot --out ${TMPDIR:-/tmp}/cereza_qa/after.bin \
       --range 0x1d66810 0x338f7f0
-  python3 tools/qa/state_probe.py candidates /tmp/opencode/before.bin /tmp/opencode/after.bin
-  python3 tools/qa/state_probe.py diff /tmp/opencode/before.bin /tmp/opencode/after.bin \
+  python3 tools/qa/state_probe.py candidates ${TMPDIR:-/tmp}/cereza_qa/before.bin ${TMPDIR:-/tmp}/cereza_qa/after.bin
+  python3 tools/qa/state_probe.py diff ${TMPDIR:-/tmp}/cereza_qa/before.bin ${TMPDIR:-/tmp}/cereza_qa/after.bin \
       --kind damage --top 20 --emit-capture CEREZA_HEALTH
   ```
-  Snapshots ficam em `/tmp/opencode` (fora do git); nenhum byte de dump/save é versionado.
+  Snapshots ficam em `${TMPDIR:-/tmp}/cereza_qa` (fora do git); nenhum byte de dump/save é versionado.
 
 > **`+1` é ambíguo**: um contador de tempo e um contador de item aparecem juntos no critério `item`.
 > A ferramenta ranqueia; a decisão semântica (qual endereço é vida, qual é item) é do operador,
@@ -298,7 +298,7 @@ Para os campos 🔴/🟡 (HP, itens, condições, play time):
   (`ptrace_scope=1` só permite ao pai ler `/proc/<pid>/mem`), espera `WT_FRAMELOG=60` atingir
   20 marcas (~1200 quadros, dentro do gameplay) e tira dois snapshots de 240 páginas
   (983.040 bytes) em `main+0x5000000..0x50F0000`. O save real nunca é escrito: `WT_USERDATA`
-  aponta para uma cópia em `/tmp/opencode`.
+  aponta para uma cópia em `${TMPDIR:-/tmp}/cereza_qa`.
 - **Resultado de duas execuções independentes** (rota `fps`, frame-marks 20→48 e 21→33):
   os **7 candidatos estáticos estão todos inalterados** — são ponteiros/tabelas
   (`0x1D50000`, `0x1D5F000`, `0xFFFFFFFF`), não campos de estado. Foram **refutados** e o
@@ -362,7 +362,7 @@ Em vez de esperar por isso, a confirmação foi transformada em **detecção aut
 
   O endereço ranqueado pode então ser passado a
   `runtime_capture(GameAddress::CEREZA_HEALTH, ...)`. `--emit-capture` já imprime as linhas.
-- Séries e snapshots ficam em `/tmp/opencode/cereza_damage` (fora do git).
+- Séries e snapshots ficam em `${TMPDIR:-/tmp}/cereza_qa/cereza_damage` (fora do git).
 
 ### Rota de dano gravada e captura configurável (2026-11-30)
 

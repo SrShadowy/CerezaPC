@@ -3,8 +3,10 @@
 address) its UVs name, at the position its vertices and ubo stage 0 #1 give. Writes <trace>.png (1280x720) and
 <trace>.quads.txt (one line per quad: draw, texture address, screen rect, uv rect)."""
 import glob
+import os
 import re
 import sys
+import tempfile
 
 from PIL import Image
 
@@ -69,4 +71,4 @@ def main(trace, dump_dir):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "/tmp/cereza_dump")
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else os.path.join(tempfile.gettempdir(), "cereza_dump"))

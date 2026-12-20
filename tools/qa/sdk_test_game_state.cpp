@@ -97,7 +97,7 @@ void test_live_game_state() {
 }
 
 void test_probe_dump_format() {
-    const std::filesystem::path dir = "/tmp/opencode";
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "cereza_qa";
     std::filesystem::create_directories(dir);
     const std::string path = (dir / "sdk_probe_qa.bin").string();
 

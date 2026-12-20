@@ -1,0 +1,49 @@
+# CerezaPC — Release automatico ao empurrar uma tag v*.
+#
+# BYOG / CLEANROOM.md: o binario do jogo e gerado pelo lifter a partir do dump
+# do PROPRIO usuario, na maquina dele. O game.so / game.dll e o cereza-game
+# tem uma dependencia de link (game_bind) com esse codigo gerado, entao nenhum
+# binario jogavel pode ser publicado aqui. A Release contem um kit LIMPO
+# (codigo + launcher + ferramentas + instrucoes de build local) e os source
+# zips que o GitHub gera automaticamente para toda tag.
+
+name: Release on tag
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Kit limpo + Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout da tag
+        uses: actions/checkout@v4
+
+      - name: Preflight de sala limpa
+        run: python3 tools/build/package_release_kit.py --name preflight --check
+
+      - name: Montar kit limpo
+        run: |
+          python3 tools/build/package_release_kit.py \
+            --name "CerezaPC-kit-${GITHUB_REF_NAME}" \
+            --tag "${GITHUB_REF_NAME}" \
+            --out-dir dist
+
+      - name: Publicar Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: CerezaPC ${{ github.ref_name }}
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/CerezaPC-kit-${{ github.ref_name }}.zip
+            dist/CerezaPC-kit-${{ github.ref_name }}.zip.sha256

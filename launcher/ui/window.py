@@ -50,8 +50,7 @@ class MainWindow(QMainWindow):
 
         self.tabs = BookTabs()
         self.tabs.set_header(HeaderWidget())
-        default_dump = "/run/media/shadowy/SSD Kingspec/Bayonetta Origins/0100CF5010FEC000"
-        self.tab_play = PlayTab(default_dump_path=default_dump, parent=self)
+        self.tab_play = PlayTab(default_dump_path="", parent=self)
         self.tab_gfx = GraphicsTab(self.cfg.load_graphics(), parent=self)
         self.tab_ctrl = ControlsTab(self.cfg.load_controllers(), parent=self)
         self.tab_launch = LaunchTab(load_launch_options(self.cfg.config_dir), parent=self)

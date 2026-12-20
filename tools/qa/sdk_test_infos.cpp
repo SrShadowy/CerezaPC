@@ -46,7 +46,7 @@ void test_infos_telemetry() {
     assert(cereza::sdk::runtime_capture(GameAddress::MAP_ID, BASE + 0x10));
     assert(cereza::sdk::runtime_capture(GameAddress::MAP_NAME, BASE + 0x40));
 
-    const std::filesystem::path dir = "/tmp/opencode";
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "cereza_qa";
     std::filesystem::create_directories(dir);
     const std::string path = (dir / "sdk_infos_qa.txt").string();
 

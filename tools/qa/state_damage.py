@@ -17,7 +17,7 @@ Modos:
   # contra um jogo já rodando (exige ser o processo-pai, ptrace_scope=1)
   python3 tools/qa/state_damage.py --pid 12345 --samples 20
 
-Nada é versionado: séries e snapshots ficam em /tmp/opencode.
+Nada é versionado: séries e snapshots ficam na pasta temporária do sistema ($TMPDIR/cereza_qa).
 """
 import argparse
 import heapq
@@ -28,6 +28,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -35,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import state_probe as sp  # noqa: E402
 
-TEMP = Path("/tmp/opencode/cereza_damage")
+TEMP = Path(tempfile.gettempdir()) / "cereza_qa" / "cereza_damage"
 MAIN = sp.main_base()
 PAGE = 0x1000
 

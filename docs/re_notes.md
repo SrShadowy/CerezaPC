@@ -181,7 +181,7 @@ Para localizar campos de estado (vida, itens, condições, tempo de jogo) sem co
    `runtime_capture(GameAddress::…, 0x…)`. Uma terceira amostra confirma o significado antes de
    qualquer `constexpr`.
 
-Artefatos são **numéricos** e ficam em `/tmp/opencode` (fora do git). Nenhum byte de dump ou save é
+Artefatos são **numéricos** e ficam na pasta temporária do sistema (`$TMPDIR/cereza_qa`, fora do git). Nenhum byte de dump ou save é
 versionado. `state_probe.py --selftest` valida o algoritmo com memória sintética e roda no `audit.sh`;
 um dump gerado pelo SDK foi lido com sucesso pela ferramenta Python na integração ponta a ponta.
 

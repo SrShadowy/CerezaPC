@@ -101,3 +101,18 @@ src/resources/thumbnail.bmp
 launcher/resources/thumbnail.bmp
 launcher/resources/thumbnail.jpg
 docs/framegen_120hz.md
+
+# Derivados do dump (gerados na máquina do usuário em src/runtime/gen/ — nunca publicar)
+src/runtime/core/image_layout.h
+src/runtime/nvn/nvn_devinfo.h
+src/runtime/nvn/nvn_sdk_addrs.h
+src/runtime/nn/sdkdata.c
+sdklift_gen.c
+
+# Saída do lifter (código do jogo traduzido para C)
+tools/lifter/test.c
+tools/lifter/test_nninit.c
+
+# Backups e registro interno de trabalho
+*.bak
+SHADOW_CHANGES.md

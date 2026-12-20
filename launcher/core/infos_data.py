@@ -11,6 +11,7 @@ Nenhum save, dump ou telemetria é versionado: ficam em logs/ e userdata/.
 import os
 import re
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -152,7 +153,7 @@ def build_sections(root, telemetry_path, is_running):
 def selftest():
     import shutil
 
-    temp = Path("/tmp/opencode/infos_data_qa")
+    temp = Path(tempfile.gettempdir()) / "cereza_qa" / "infos_data_qa"
     shutil.rmtree(temp, ignore_errors=True)
     (temp / "save").mkdir(parents=True)
 
@@ -177,7 +178,7 @@ def selftest():
     try:
         data = read_telemetry(telemetry)
         assert data["cereza_health"] == "87.500000", "parse da telemetria"
-        saves = read_saves(Path("/tmp/opencode"))
+        saves = read_saves(temp)
         assert len(saves) == 2 and saves[1]["area"] == "TO_FOREST_QA", "parse dos saves"
         sections = build_sections(Path(__file__).resolve().parents[2], telemetry, True)
         assert len(sections) == 4, "secoes"

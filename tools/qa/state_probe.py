@@ -7,10 +7,11 @@ NUMERICOS, compara dois momentos com uma unica mudanca conhecida (dano, item,
 troca de area) e ranqueia os endereços que mudaram.
 
 Sala limpa: os snapshots sao so bytes da memoria do proprio usuario e ficam fora
-do git (use /tmp/opencode). Nenhum dump, save ou codigo do jogo e versionado.
+do git (pasta temporaria do sistema, $TMPDIR/cereza_qa). Nenhum dump, save ou codigo
+do jogo e versionado.
 
 Uso:
-  state_probe.py snapshot --out /tmp/opencode/before.bin [--pid N] [--range OFF SIZE]
+  state_probe.py snapshot --out "${TMPDIR:-/tmp}/cereza_qa/before.bin" [--pid N] [--range OFF SIZE]
   state_probe.py diff BEFORE AFTER --kind damage --top 20 --emit-capture CEREZA_HEALTH
   state_probe.py candidates BEFORE AFTER
   state_probe.py --selftest
@@ -22,6 +23,7 @@ import re
 import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -259,7 +261,7 @@ def selftest():
     assert MAIN_BASE + 0x40 not in damage | items | times, "inalterado entrou no diff"
     assert MAIN_BASE + 0x50 not in damage | items | times, "ponteiro/cursor nao deve parecer estado"
 
-    out = Path("/tmp/opencode/state_probe_selftest.bin")
+    out = Path(tempfile.gettempdir()) / "cereza_qa" / "state_probe_selftest.bin"
     out.parent.mkdir(parents=True, exist_ok=True)
     write_pages(str(out), before)
     assert read_pages(str(out)) == before, "roundtrip do snapshot falhou"

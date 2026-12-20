@@ -123,6 +123,26 @@ O projeto conta com um **Launcher gráfico em Python/PyQt6** com tema de livro d
 
 ---
 
+### 4.1 Releases automáticos (tag → GitHub Releases)
+
+Ao empurrar uma tag `v*` (ex.: `git tag v0.9.0 && git push origin v0.9.0`), o workflow
+[`.github/workflows/release.yml`](.github/workflows/release.yml) publica na Release da tag um
+**kit limpo** (`CerezaPC-kit-<tag>.zip` + `.sha256`, gerado por
+`tools/build/package_release_kit.py`) e os source zips que o GitHub cria automaticamente.
+
+O kit contém somente arquivos versionados — código, launcher, ferramentas, exemplos de config e
+docs — e uma `LEIA-ME.txt` com o passo a passo de build local. **Não contém nenhum binário do jogo**:
+por BYOG/CLEANROOM, cada pessoa gera `game.so`/`game.dll` e `cereza-game` na própria máquina com o
+**dump dela** (`python3 tools/build/build_game.py` no Linux, `build_windows.bat` no Windows). O
+runtime linka `game_bind` do `libgame.so`, então não existe um executável "limpo" que possa ser
+publicado e depois carregar o binário de outra pessoa.
+
+O job roda em runner padrão do GitHub e nem precisa de dump: o script valida a sala limpa via
+`git ls-files` e rejeita a tag se algum arquivo proibido (.elf, .nso, .keys, .dll, .exe, etc.)
+estiver versionado.
+
+---
+
 ## 5. Requisitos do Sistema (Estimados)
 
 * **Sistema Operacional**:

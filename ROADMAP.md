@@ -507,12 +507,14 @@ Só o `launcher.bat` roda no Windows (abre a UI; o botão Jogar procura `build/c
   código upstream e tabelas `switch/case`; incluir exige allowlist própria para não gerar falsos avisos.
 
 ### Sala limpa e governança (levantado em 2026-11-29)
-- [ ] **Quatro arquivos derivados do dump estão versionados** — `core/image_layout.h`, `nvn/nvn_devinfo.h`,
-  `nvn/nvn_sdk_addrs.h` e `nn/sdkdata.c` (os três primeiros com o aviso `do not edit, never publish`) —
-  byte-idênticos aos de `src/runtime/gen/`, que é gitignored. `runtime/split/` + `core/wt_tables.c` já são o
-  caminho que não depende do dump.
-- [ ] **Duas fontes de verdade no mesmo binário**: includes com aspas em `core/` resolvem a cópia commitada,
-  enquanto `nn/`, `cxx/` e `movie/` resolvem a de `gen/`; regenerar de outro dump diverge silenciosamente.
+- [x] **Quatro arquivos derivados do dump saíram do git** (2026-12-07) — `core/image_layout.h`, `nvn/nvn_devinfo.h`,
+  `nvn/nvn_sdk_addrs.h` e `nn/sdkdata.c` eram byte-idênticos aos de `src/runtime/gen/` (gitignored) e foram removidos;
+  `build_game.py` compila `gen/sdkdata.c`. Rebuild forçado dos 11 includers, `audit.sh` e `sdk_test.sh` verdes.
+  Pendente: as cópias seguem no **histórico** do git até um `git filter-repo` antes de publicar.
+- [x] **Duas fontes de verdade no mesmo binário**: resolvido pelo item acima — todos os includes caem em `gen/`.
+- [ ] **`src/runtime/gen/` não tem gerador no repositório**: só `tools/lifter/sdklift.py` escreve `nvn_sdk_addrs.h`;
+  `image_layout.h`, `nvn_devinfo.h`, `sdkdata.c` e `sdklift_gen.c` vinham do `make_gen.py`/`wtbuild` ausentes. Um
+  clone limpo não compila até isso voltar ao pipeline.
 - [ ] `UPSTREAM.md` e `split/README.md` citam `tools/wtbuild` (Rust) e `cargo test`, ausentes do repositório; o
   build real é `tools/build/build_game.py`. Há também dois `AGENTS.md` no caminho com regras conflitantes
   (`extra/` x `src/runtime/`).
@@ -541,3 +543,4 @@ Só o `launcher.bat` roda no Windows (abre a UI; o botão Jogar procura `build/c
 | **Validação Empírica Anti-Regressão** | 🟢 Concluído | Suíte de testes `sdk_test.sh`, `audit.sh` e rotas de QA determinísticas |
 | **Launcher Gráfico (PyQt6)** | 🟢 Concluído | Interface com controle total e monitoramento |
 | **Port nativo Windows (LLVM-MinGW)** | 🟡 Em andamento | Fase 8: 8.2/8.3/8.4/8.8 ✅; faltam 8.1 (deps), 8.5/8.5a (POSIX), 8.6 (launcher), 8.7 (QA), 8.8a (validação); hoje só ELF |
+| **Release automatizado (tag → GitHub Releases)** | 🟢 Concluído | `.github/workflows/release.yml` publica kit limpo (`package_release_kit.py`: só arquivos versionados + LEIA-ME) e source zips ao empurrar tag `v*`; nenhum binário derivado de dump é distribuído (BYOG) |

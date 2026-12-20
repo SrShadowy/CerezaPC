@@ -32,7 +32,7 @@ QA_REAL="${4:-0}"
 # Diretorios separados por rota: sem isto uma corrida com rota sobrescreve os
 # logs da corrida sem rota e os "resumo 10s" parecem incoerentes (fixed_step
 # onde se esperava real_step).
-OUT="${TMPDIR:-/tmp/opencode}/cereza_timing_ab${ROUTE:+_$ROUTE}"
+OUT="${TMPDIR:-/tmp}/cereza_qa/cereza_timing_ab${ROUTE:+_$ROUTE}"
 mkdir -p "$OUT"
 
 if [[ -n "$ROUTE" ]]; then
