@@ -70,13 +70,14 @@ void set_target_draw_rate(TimeState& state, DrawFrameRateType rate) noexcept;
 [[nodiscard]] bool sync_time_state_from_game(TimeState& state) noexcept;
 
 // 60 fps by real time (graphics.ini cutscene_fps = 60): the frame step from the time the game's clock measured for this
-// frame against the period of its mode, clamped to [1/16, 2]; false when nothing was measured yet. The 2.0 upper bound
-// is kept for the recorded/replayed route path (a 30 fps scene needs two ticks).
-[[nodiscard]] bool compute_real_time_frame_step(f32 measured_ms, f32 period_ms, f32& out_step) noexcept;
+// frame against the period of its mode, clamped to [1/16, 2]; false when nothing was measured yet. The upper bound is
+// the console's own step at 30 fps; a requested_step above it (4 in the game's 15 fps mode) raises it.
+[[nodiscard]] bool compute_real_time_frame_step(f32 measured_ms, f32 period_ms, f32& out_step,
+                                                f32 requested_step = 0.0f) noexcept;
 // Writes that step into the TimeManager the frame clock was given (its x0) and clears the clock's carried step and
-// accumulated time; with fallback_to_one a frame with nothing measured gets step 1. On a PRESENTED frame the step is
-// additionally capped at one console tick, so a hitch cannot make the animation jump two ticks at once. True when written.
-[[nodiscard]] bool apply_real_time_frame_step(u64 time_manager_vaddr, bool fallback_to_one) noexcept;
+// accumulated time; with fallback_to_one a frame with nothing measured gets step 1. True when written.
+[[nodiscard]] bool apply_real_time_frame_step(u64 time_manager_vaddr, bool fallback_to_one,
+                                              f32 requested_step = 0.0f) noexcept;
 // Recorded and replayed runs: the real-time step rounded to 1/8, taken only once it held for 8 frames in a row, so a
 // hitch or a short frame does not move the game's time (the same input lands on the same game frame in every run).
 [[nodiscard]] f32 next_steady_frame_step(SteadyFrameStep& state, f32 real_step) noexcept;

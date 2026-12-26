@@ -127,24 +127,25 @@ void test_frame_steps_and_30fps() {
     assert(!cereza::sdk::apply_real_time_frame_step(SIM_TM, false));
     assert(cereza::sdk::apply_real_time_frame_step(SIM_TM, true) && tm_f32(0x110) == 1.0f);
 
-    // Anti-teleporte: um hitch de 500 ms num quadro apresentado NAO pode entregar
-    // 2 ticks (33 ms de animacao de uma vez). O teto do caminho real_step e 1 tick.
-    tm_set(0x120, 500.0f);
-    tm_set(0x11c, 1000.0f / 60.0f);
+    // Um quadro a 30 fps avanca 2 ticks, como no console; um hitch de 500 ms para no mesmo teto.
+    tm_set(0x120, 1000.0f / 30.0f);
     assert(cereza::sdk::apply_real_time_frame_step(SIM_TM, false));
-    assert(std::fabs(tm_f32(0x110) - 1.0f) < 1e-4f);
-    assert(tm_f32(0x114) == 0.0f && tm_f32(0x118) == 0.0f);
+    assert(std::fabs(tm_f32(0x110) - 2.0f) < 1e-3f);
+    tm_set(0x120, 500.0f);
+    assert(cereza::sdk::apply_real_time_frame_step(SIM_TM, false, 1.0f));
+    assert(tm_f32(0x110) == 2.0f && tm_f32(0x114) == 0.0f && tm_f32(0x118) == 0.0f);
+
+    // Modo de 15 fps do jogo (pede 4.0): o teto sobe ate 4 e nao passa dele.
+    tm_set(0x120, 1000.0f / 15.0f);
+    assert(cereza::sdk::apply_real_time_frame_step(SIM_TM, false, 4.0f));
+    assert(std::fabs(tm_f32(0x110) - 4.0f) < 1e-3f);
+    tm_set(0x120, 500.0f);
+    assert(cereza::sdk::apply_real_time_frame_step(SIM_TM, false, 9.0f) && tm_f32(0x110) == 4.0f);
 
     // Quadros normais a 144 fps mantem o passo fracionario (6.94 / 16.67 = 0.417).
     tm_set(0x120, 1000.0f / 144.0f);
     assert(cereza::sdk::apply_real_time_frame_step(SIM_TM, false));
     assert(std::fabs(tm_f32(0x110) - (60.0f / 144.0f)) < 1e-3f);
-
-    // Rotas gravadas (steady/fixed) NAO mudaram: o clamp compartilhado continua 2.0,
-    // necessario para uma cena de 30 fps avancar dois ticks por quadro.
-    cereza::f32 shared_step = 0.0f;
-    assert(cereza::sdk::compute_real_time_frame_step(500.0f, 1000.0f / 60.0f, shared_step));
-    assert(shared_step == 2.0f);
 
     cereza::SteadyFrameStep steady{};
     assert(cereza::sdk::next_steady_frame_step(steady, 2.0f) == 1.0f);

@@ -15,6 +15,11 @@ DLLEXPORT volatile int game_cutscene_fps = 0;
 /* -1: whole-tick mode off; 0/1: this frame advanced the logic (read by src/runtime/hid/nnhid_tick.c) */
 DLLEXPORT volatile int game_logic_tick = -1;
 
+/* The step counts 60 Hz ticks: the console asks 2 per frame at 30 fps and 4 in its 15 fps mode (loading). */
+#define TICKS_PER_SECOND   60.0f
+#define CONSOLE_STEP_30FPS 2.0f
+#define CONSOLE_STEP_15FPS 4.0f
+
 static CerezaTimeBindings g_time_bindings;
 static int g_uncap_cached = -1;
 static int g_last_cut_logged = -1;
@@ -59,11 +64,9 @@ static void log_timing_probe(uint64_t tm_obj, int scene_30fps, const char *mode)
         printf("[INFO ] [HooksTiming] clock_override=%s (%.3f)\n", ov_on ? "ativo" : "inativo", p.clock_override);
         fflush(stdout);
     }
-    /* apply_real_time_frame_step caps a presented frame at ONE console tick
-     * (TIME_REAL_STEP_MAX in offsets_time.hpp); the old 2.0 clamp belongs only to the
-     * steady/fixed route path. A real 1.0 step at exactly 60 fps has ratio ~1, so the
-     * ratio test below keeps it out of the clamp count. */
-    int clamped = p.frame_step >= 0.99f && p.target_period_ms > 0.0f && (p.measured_ms / p.target_period_ms) > 1.02f;
+    /* a frame longer than the largest step the game gets: the rest of its time is dropped */
+    int clamped = p.frame_step >= CONSOLE_STEP_30FPS && p.target_period_ms > 0.0f &&
+                  p.measured_ms / p.target_period_ms > p.frame_step * 1.02f;
     if (clamped) g_tlog.clamps++;
     if ((clamped || p.measured_ms >= 35.0f) && g_tlog.warns < 40 && now - g_tlog.last_warn_ms >= 2000.0) {
         double fps = p.measured_ms > 0.01 ? 1000.0 / p.measured_ms : 0.0;
@@ -72,7 +75,7 @@ static void log_timing_probe(uint64_t tm_obj, int scene_30fps, const char *mode)
         printf("[WARN ] [HooksTiming] queda/slowdown: mode=%s cena=%s fps=%.1f measured=%.2f ms period=%.2f ms "
                "step=%.3f%s\n",
                mode, scene_30fps ? "30fps" : "60fps", fps, p.measured_ms, p.target_period_ms, p.frame_step,
-               clamped ? " (CLAMP TIME_REAL_STEP_MAX=1.0)" : "");
+               clamped ? " (CLAMP passo maximo)" : "");
         fflush(stdout);
     }
     g_tlog.samples++;
@@ -116,7 +119,7 @@ static int is_steady_step_run(void) {
 }
 
 /* QA APENAS: forca o desvio real_step mesmo sob WT_REC / WT_PLAY, para que uma
- * rota gravada possa validar o teto de 1 tick de apply_real_time_frame_step().
+ * rota gravada possa validar o teto do passo de apply_real_time_frame_step().
  * Sob esta flag o replay NAO e deterministico (o passo segue o relogio), entao
  * route.sh / state_confirm.py nunca a ligam. getenv lido uma unica vez (Regra 5.4). */
 static int qa_real_step_run(void) {
@@ -167,23 +170,23 @@ static int effective_cutscene_fps(void) {
 #define REAL_STEP_EMA   0.1f
 #define REAL_STEP_HITCH 0.5f
 
-/* Opcao do launcher (Lancamento > Sistema): WT_INT_STEP=1 entrega ao jogo so passos inteiros (1.0, ou 0.0 nos quadros intermediarios): a logica
- * roda em 60 Hz inteiro e so a apresentacao segue o frame_rate. Se a Jeanne / os degraus ficam certos assim, o defeito
- * esta em quem consome um passo fracionario (causa ainda nao localizada). getenv lido uma unica vez (Regra 5.4). */
+/* Acima de 60 fps o jogo recebe so passos inteiros (0.0 nos quadros intermediarios): a logica roda a 60 Hz e so a
+ * apresentacao segue o frame_rate. Com passo fracionario a Jeanne do prologo se atrasa e cai do muro (docs/re_notes.md).
+ * WT_INT_STEP=0 (launcher: Lancamento > Sistema) volta ao passo fracionario. getenv lido uma unica vez (Regra 5.4). */
 static int int_step_run(void) {
     static int cached = -1;
     if (cached < 0) {
         const char *e = getenv("WT_INT_STEP");
-        cached = e != NULL && atoi(e) != 0;
+        cached = game_fps() > 60 && (e == NULL || atoi(e) != 0);
         if (cached) {
-            printf("[WARN ] [HooksTiming] WT_INT_STEP=1: passo inteiro (logica a 60 Hz); evita o flicker da Jeanne e das animacoes com frame_rate > 60\n");
+            printf("[INFO ] [HooksTiming] passo inteiro: logica a 60 Hz, apresentacao a %d fps (WT_INT_STEP=0 desliga)\n", game_fps());
             fflush(stdout);
         }
     }
     return cached;
 }
 
-/* QA: WT_QA_STEP_SPIKE=<n> turns every n-th route frame into a hitch: the step jumps to 1.0 (TIME_REAL_STEP_MAX, what
+/* QA: WT_QA_STEP_SPIKE=<n> turns every n-th route frame into a hitch: the step jumps to 2.0 (TIME_STEP_MAX, what
  * a long frame is clamped to in real play), so a replay can test a sudden big step after many small ones. */
 static float qa_step_spike(float step) {
     static int period = -1;
@@ -196,7 +199,7 @@ static float qa_step_spike(float step) {
         return step;
     }
     frame++;
-    return frame % period == 0 ? 1.0f : step;
+    return frame % period == 0 ? CONSOLE_STEP_30FPS : step;
 }
 
 /* QA: WT_QA_STEP_JITTER=<amp> scales the fixed route step by a repeatable factor in [1-amp, 1+amp] (mean 1), so a
@@ -226,15 +229,14 @@ static int qa_tick_log(void) {
     return cached;
 }
 
-/* Whole-tick delivery (WT_INT_STEP): accumulate the step, hand the game one quantum or 0.0 and tell the pad latch which
- * one. The quantum is a step the game was written for: 1.0 (one 60 Hz tick), or 0.5 in a 30 fps scene played in the
- * game's 60 fps mode (cutscene_fps=60) - there 1.0 would drop the scene to 30 Hz (QTEs judged and drawn at 30 fps). */
-#define TICK_FULL 1.0f
-#define TICK_HALF 0.5f
-static void apply_whole_tick(uint64_t tm_obj, float step, float quantum) {
+/* Whole-tick delivery (WT_INT_STEP): accumulate the step, hand the game the whole ticks due (0.0 when none) and tell the
+ * pad latch which one. A tick comes up to a quarter early, so the jitter of the measured time does not move it by a
+ * frame; what was given early is owed, the average speed stays. */
+#define TICK_EARLY 0.25f
+static void apply_whole_tick(uint64_t tm_obj, float step) {
     static float acc = 0.0f;
     acc += step;
-    step = acc >= quantum ? quantum : 0.0f;
+    step = (float)(int)(acc + TICK_EARLY);
     game_logic_tick = step > 0.0f;
     acc -= step;
     if (qa_tick_log()) {
@@ -243,13 +245,13 @@ static void apply_whole_tick(uint64_t tm_obj, float step, float quantum) {
     (void)cereza_sdk_time_apply_fixed_step(tm_obj, step);
 }
 
-static void smooth_real_step(uint64_t tm_obj, float quantum) {
+static void smooth_real_step(uint64_t tm_obj) {
     static float avg = 0.0f;
     CerezaTimeProbe p;
     if (!cereza_sdk_time_probe(tm_obj, &p)) return;
     float step = p.frame_step;
     if (int_step_run()) {
-        apply_whole_tick(tm_obj, step, quantum);
+        apply_whole_tick(tm_obj, step);
         return;
     }
     float dev = step > avg ? step - avg : avg - step;
@@ -259,6 +261,16 @@ static void smooth_real_step(uint64_t tm_obj, float quantum) {
     }
     avg += (step - avg) * REAL_STEP_EMA;
     (void)cereza_sdk_time_apply_fixed_step(tm_obj, avg);
+}
+
+/* The step of one frame of a route: the ticks of the time it stays on screen at the paced rate.
+ * shortcut: the 15 fps mode with frame generation (WT_GAME_FPS=60, paced at 120) gets twice its time, use the paced
+ * interval if a route ever needs it. */
+static float route_step(int native_30fps, float req_step) {
+    if (req_step >= CONSOLE_STEP_15FPS) {
+        return CONSOLE_STEP_15FPS * TICKS_PER_SECOND / (float)game_fps();
+    }
+    return native_30fps ? CONSOLE_STEP_30FPS : TICKS_PER_SECOND / (float)game_fps();
 }
 
 void h_frame_clock(Ctx *c) {
@@ -301,14 +313,12 @@ void h_frame_clock(Ctx *c) {
      * nem e chamado (curto-circuito), entao a mensagem "passo estavel por quadro"
      * nao aparece num replay que, na verdade, esta em real_step. */
     if (!qa_real_step_run() && is_steady_step_run()) {
-        /* one presented frame's worth of game time per poll in every scene (gameplay too: the game's own clock catches
-         * up after a hitch): the step is the scene's rate over the game's frame rate (gfx_options.c: WT_GAME_FPS above
-         * 60), so the game keeps its speed at 120 (0.25 in a 30 fps scene) and a slow frame stays a slow frame */
-        float step = scene_30fps && !force_smooth_cutscene ? 1.0f : (scene_30fps ? 30.0f : 60.0f) / (float)game_fps();
+        /* the game's own clock catches up after a hitch: here a slow frame stays a slow frame */
+        float step = route_step(scene_30fps && !force_smooth_cutscene, req_step);
         step *= qa_step_jitter();
         step = qa_step_spike(step);
         if (int_step_run()) {
-            apply_whole_tick(tm_obj, step, force_smooth_cutscene ? TICK_HALF : TICK_FULL);     /* a route (WT_REC / WT_PLAY) stays deterministic: the fixed step is accumulated */
+            apply_whole_tick(tm_obj, step);     /* a route (WT_REC / WT_PLAY) stays deterministic: the fixed step is accumulated */
         } else {
             (void)cereza_sdk_time_apply_fixed_step(tm_obj, step);
         }
@@ -321,7 +331,7 @@ void h_frame_clock(Ctx *c) {
     }
     /* the step from the measured time; in the 60 fps mode of a 30 fps scene, step 1 until the clock has a measure
      * (the first frame would jump by 2) */
-    (void)cereza_sdk_time_apply_real_step(tm_obj, force_smooth_cutscene);
-    smooth_real_step(tm_obj, force_smooth_cutscene ? TICK_HALF : TICK_FULL);
+    (void)cereza_sdk_time_apply_real_step(tm_obj, force_smooth_cutscene, req_step);
+    smooth_real_step(tm_obj);
     log_timing_probe(tm_obj, scene_30fps, "real_step");
 }

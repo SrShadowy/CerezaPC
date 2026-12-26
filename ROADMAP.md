@@ -403,8 +403,9 @@ Só o `launcher.bat` roda no Windows (abre a UI; o botão Jogar procura `build/c
 ### Desempenho
 - [x] **Anti-teleporte nas primeiras cenas + telemetria fora do frame** (2026-11-29, `logs/game.log`):
   um hitch de 137..1292 ms fazia `apply_real_time_frame_step()` entregar `step=2.0` (2 ticks de
-  16,67 ms num único quadro) e a personagem saltar; o caminho `real_step` agora é limitado a
-  **1 tick** (`TIME_REAL_STEP_MAX`), preservando o clamp `2.0` das rotas `WT_PLAY`/`WT_REC`.
+  16,67 ms num único quadro) e a personagem saltar; o caminho `real_step` foi limitado a 1 tick.
+  **Revisto em 2026-12-26**: esse teto deixava o jogo em câmera lenta abaixo de 60 fps; voltou aos
+  2 ticks do console (item seguinte).
   `infos_tick()` deixou de contar quadros (600 = 4,2 s a 144 fps) e passou a cadência por
   **tempo** (`WT_INFOS_EVERY_MS`, 10 s), com a escrita numa thread de telemetria e `tmp` + `rename`
   atômico — sem `fopen`/`fsync` na thread do jogo (Regra 5.4). `hooks_timing.c` e os asserts de
@@ -440,8 +441,10 @@ Só o `launcher.bat` roda no Windows (abre a UI; o botão Jogar procura `build/c
 - [ ] **Primeiro início**: a tela de preparação leva ~30 s com cache frio (~6.800 bibliotecas); do segundo início em diante, 0,5–2 s.
 
 ### Taxas acima de 90 fps (levantado em 2026-11-30)
-- [ ] **A lógica do jogo quebra acima de 90 fps.** O relógio original só entrega passo de 1 a 2 (0,5 nas cenas de 30 fps no modo 60 do jogo); acima de 60 fps o port entrega passos menores (0,333 a 90, 0,25 a 120, 0,208 a 144). A 30, 60 e 90 nada acontece; a 120 e 144 aparecem: a Jeanne pisca/dá trancos no prólogo e chega a **cair do muro**, a Cereza falha em degraus altos. Não é determinístico (a rota `Jeanne` gravada a passo fixo caiu ao gravar e não cai ao repetir), e nenhum consumidor do passo foi isolado (`docs/re_notes.md`).
-- [ ] **Contorno atual: "Animação em ticks inteiros"** (`WT_INT_STEP`): lógica a 60 Hz (tick de 0,5 nas cenas de 30 fps), botões só nos ticks (`nnhid_tick.c`). Corrige as animações, mas a imagem fica com conteúdo de 60 e os QTEs ainda soam/parecem estranhos na última etapa.
+- [x] **Velocidade do passo corrigida** (2026-12-26): o passo conta ticks de 60 Hz e o console entrega 2,0 por quadro a 30 fps (4,0 no modo de 15 fps). O teto do `real_step` passou de 1,0 para 2,0 (4,0 no modo de 15 fps); as rotas `WT_REC`/`WT_PLAY` andavam a menos da metade da velocidade (`30/fps`) e agora usam `60/fps`; `WT_INT_STEP` entrega ticks inteiros em toda cena. Medido a 120 fps: passo 0,5 × 120 = 60 ticks/s.
+- [ ] **Regravar as rotas de `build/routes/`** (gravadas na velocidade errada) e refazer com elas os testes da Jeanne, dos degraus e dos QTEs.
+- [ ] **A lógica do jogo quebra acima de 90 fps.** O relógio original só entrega passo de 1 a 2; acima de 60 fps o port entrega passos menores (0,667 a 90, 0,5 a 120, 0,417 a 144). A 30, 60 e 90 nada acontece; a 120 e 144 aparecem: a Jeanne pisca/dá trancos no prólogo e chega a **cair do muro**, a Cereza falha em degraus altos. Não é determinístico (a rota `Jeanne` gravada a passo fixo caiu ao gravar e não cai ao repetir), e nenhum consumidor do passo foi isolado (`docs/re_notes.md`).
+- [x] **"Animação em ticks inteiros" ligada por padrão** (`WT_INT_STEP`, 2026-12-26): lógica a 60 Hz (tick de 1,0), botões só nos ticks (`nnhid_tick.c`). A imagem fica com conteúdo de 60. Corrige a Jeanne na rota gravada; isolar quem consome mal o passo < 1 continua aberto (é o que falta para lógica acima de 60).
 - [ ] **Saída: lógica a 60 + framegen.** Hoje Frame rate 60 + framegen já dá 60 → 120 com a lógica nativa (`docs/framegen_120hz.md`); falta validar esses defeitos nessa configuração e chegar a 144 (jogo a 72 + framegen) com vblank real via `VK_EXT_present_timing`. Alternativa se os artefatos do framegen incomodarem: interpolação de estado (câmera e ossos entre ticks).
 
 ### Renderer

@@ -7,8 +7,8 @@
 # Compara a MESMA cena com a telemetria da aba Infos ligada e desligada e
 # reporta os "resumo 10s" do HooksTiming. Objetivo: confirmar que
 #   1) infos_tick() nao faz I/O na thread do jogo (cadencia por tempo + thread),
-#   2) apply_real_time_frame_step() nunca entrega mais de 1 tick por quadro
-#      (step <= 1.000 mesmo com hitch), sem mudar o passo normal a 144 fps.
+#   2) apply_real_time_frame_step() respeita o teto do passo (2 ticks; 4 no modo de 15 fps)
+#      (step <= 2.000 na titulo mesmo com hitch), sem mudar o passo normal a 144 fps.
 #
 # Com rota (ex.: FPS_Low) o replay usa WT_PLAY e entra na cena pesada; nesse modo
 # o hook roda em fixed_step (passo constante), entao o item 2 NAO e exercitado —
@@ -27,7 +27,7 @@ ROUTE="${2:-}"
 # (CEREZA_EXIT_FRAME, cvk_diag.c). Sem rota esse limite fica desligado.
 EXIT_FRAME="${3:-0}"
 # 4o argumento: 1 liga WT_QA_REAL_STEP (forca real_step sob WT_PLAY para validar
-# o teto de 1 tick). Nunca ligado por route.sh; replay fica NAO deterministico.
+# o teto do passo). Nunca ligado por route.sh; replay fica NAO deterministico.
 QA_REAL="${4:-0}"
 # Diretorios separados por rota: sem isto uma corrida com rota sobrescreve os
 # logs da corrida sem rota e os "resumo 10s" parecem incoerentes (fixed_step
@@ -81,7 +81,7 @@ echo " CerezaPC — A/B de cadencia de frame (${DUR}s por caso)"
 if [[ -n "$ROUTE" ]]; then
     if [[ "$QA_REAL" == "1" ]]; then
         echo " Rota: $ROUTE (WT_PLAY + WT_QA_REAL_STEP -> REAL_STEP; replay NAO deterministico)"
-        echo " Objetivo: validar o teto de 1 tick do anti-teleporte dentro da rota"
+        echo " Objetivo: validar o teto do passo do anti-teleporte dentro da rota"
     else
         echo " Rota: $ROUTE (WT_PLAY -> fixed_step; cena pesada reproduzida)"
     fi
@@ -91,7 +91,7 @@ if [[ -n "$ROUTE" ]]; then
         echo "          (1 poll = 1 quadro; 10 s de parede cobrem trechos diferentes da rota)"
     fi
 else
-    echo " Sem rota (titulo, real_step; exerce o teto de 1 tick)"
+    echo " Sem rota (titulo, real_step; exerce o teto do passo)"
 fi
 echo "======================================================================"
 # Sem isto o PRIMEIRO caso sempre paga o boot frio (shader preparation de ~2 s)
@@ -115,7 +115,7 @@ for tag in infos_off infos_on; do
     printf 'step maximo em WARN: '
     grep -a 'queda/slowdown' "$log" | grep -ao 'step=[0-9.]*' | awk -F= '{if ($2+0 > m) m=$2+0} END {printf "%.3f\n", m+0}'
     printf 'marcador do novo teto: '
-    grep -ac 'CLAMP TIME_REAL_STEP_MAX=1.0' "$log" || true
+    grep -ac 'CLAMP passo maximo' "$log" || true
     printf 'GUEST TRAP / HOST SIGNAL: '
     grep -acE 'GUEST TRAP|HOST SIGNAL|FATAL' "$log" || true
 done
@@ -153,7 +153,7 @@ else
 fi
 
 # Assercao do modo do hook: e o ponto desta flag. Sem ela, uma rota jamais
-# exercita apply_real_time_frame_step() e o teto de 1 tick fica sem validacao.
+# exercita apply_real_time_frame_step() e o teto do passo fica sem validacao.
 echo "=== assercao do modo do hook ==="
 QA_OK=1
 for tag in infos_off infos_on; do
@@ -174,8 +174,8 @@ for tag in infos_off infos_on; do
 done
 if [[ "$QA_REAL" == "1" ]]; then
     for tag in infos_off infos_on; do
-        n="$(grep -ac 'CLAMP TIME_REAL_STEP_MAX=1.0' "$OUT/$tag.log" || true)"
-        echo "  $tag: $n quadro(s) com o teto de 1 tick aplicado"
+        n="$(grep -ac 'CLAMP passo maximo' "$OUT/$tag.log" || true)"
+        echo "  $tag: $n quadro(s) com o teto do passo aplicado"
     done
 fi
 [[ "$QA_OK" == "1" ]] || exit 1

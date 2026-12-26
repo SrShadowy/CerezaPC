@@ -26,13 +26,10 @@ inline constexpr uint64_t TIME_MAIN_TICK_COUNT_OFF = 0x1a0ULL;
 
 inline constexpr float    TIME_NOMINAL_FPS           = 60.0f;
 inline constexpr float    TIME_STEP_MIN              = 0.0625f;
-inline constexpr float    TIME_STEP_MAX              = 2.0f;   // rotas gravadas/fixas: 30 fps precisa de 2 ticks
-// Um quadro apresentado nunca pode avancar mais de UM tick do relogio de 60 Hz do console.
-// Com 2.0, um hitch de 137..1292 ms fazia o jogo dar 2 ticks (33 ms) de animacao de uma vez:
-// a personagem "teleportava" e no quadro seguinte voltava ao passo normal (logs/game.log 23:26).
-// O tempo excedente e descartado (clamp classico de delta time): o jogo perde um instante,
-// mas nao salta. So o caminho real_step usa este teto; steady/fixed mantem TIME_STEP_MAX.
-inline constexpr float    TIME_REAL_STEP_MAX         = 1.0f;
+// O passo conta ticks de 60 Hz. O console entrega 2.0 por quadro a 30 fps e 4.0 no modo de 15 fps (carregamentos):
+// tetos menores que esses deixam o jogo em camera lenta. O excedente de um hitch e descartado.
+inline constexpr float    TIME_STEP_MAX              = 2.0f;
+inline constexpr float    TIME_STEP_15FPS_MAX        = 4.0f;
 inline constexpr float    TIME_STEP_30FPS_THRESHOLD  = 1.5f;
 inline constexpr float    TIME_STEADY_STEP_GRID       = 8.0f;   // rotas gravadas: passos em 1/8
 inline constexpr uint32_t TIME_STEADY_STEP_FRAMES    = 8;      // quadros que um passo novo deve sustentar

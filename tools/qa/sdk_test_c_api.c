@@ -13,7 +13,7 @@ void run_c_api_tests(uint64_t sim_tm_vaddr, float expected_clock_override) {
     assert(cereza_sdk_time_in_30fps_mode(0U, 2.0f) == 1);
     assert(cereza_sdk_time_in_30fps_mode(0U, 1.0f) == 0);
 
-    assert(cereza_sdk_time_apply_real_step(sim_tm_vaddr, 0) == 1);
+    assert(cereza_sdk_time_apply_real_step(sim_tm_vaddr, 0, 0.0f) == 1);
     assert(cereza_sdk_time_apply_steady_step(sim_tm_vaddr, NULL) == 0);
 
     CerezaSteadyStep steady = {1.0f, 0.0f, 0U};

@@ -178,22 +178,19 @@ bool sync_time_state_from_game(TimeState& state) noexcept {
     return true;
 }
 
-bool compute_real_time_frame_step(f32 measured_ms, f32 period_ms, f32& out_step) noexcept {
+bool compute_real_time_frame_step(f32 measured_ms, f32 period_ms, f32& out_step, f32 requested_step) noexcept {
     if (!std::isfinite(measured_ms) || measured_ms <= 0.0f || !std::isfinite(period_ms) || period_ms <= 0.0f) {
         return false;
     }
-    f32 step = measured_ms / period_ms;
-    if (step < internal::TIME_STEP_MIN) {
-        step = internal::TIME_STEP_MIN;
+    f32 max_step = internal::TIME_STEP_MAX;
+    if (requested_step > max_step) {
+        max_step = std::fmin(requested_step, internal::TIME_STEP_15FPS_MAX);
     }
-    if (step > internal::TIME_STEP_MAX) {
-        step = internal::TIME_STEP_MAX;
-    }
-    out_step = step;
+    out_step = std::fmin(std::fmax(measured_ms / period_ms, internal::TIME_STEP_MIN), max_step);
     return true;
 }
 
-bool apply_real_time_frame_step(u64 time_manager_vaddr, bool fallback_to_one) noexcept {
+bool apply_real_time_frame_step(u64 time_manager_vaddr, bool fallback_to_one, f32 requested_step) noexcept {
     f32 measured_ms = 0.0f;
     f32 period_ms = 0.0f;
     if (!read_guest_f32(time_manager_vaddr + internal::TIME_MEASURED_MS_OFF, measured_ms) ||
@@ -201,21 +198,10 @@ bool apply_real_time_frame_step(u64 time_manager_vaddr, bool fallback_to_one) no
         return false;
     }
     f32 step = 1.0f;
-    if (!compute_real_time_frame_step(measured_ms, period_ms, step) && !fallback_to_one) {
+    if (!compute_real_time_frame_step(measured_ms, period_ms, step, requested_step) && !fallback_to_one) {
         return false;
     }
-    /* compute_real_time_frame_step still clamps at TIME_STEP_MAX (2.0) because the
-     * recorded/replayed route path needs two ticks for a 30 fps scene. On a presented
-     * frame, though, two ticks in one frame is a visible jump: cap the real-time path at
-     * one console tick. owed_step / accum_ms stay zeroed: the hook is authoritative after
-     * orig_frame_clock ran, and preserving the guest accumulator would count the same
-     * time twice (or leave a debt that a 1.0 cap could never pay back). */
-    if (step > internal::TIME_REAL_STEP_MAX) {
-        step = internal::TIME_REAL_STEP_MAX;
-    }
-    return write_guest_f32(time_manager_vaddr + internal::TIME_FRAME_STEP_OFF, step) &&
-           write_guest_f32(time_manager_vaddr + internal::TIME_OWED_STEP_OFF, 0.0f) &&
-           write_guest_f32(time_manager_vaddr + internal::TIME_ACCUM_MS_OFF, 0.0f);
+    return apply_fixed_frame_step(time_manager_vaddr, step);
 }
 
 f32 next_steady_frame_step(SteadyFrameStep& state, f32 real_step) noexcept {

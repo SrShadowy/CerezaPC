@@ -28,8 +28,8 @@ uint64_t cereza_sdk_model_lod_selector(void) {
     return sdk::find_model_lod_selector();
 }
 
-int cereza_sdk_time_apply_real_step(uint64_t time_manager_vaddr, int fallback_to_one) {
-    return sdk::apply_real_time_frame_step(time_manager_vaddr, fallback_to_one != 0) ? 1 : 0;
+int cereza_sdk_time_apply_real_step(uint64_t time_manager_vaddr, int fallback_to_one, float requested_step) {
+    return sdk::apply_real_time_frame_step(time_manager_vaddr, fallback_to_one != 0, requested_step) ? 1 : 0;
 }
 
 int cereza_sdk_time_apply_steady_step(uint64_t time_manager_vaddr, CerezaSteadyStep* state) {

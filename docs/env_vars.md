@@ -109,12 +109,12 @@ grep -rhoE 'getenv\("(CVK|WT|CEREZA)_[A-Z0-9_]+"\)' src | sort -u
 |---|---|---|
 | `WT_REC` | Grava a entrada neste arquivo (rotas: `tools/qa/route.sh record`). Também liga o passo fixo e o gerador aleatório fixo. | `nnhid_replay.c`, `hooks_timing.c` |
 | `WT_PLAY` | Repete a entrada deste arquivo (rotas: `tools/qa/route.sh play`). Mesmos efeitos de `WT_REC`. | `nnhid_replay.c`, `hooks_timing.c` |
-| `WT_QA_REAL_STEP` | **Só QA.** `1` força o desvio `real_step` mesmo com `WT_REC`/`WT_PLAY`, para uma rota validar o teto de 1 tick do anti-teleporte. O replay **deixa de ser determinístico**; `route.sh` nunca a liga. | `hooks_timing.c` |
+| `WT_QA_REAL_STEP` | **Só QA.** `1` força o desvio `real_step` mesmo com `WT_REC`/`WT_PLAY`, para uma rota validar o teto do passo (2 ticks; 4 no modo de 15 fps). O replay **deixa de ser determinístico**; `route.sh` nunca a liga. | `hooks_timing.c` |
 | `WT_GAME_FPS` | Quadros por segundo do jogo (publicada pelo `gfx_options.c` acima de 60). O passo fixo das rotas usa ela: a 120 o jogo anda na velocidade certa. | `gfx_options.c`, `hooks_timing.c` |
-| `WT_INT_STEP` | `1` entrega ao jogo só passos inteiros (lógica a 60 Hz, apresentação no frame_rate): corrige o flicker da Jeanne e dos degraus acima de 60 fps. Em cena de 30 fps com `cutscene_fps=60` o tick é de 0,5 (o modo 60 fps do próprio jogo), para a cena não cair a 30 Hz. Os botões só mudam nos quadros em que a lógica anda (`nnhid_tick.c`), para não perder toques nos QTEs. Opção do launcher "Animação em ticks inteiros". | `hooks_timing.c`, `nnhid_tick.c` |
+| `WT_INT_STEP` | Ligado por padrão acima de 60 fps (`0` desliga): entrega ao jogo só passos inteiros (lógica a 60 Hz, apresentação no frame_rate): corrige o flicker da Jeanne e dos degraus acima de 60 fps. Os botões só mudam nos quadros em que a lógica anda (`nnhid_tick.c`), para não perder toques nos QTEs. Opção do launcher "Animação em ticks inteiros". | `hooks_timing.c`, `nnhid_tick.c` |
 | `WT_QA_TICKLOG` | QA: `1` registra `tick=0/1` a cada quadro no modo `WT_INT_STEP` (combine com `WT_FRAMELOG=1`). | `hooks_timing.c` |
 | `WT_QA_STEP_JITTER` | QA: em rota (`WT_PLAY`), multiplica o passo fixo por um fator repetível em `[1-amp, 1+amp]` (média 1), imitando a oscilação do passo medido sem perder o determinismo (ex.: `0.6`). | `hooks_timing.c` |
-| `WT_QA_STEP_SPIKE` | QA: em rota (`WT_PLAY`), a cada N quadros o passo vira 1,0 (o teto de um quadro longo no jogo real), simulando um engasgo de forma repetível. | `hooks_timing.c` |
+| `WT_QA_STEP_SPIKE` | QA: em rota (`WT_PLAY`), a cada N quadros o passo vira 2,0 (o teto de um quadro longo no jogo real), simulando um engasgo de forma repetível. | `hooks_timing.c` |
 | `WT_PLAY_POLLS` | Um poll gravado vale k polls na repetição (rota gravada a 30 repetida a 60: `2`). | `nnhid_replay.c` |
 | `WT_SEQ`, `WT_SEQ_HZ`, `WT_SEQ_LOG` | Sequência scriptada de botões, sua taxa e o log a cada N passos. | `nnhid_script.c` |
 | `WT_SEQ_KEYBOARD` | Com `WT_SEQ`/`WT_PLAY`, deixa o teclado ativo também. | `nnhid.c` |

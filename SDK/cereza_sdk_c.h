@@ -27,7 +27,8 @@ typedef struct CerezaTimeProbe {
     float clock_override;
 } CerezaTimeProbe;
 
-int cereza_sdk_time_apply_real_step(uint64_t time_manager_vaddr, int fallback_to_one);     /* apply_real_time_frame_step */
+/* apply_real_time_frame_step */
+int cereza_sdk_time_apply_real_step(uint64_t time_manager_vaddr, int fallback_to_one, float requested_step);
 int cereza_sdk_time_apply_steady_step(uint64_t time_manager_vaddr, CerezaSteadyStep *state);  /* apply_steady_frame_step */
 int cereza_sdk_time_apply_fixed_step(uint64_t time_manager_vaddr, float step);           /* apply_fixed_frame_step */
 int cereza_sdk_time_in_30fps_mode(uint32_t fixed_rate_arg, float requested_step);          /* game_in_30fps_mode */
